@@ -74,7 +74,12 @@ public abstract class IntegrationBase {
 
         static String jdbcUrl() {
             return "jdbc:mysql://" + MYSQL_HOST + ":" + MYSQL_PORT + "/" + MYSQL_DB
-                    + "?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true";
+                    + "?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=false"
+                    + "&allowPublicKeyRetrieval=true"
+                    // 连接 collation 必须与建表 collation 一致 (utf8mb4_unicode_ci) ——
+                    // 否则「列 vs 表达式」比较报 1267 Illegal mix of collations
+                    // (4.6 的 PortalFreightOrderIT teardown 踩过一次, 症状被吞成假绿)。
+                    + "&connectionCollation=utf8mb4_unicode_ci";
         }
 
         /**
@@ -131,6 +136,8 @@ public abstract class IntegrationBase {
                     .withUsername("lumen")
                     .withPassword("lumen")
                     .withCommand("--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci")
+                    // 连接 collation 显式对齐建表 collation —— 与 ReusedContainers.jdbcUrl() 同口径
+                    .withUrlParam("connectionCollation", "utf8mb4_unicode_ci")
                     // 跳过 testcontainers 默认的 60s startup check，统一在 deepStart 里等待
                     .withStartupCheckStrategy(new MinimumDurationRunningStartupCheckStrategy(Duration.ofSeconds(1)));
             REDIS = new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
