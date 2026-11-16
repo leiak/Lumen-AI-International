@@ -63,23 +63,23 @@ export interface ListWarehousesParams {
 export const warehouseService = {
   /** GET /wms/warehouses — paged list. */
   list: (params: ListWarehousesParams = {}) =>
-    request.get<R<PageResult<WmsWarehouse>>>('/api/v1/wms/warehouses', {
+    request.get<R<PageResult<WmsWarehouse>>>('/wms/warehouses', {
       params,
     }),
 
   /** GET /wms/warehouses/{id} — detail. */
   get: (id: number) =>
-    request.get<R<WmsWarehouse>>(`/api/v1/wms/warehouses/${id}`),
+    request.get<R<WmsWarehouse>>(`/wms/warehouses/${id}`),
 
   /** POST /wms/warehouses — create. */
   create: (data: CreateWarehouseRequest) =>
-    request.post<R<WmsWarehouse>>('/api/v1/wms/warehouses', data),
+    request.post<R<WmsWarehouse>>('/wms/warehouses', data),
 
   /** PUT /wms/warehouses/{id} — partial update. */
   update: (id: number, data: UpdateWarehouseRequest) =>
-    request.put<R<WmsWarehouse>>(`/api/v1/wms/warehouses/${id}`, data),
+    request.put<R<WmsWarehouse>>(`/wms/warehouses/${id}`, data),
 
   /** DELETE /wms/warehouses/{id} — soft delete. */
   delete: (id: number) =>
-    request.delete<R<void>>(`/api/v1/wms/warehouses/${id}`),
+    request.delete<R<void>>(`/wms/warehouses/${id}`),
 };

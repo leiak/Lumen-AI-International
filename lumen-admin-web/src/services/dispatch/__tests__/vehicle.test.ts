@@ -41,7 +41,7 @@ describe('vehicleService', () => {
     await vehicleService.list({ current: 1, size: 20, status: 'IDLE', type: 'SMALL' });
 
     const [path, opts] = vi.mocked(request.get).mock.calls[0];
-    expect(path).toBe('/api/v1/wms/vehicles');
+    expect(path).toBe('/wms/vehicles');
     expect(opts?.params).toEqual({ current: 1, size: 20, status: 'IDLE', type: 'SMALL' });
   });
 
@@ -58,7 +58,7 @@ describe('vehicleService', () => {
       remark: 'EV truck',
     });
 
-    expect(request.post).toHaveBeenCalledWith('/api/v1/wms/vehicles', {
+    expect(request.post).toHaveBeenCalledWith('/wms/vehicles', {
       plateNo: '京A12345',
       type: 'SMALL',
       maxLoadKg: 1500,
@@ -75,7 +75,7 @@ describe('vehicleService', () => {
     await vehicleService.freeze(1);
 
     expect(request.post).toHaveBeenCalledWith(
-      '/api/v1/wms/vehicles/1/freeze',
+      '/wms/vehicles/1/freeze',
       {},
     );
   });

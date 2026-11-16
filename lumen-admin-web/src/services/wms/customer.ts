@@ -62,21 +62,21 @@ export interface ListCustomersParams {
 export const customerService = {
   /** GET /wms/customers — paged list. */
   list: (params: ListCustomersParams = {}) =>
-    request.get<R<PageResult<WmsCustomer>>>('/api/v1/wms/customers', { params }),
+    request.get<R<PageResult<WmsCustomer>>>('/wms/customers', { params }),
 
   /** GET /wms/customers/{id} — detail. */
   get: (id: number) =>
-    request.get<R<WmsCustomer>>(`/api/v1/wms/customers/${id}`),
+    request.get<R<WmsCustomer>>(`/wms/customers/${id}`),
 
   /** POST /wms/customers — create. */
   create: (data: CreateCustomerRequest) =>
-    request.post<R<WmsCustomer>>('/api/v1/wms/customers', data),
+    request.post<R<WmsCustomer>>('/wms/customers', data),
 
   /** PUT /wms/customers/{id} — partial update. */
   update: (id: number, data: UpdateCustomerRequest) =>
-    request.put<R<WmsCustomer>>(`/api/v1/wms/customers/${id}`, data),
+    request.put<R<WmsCustomer>>(`/wms/customers/${id}`, data),
 
   /** DELETE /wms/customers/{id} — soft delete. */
   delete: (id: number) =>
-    request.delete<R<void>>(`/api/v1/wms/customers/${id}`),
+    request.delete<R<void>>(`/wms/customers/${id}`),
 };

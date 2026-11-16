@@ -53,18 +53,18 @@ export interface SlaConfigListResponse {
 export const slaConfigService = {
   list: (params: ListSlaConfigsParams = {}): Promise<SlaConfigListResponse> =>
     asData<SlaConfigListResponse>(
-      request.get<R<SlaConfigListResponse>>('/api/v1/cs/sla-configs', { params }),
+      request.get<R<SlaConfigListResponse>>('/cs/sla-configs', { params }),
     ),
 
   get: (id: number): Promise<SlaConfig> =>
-    asData<SlaConfig>(request.get<R<SlaConfig>>(`/api/v1/cs/sla-configs/${id}`)),
+    asData<SlaConfig>(request.get<R<SlaConfig>>(`/cs/sla-configs/${id}`)),
 
   create: (data: CreateSlaConfigRequest): Promise<SlaConfig> =>
-    asData<SlaConfig>(request.post<R<SlaConfig>>('/api/v1/cs/sla-configs', data)),
+    asData<SlaConfig>(request.post<R<SlaConfig>>('/cs/sla-configs', data)),
 
   update: (id: number, data: UpdateSlaConfigRequest): Promise<SlaConfig> =>
-    asData<SlaConfig>(request.put<R<SlaConfig>>(`/api/v1/cs/sla-configs/${id}`, data)),
+    asData<SlaConfig>(request.put<R<SlaConfig>>(`/cs/sla-configs/${id}`, data)),
 
   delete: (id: number): Promise<void> =>
-    asData<void>(request.delete<R<void>>(`/api/v1/cs/sla-configs/${id}`)),
+    asData<void>(request.delete<R<void>>(`/cs/sla-configs/${id}`)),
 };

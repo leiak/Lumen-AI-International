@@ -100,7 +100,7 @@ export const csExceptionViewService = {
     };
     return asData<PageResult<ExceptionSlaView>>(
       request.get<R<PageResult<ExceptionSlaView>>>(
-        '/api/v1/cs/exceptions',
+        '/cs/exceptions',
         { params: wire },
       ),
     );

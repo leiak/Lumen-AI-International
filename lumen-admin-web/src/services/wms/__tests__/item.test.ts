@@ -31,7 +31,7 @@ describe('itemService', () => {
     await itemService.list({ pageNum: 1, pageSize: 20, keyword: 'SKU-001' });
 
     const [path, opts] = vi.mocked(request.get).mock.calls[0];
-    expect(path).toBe('/api/v1/wms/items');
+    expect(path).toBe('/wms/items');
     expect(opts?.params).toEqual({ pageNum: 1, pageSize: 20, keyword: 'SKU-001' });
   });
 });

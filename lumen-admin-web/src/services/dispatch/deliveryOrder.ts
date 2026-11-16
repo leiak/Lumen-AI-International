@@ -106,7 +106,7 @@ export const deliveryOrderService = {
     };
     return asData<PageResult<WmsDeliveryOrder>>(
       request.get<R<PageResult<WmsDeliveryOrder>>>(
-        '/api/v1/dispatch/orders',
+        '/dispatch/orders',
         { params: wire },
       ),
     );
@@ -115,7 +115,7 @@ export const deliveryOrderService = {
   /** GET /dispatch/orders/{id} — detail. */
   get: (id: number): Promise<WmsDeliveryOrder> =>
     asData<WmsDeliveryOrder>(
-      request.get<R<WmsDeliveryOrder>>(`/api/v1/dispatch/orders/${id}`),
+      request.get<R<WmsDeliveryOrder>>(`/dispatch/orders/${id}`),
     ),
 
   /**
@@ -128,7 +128,7 @@ export const deliveryOrderService = {
   listStops: (id: number): Promise<WmsDeliveryStop[]> =>
     asData<WmsDeliveryStop[]>(
       request.get<R<WmsDeliveryStop[]>>(
-        `/api/v1/dispatch/orders/${id}/stops`,
+        `/dispatch/orders/${id}/stops`,
       ),
     ),
 
@@ -144,7 +144,7 @@ export const deliveryOrderService = {
   }): Promise<WmsDeliveryOrder> =>
     asData<WmsDeliveryOrder>(
       request.post<R<WmsDeliveryOrder>>(
-        '/api/v1/dispatch/orders',
+        '/dispatch/orders',
         data,
       ),
     ),
@@ -161,7 +161,7 @@ export const deliveryOrderService = {
   ): Promise<WmsDeliveryOrder> =>
     asData<WmsDeliveryOrder>(
       request.put<R<WmsDeliveryOrder>>(
-        `/api/v1/dispatch/orders/${id}`,
+        `/dispatch/orders/${id}`,
         data,
       ),
     ),
@@ -172,7 +172,7 @@ export const deliveryOrderService = {
   assign: (id: number, data: AssignRequest): Promise<WmsDeliveryOrder> =>
     asData<WmsDeliveryOrder>(
       request.post<R<WmsDeliveryOrder>>(
-        `/api/v1/dispatch/orders/${id}/assign`,
+        `/dispatch/orders/${id}/assign`,
         data,
       ),
     ),
@@ -181,7 +181,7 @@ export const deliveryOrderService = {
   load: (id: number): Promise<WmsDeliveryOrder> =>
     asData<WmsDeliveryOrder>(
       request.post<R<WmsDeliveryOrder>>(
-        `/api/v1/dispatch/orders/${id}/load`,
+        `/dispatch/orders/${id}/load`,
         {},
       ),
     ),
@@ -190,7 +190,7 @@ export const deliveryOrderService = {
   depart: (id: number): Promise<WmsDeliveryOrder> =>
     asData<WmsDeliveryOrder>(
       request.post<R<WmsDeliveryOrder>>(
-        `/api/v1/dispatch/orders/${id}/depart`,
+        `/dispatch/orders/${id}/depart`,
         {},
       ),
     ),
@@ -199,7 +199,7 @@ export const deliveryOrderService = {
   arrive: (id: number, data: ArriveRequest): Promise<WmsDeliveryOrder> =>
     asData<WmsDeliveryOrder>(
       request.post<R<WmsDeliveryOrder>>(
-        `/api/v1/dispatch/orders/${id}/arrive`,
+        `/dispatch/orders/${id}/arrive`,
         data,
       ),
     ),
@@ -208,7 +208,7 @@ export const deliveryOrderService = {
   sign: (id: number, data: SignRequest): Promise<WmsDeliveryOrder> =>
     asData<WmsDeliveryOrder>(
       request.post<R<WmsDeliveryOrder>>(
-        `/api/v1/dispatch/orders/${id}/sign`,
+        `/dispatch/orders/${id}/sign`,
         data,
       ),
     ),
@@ -217,7 +217,7 @@ export const deliveryOrderService = {
   cancel: (id: number, data: CancelRequest): Promise<WmsDeliveryOrder> =>
     asData<WmsDeliveryOrder>(
       request.post<R<WmsDeliveryOrder>>(
-        `/api/v1/dispatch/orders/${id}/cancel`,
+        `/dispatch/orders/${id}/cancel`,
         data,
       ),
     ),
@@ -226,7 +226,7 @@ export const deliveryOrderService = {
   raiseException: (id: number, data: RaiseExceptionRequest): Promise<unknown> =>
     asData<unknown>(
       request.post<R<unknown>>(
-        `/api/v1/dispatch/orders/${id}/raise-exception`,
+        `/dispatch/orders/${id}/raise-exception`,
         data,
       ),
     ),
@@ -235,7 +235,7 @@ export const deliveryOrderService = {
   autoAssign: (id: number): Promise<WmsDeliveryOrder> =>
     asData<WmsDeliveryOrder>(
       request.post<R<WmsDeliveryOrder>>(
-        `/api/v1/dispatch/orders/auto-assign/${id}`,
+        `/dispatch/orders/auto-assign/${id}`,
         {},
       ),
     ),

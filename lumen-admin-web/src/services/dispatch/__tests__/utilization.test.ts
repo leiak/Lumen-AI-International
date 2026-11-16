@@ -54,7 +54,7 @@ describe('utilizationService', () => {
     });
 
     const [path, opts] = vi.mocked(request.get).mock.calls[0];
-    expect(path).toBe('/api/v1/dispatch/utilization/daily');
+    expect(path).toBe('/dispatch/utilization/daily');
     expect(opts?.params).toEqual({
       dateStart: '2026-10-01',
       dateEnd: '2026-10-07',

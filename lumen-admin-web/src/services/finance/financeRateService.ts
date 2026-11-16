@@ -67,7 +67,7 @@ export const financeRateService = {
     params: ListFinanceRatesParams,
   ): Promise<{ records: BillingExchangeRate[]; total: number }> => {
     const data = await asData<BillingExchangeRate[]>(
-      request.get<R<BillingExchangeRate[]>>('/api/v1/finance/rates', {
+      request.get<R<BillingExchangeRate[]>>('/finance/rates', {
         params,
       }),
     );
@@ -81,7 +81,7 @@ export const financeRateService = {
    */
   refreshRate: (): Promise<RateQuote> =>
     asData<RateQuote>(
-      request.post<R<RateQuote>>('/api/v1/finance/rates/refresh', {}),
+      request.post<R<RateQuote>>('/finance/rates/refresh', {}),
     ),
 
   /**
@@ -91,7 +91,7 @@ export const financeRateService = {
    */
   saveManualRate: (data: SaveManualRateRequest): Promise<void> =>
     asData<void>(
-      request.post<R<void>>('/api/v1/finance/rates/manual', null, {
+      request.post<R<void>>('/finance/rates/manual', null, {
         params: data,
       }),
     ),

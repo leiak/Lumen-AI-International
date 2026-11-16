@@ -39,7 +39,7 @@ describe('inboundNoteService', () => {
 
     expect(request.get).toHaveBeenCalledTimes(1);
     const [path, opts] = vi.mocked(request.get).mock.calls[0];
-    expect(path).toBe('/api/v1/wms/inbound-notes');
+    expect(path).toBe('/wms/inbound-notes');
     expect(opts?.params).toEqual({ pageNum: 1, pageSize: 20, status: 'DRAFT' });
   });
 
@@ -47,14 +47,14 @@ describe('inboundNoteService', () => {
     vi.mocked(request.get).mockResolvedValueOnce({ code: 0, data: { id: 7 } });
     await inboundNoteService.get(7);
 
-    expect(request.get).toHaveBeenCalledWith('/api/v1/wms/inbound-notes/7');
+    expect(request.get).toHaveBeenCalledWith('/wms/inbound-notes/7');
   });
 
   it('submit() POSTs an empty body to /{id}/submit', async () => {
     vi.mocked(request.post).mockResolvedValueOnce({ code: 0, data: { id: 7 } });
     await inboundNoteService.submit(7);
 
-    expect(request.post).toHaveBeenCalledWith('/api/v1/wms/inbound-notes/7/submit', {});
+    expect(request.post).toHaveBeenCalledWith('/wms/inbound-notes/7/submit', {});
   });
 
   it('receiveLine() POSTs qty to /{id}/lines/{lid}/receive', async () => {
@@ -62,7 +62,7 @@ describe('inboundNoteService', () => {
     await inboundNoteService.receiveLine(7, 11, { qty: 5 });
 
     expect(request.post).toHaveBeenCalledWith(
-      '/api/v1/wms/inbound-notes/7/lines/11/receive',
+      '/wms/inbound-notes/7/lines/11/receive',
       { qty: 5 },
     );
   });
@@ -76,7 +76,7 @@ describe('inboundNoteService', () => {
       lines: [{ itemId: 10, qty: 5, putawayLocationId: 100 }],
     });
 
-    expect(request.post).toHaveBeenCalledWith('/api/v1/wms/inbound-notes', {
+    expect(request.post).toHaveBeenCalledWith('/wms/inbound-notes', {
       no: 'IN-001',
       customerId: 1,
       warehouseId: 2,
@@ -88,7 +88,7 @@ describe('inboundNoteService', () => {
     vi.mocked(request.post).mockResolvedValueOnce({ code: 0, data: { id: 12 } });
     await inboundNoteService.addLine(7, { itemId: 11, qty: 3 });
 
-    expect(request.post).toHaveBeenCalledWith('/api/v1/wms/inbound-notes/7/lines', {
+    expect(request.post).toHaveBeenCalledWith('/wms/inbound-notes/7/lines', {
       itemId: 11,
       qty: 3,
     });
@@ -98,6 +98,6 @@ describe('inboundNoteService', () => {
     vi.mocked(request.delete).mockResolvedValueOnce({ code: 0, data: null });
     await inboundNoteService.removeLine(7, 11);
 
-    expect(request.delete).toHaveBeenCalledWith('/api/v1/wms/inbound-notes/7/lines/11');
+    expect(request.delete).toHaveBeenCalledWith('/wms/inbound-notes/7/lines/11');
   });
 });

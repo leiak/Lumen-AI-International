@@ -93,7 +93,7 @@ export const financeClosingService = {
     params: { page?: number; size?: number } = {},
   ): Promise<{ records: BillingMonthlyClosing[]; total: number }> => {
     const data = await asData<BillingMonthlyClosing[]>(
-      request.get<R<BillingMonthlyClosing[]>>('/api/v1/finance/closing', {
+      request.get<R<BillingMonthlyClosing[]>>('/finance/closing', {
         params,
       }),
     );
@@ -110,7 +110,7 @@ export const financeClosingService = {
   get: (period: string): Promise<BillingMonthlyClosing> =>
     asData<BillingMonthlyClosing>(
       request.get<R<BillingMonthlyClosing>>(
-        `/api/v1/finance/closing/${period}`,
+        `/finance/closing/${period}`,
       ),
     ),
 
@@ -120,7 +120,7 @@ export const financeClosingService = {
   ): Promise<BillingMonthlyClosing> =>
     asData<BillingMonthlyClosing>(
       request.post<R<BillingMonthlyClosing>>(
-        '/api/v1/finance/closing/start',
+        '/finance/closing/start',
         data,
       ),
     ),
@@ -131,7 +131,7 @@ export const financeClosingService = {
   ): Promise<BillingMonthlyClosing> =>
     asData<BillingMonthlyClosing>(
       request.post<R<BillingMonthlyClosing>>(
-        '/api/v1/finance/closing/close',
+        '/finance/closing/close',
         data,
       ),
     ),
@@ -140,7 +140,7 @@ export const financeClosingService = {
   reopen: (data: ReopenClosingRequest): Promise<BillingMonthlyClosing> =>
     asData<BillingMonthlyClosing>(
       request.post<R<BillingMonthlyClosing>>(
-        '/api/v1/finance/closing/reopen',
+        '/finance/closing/reopen',
         data,
       ),
     ),

@@ -93,7 +93,7 @@ export const financeAdjustmentService = {
     params: ListFinanceAdjustmentsParams,
   ): Promise<{ records: BillingAdjustment[]; total: number }> => {
     const data = await asData<BillingAdjustment[]>(
-      request.get<R<BillingAdjustment[]>>('/api/v1/finance/adjustments', {
+      request.get<R<BillingAdjustment[]>>('/finance/adjustments', {
         params: {
           status: params.status,
           disputed: params.disputed,
@@ -108,20 +108,20 @@ export const financeAdjustmentService = {
   /** GET /finance/adjustments/{id} — detail. */
   getAdjustment: (id: number): Promise<BillingAdjustment> =>
     asData<BillingAdjustment>(
-      request.get<R<BillingAdjustment>>(`/api/v1/finance/adjustments/${id}`),
+      request.get<R<BillingAdjustment>>(`/finance/adjustments/${id}`),
     ),
 
   /** POST /finance/adjustments — create (DRAFT). Body is JSON. */
   createAdjustment: (data: CreateAdjustmentRequest): Promise<BillingAdjustment> =>
     asData<BillingAdjustment>(
-      request.post<R<BillingAdjustment>>('/api/v1/finance/adjustments', data),
+      request.post<R<BillingAdjustment>>('/finance/adjustments', data),
     ),
 
   /** POST /finance/adjustments/{id}/submit — DRAFT → PENDING_L1. */
   submitAdjustment: (id: number): Promise<BillingAdjustment> =>
     asData<BillingAdjustment>(
       request.post<R<BillingAdjustment>>(
-        `/api/v1/finance/adjustments/${id}/submit`,
+        `/finance/adjustments/${id}/submit`,
         {},
       ),
     ),
@@ -136,7 +136,7 @@ export const financeAdjustmentService = {
   ): Promise<BillingAdjustment> =>
     asData<BillingAdjustment>(
       request.post<R<BillingAdjustment>>(
-        `/api/v1/finance/adjustments/${id}/l1-approve`,
+        `/finance/adjustments/${id}/l1-approve`,
         comment ? { comment } : {},
       ),
     ),
@@ -148,7 +148,7 @@ export const financeAdjustmentService = {
   rejectAdjustmentL1: (id: number, comment: string): Promise<BillingAdjustment> =>
     asData<BillingAdjustment>(
       request.post<R<BillingAdjustment>>(
-        `/api/v1/finance/adjustments/${id}/l1-reject`,
+        `/finance/adjustments/${id}/l1-reject`,
         { comment },
       ),
     ),
@@ -166,7 +166,7 @@ export const financeAdjustmentService = {
   ): Promise<BillingAdjustment> =>
     asData<BillingAdjustment>(
       request.post<R<BillingAdjustment>>(
-        `/api/v1/finance/adjustments/${id}/l2-approve`,
+        `/finance/adjustments/${id}/l2-approve`,
         comment ? { comment } : {},
       ),
     ),
@@ -175,7 +175,7 @@ export const financeAdjustmentService = {
   rejectAdjustmentL2: (id: number, comment: string): Promise<BillingAdjustment> =>
     asData<BillingAdjustment>(
       request.post<R<BillingAdjustment>>(
-        `/api/v1/finance/adjustments/${id}/l2-reject`,
+        `/finance/adjustments/${id}/l2-reject`,
         { comment },
       ),
     ),
@@ -187,7 +187,7 @@ export const financeAdjustmentService = {
   markAdjustmentPosted: (id: number): Promise<BillingAdjustment> =>
     asData<BillingAdjustment>(
       request.post<R<BillingAdjustment>>(
-        `/api/v1/finance/adjustments/${id}/mark-posted`,
+        `/finance/adjustments/${id}/mark-posted`,
         {},
       ),
     ),

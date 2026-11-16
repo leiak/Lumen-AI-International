@@ -106,7 +106,7 @@ export const financeInvoiceService = {
     params: ListFinanceInvoicesParams,
   ): Promise<{ records: BillingInvoice[]; total: number }> => {
     const data = await asData<BillingInvoice[]>(
-      request.get<R<BillingInvoice[]>>('/api/v1/finance/invoices', {
+      request.get<R<BillingInvoice[]>>('/finance/invoices', {
         params,
       }),
     );
@@ -116,7 +116,7 @@ export const financeInvoiceService = {
   /** GET /finance/invoices/{id} — detail. */
   get: (id: number): Promise<BillingInvoice> =>
     asData<BillingInvoice>(
-      request.get<R<BillingInvoice>>(`/api/v1/finance/invoices/${id}`),
+      request.get<R<BillingInvoice>>(`/finance/invoices/${id}`),
     ),
 
   /**
@@ -128,7 +128,7 @@ export const financeInvoiceService = {
   submit: (id: number): Promise<BillingInvoice> =>
     asData<BillingInvoice>(
       request.post<R<BillingInvoice>>(
-        `/api/v1/finance/invoices/${id}/submit`,
+        `/finance/invoices/${id}/submit`,
         {},
       ),
     ),
@@ -141,7 +141,7 @@ export const financeInvoiceService = {
   l1Approve: (id: number, comment?: string): Promise<BillingInvoice> =>
     asData<BillingInvoice>(
       request.post<R<BillingInvoice>>(
-        `/api/v1/finance/invoices/${id}/l1-approve`,
+        `/finance/invoices/${id}/l1-approve`,
         comment ? { comment } : {},
       ),
     ),
@@ -155,7 +155,7 @@ export const financeInvoiceService = {
   l1Reject: (id: number, reason: string): Promise<BillingInvoice> =>
     asData<BillingInvoice>(
       request.post<R<BillingInvoice>>(
-        `/api/v1/finance/invoices/${id}/l1-reject`,
+        `/finance/invoices/${id}/l1-reject`,
         { comment: reason },
       ),
     ),
@@ -173,7 +173,7 @@ export const financeInvoiceService = {
   l2Approve: (id: number, comment?: string): Promise<BillingInvoice> =>
     asData<BillingInvoice>(
       request.post<R<BillingInvoice>>(
-        `/api/v1/finance/invoices/${id}/l2-approve`,
+        `/finance/invoices/${id}/l2-approve`,
         comment ? { comment } : {},
       ),
     ),
@@ -185,7 +185,7 @@ export const financeInvoiceService = {
   l2Reject: (id: number, reason: string): Promise<BillingInvoice> =>
     asData<BillingInvoice>(
       request.post<R<BillingInvoice>>(
-        `/api/v1/finance/invoices/${id}/l2-reject`,
+        `/finance/invoices/${id}/l2-reject`,
         { comment: reason },
       ),
     ),

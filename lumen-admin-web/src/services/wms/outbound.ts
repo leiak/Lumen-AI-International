@@ -113,58 +113,58 @@ export interface ListOutboundNotesParams {
 export const outboundNoteService = {
   /** GET /wms/outbound-notes — paged list. */
   list: (params: ListOutboundNotesParams = {}) =>
-    request.get<R<PageResult<WmsOutboundNote>>>('/api/v1/wms/outbound-notes', {
+    request.get<R<PageResult<WmsOutboundNote>>>('/wms/outbound-notes', {
       params,
     }),
 
   /** GET /wms/outbound-notes/{id} — detail + line items. */
   get: (id: number) =>
-    request.get<R<WmsOutboundNoteWithLines>>(`/api/v1/wms/outbound-notes/${id}`),
+    request.get<R<WmsOutboundNoteWithLines>>(`/wms/outbound-notes/${id}`),
 
   /** POST /wms/outbound-notes — create with all lines. */
   create: (data: CreateOutboundNoteRequest) =>
-    request.post<R<WmsOutboundNote>>('/api/v1/wms/outbound-notes', data),
+    request.post<R<WmsOutboundNote>>('/wms/outbound-notes', data),
 
   /** PUT /wms/outbound-notes/{id} — carrier/trackingNo/remark + lines. */
   update: (id: number, data: UpdateOutboundNoteRequest) =>
-    request.put<R<WmsOutboundNote>>(`/api/v1/wms/outbound-notes/${id}`, data),
+    request.put<R<WmsOutboundNote>>(`/wms/outbound-notes/${id}`, data),
 
   /** DELETE /wms/outbound-notes/{id} — soft delete + cascade lines. */
   delete: (id: number) =>
-    request.delete<R<void>>(`/api/v1/wms/outbound-notes/${id}`),
+    request.delete<R<void>>(`/wms/outbound-notes/${id}`),
 
   /** POST /wms/outbound-notes/{id}/lines — append a single line. */
   addLine: (id: number, data: AddOutboundLineRequest) =>
-    request.post<R<WmsOutboundLine>>(`/api/v1/wms/outbound-notes/${id}/lines`, data),
+    request.post<R<WmsOutboundLine>>(`/wms/outbound-notes/${id}/lines`, data),
 
   /** DELETE /wms/outbound-notes/{id}/lines/{lid} — remove a line. */
   removeLine: (id: number, lineId: number) =>
-    request.delete<R<void>>(`/api/v1/wms/outbound-notes/${id}/lines/${lineId}`),
+    request.delete<R<void>>(`/wms/outbound-notes/${id}/lines/${lineId}`),
 
   /** POST /wms/outbound-notes/{id}/submit — threshold-routed + lock inventory. */
   submit: (id: number) =>
-    request.post<R<WmsOutboundNote>>(`/api/v1/wms/outbound-notes/${id}/submit`, {}),
+    request.post<R<WmsOutboundNote>>(`/wms/outbound-notes/${id}/submit`, {}),
 
   /** POST /wms/outbound-notes/{id}/approve — PENDING_APPROVAL -> PICKING. */
   approve: (id: number) =>
-    request.post<R<void>>(`/api/v1/wms/outbound-notes/${id}/approve`, {}),
+    request.post<R<void>>(`/wms/outbound-notes/${id}/approve`, {}),
 
   /** POST /wms/outbound-notes/{id}/lines/{lid}/pick — increment pickedQty. */
   pickLine: (id: number, lineId: number, data: PickOutboundLineRequest) =>
     request.post<R<WmsOutboundLine>>(
-      `/api/v1/wms/outbound-notes/${id}/lines/${lineId}/pick`,
+      `/wms/outbound-notes/${id}/lines/${lineId}/pick`,
       data,
     ),
 
   /** POST /wms/outbound-notes/{id}/ship — REVIEW -> SHIPPED + carrier/tracking. */
   ship: (id: number, data: ShipOutboundRequest) =>
-    request.post<R<WmsOutboundNote>>(`/api/v1/wms/outbound-notes/${id}/ship`, data),
+    request.post<R<WmsOutboundNote>>(`/wms/outbound-notes/${id}/ship`, data),
 
   /** POST /wms/outbound-notes/{id}/complete — SHIPPED -> DONE + flushLock. */
   complete: (id: number) =>
-    request.post<R<WmsOutboundNote>>(`/api/v1/wms/outbound-notes/${id}/complete`, {}),
+    request.post<R<WmsOutboundNote>>(`/wms/outbound-notes/${id}/complete`, {}),
 
   /** POST /wms/outbound-notes/{id}/cancel — non-terminal -> CANCELLED. */
   cancel: (id: number) =>
-    request.post<R<WmsOutboundNote>>(`/api/v1/wms/outbound-notes/${id}/cancel`, {}),
+    request.post<R<WmsOutboundNote>>(`/wms/outbound-notes/${id}/cancel`, {}),
 };

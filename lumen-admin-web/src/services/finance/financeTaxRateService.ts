@@ -70,7 +70,7 @@ export const financeTaxRateService = {
     params: ListFinanceTaxRatesParams,
   ): Promise<{ records: BillingTaxRate[]; total: number }> => {
     const data = await asData<BillingTaxRate[]>(
-      request.get<R<BillingTaxRate[]>>('/api/v1/finance/tax-rates', {
+      request.get<R<BillingTaxRate[]>>('/finance/tax-rates', {
         params,
       }),
     );
@@ -84,7 +84,7 @@ export const financeTaxRateService = {
    */
   getActiveTaxRate: (params: GetActiveTaxRateParams): Promise<number> =>
     asData<number>(
-      request.get<R<number>>('/api/v1/finance/tax-rates/active', { params }),
+      request.get<R<number>>('/finance/tax-rates/active', { params }),
     ),
 
   /**
@@ -94,7 +94,7 @@ export const financeTaxRateService = {
    */
   createTaxRate: (data: CreateTaxRateRequest): Promise<BillingTaxRate> =>
     asData<BillingTaxRate>(
-      request.post<R<BillingTaxRate>>('/api/v1/finance/tax-rates', null, {
+      request.post<R<BillingTaxRate>>('/finance/tax-rates', null, {
         params: data,
       }),
     ),
@@ -107,7 +107,7 @@ export const financeTaxRateService = {
   invalidateTaxRate: (id: number, effectiveTo: string): Promise<void> =>
     asData<void>(
       request.post<R<void>>(
-        `/api/v1/finance/tax-rates/${id}/invalidate`,
+        `/finance/tax-rates/${id}/invalidate`,
         null,
         { params: { effectiveTo } },
       ),

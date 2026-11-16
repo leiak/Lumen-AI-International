@@ -41,7 +41,7 @@ describe('deliveryExceptionService', () => {
     await deliveryExceptionService.investigate(13, { handler: '李四' });
 
     expect(request.post).toHaveBeenCalledWith(
-      '/api/v1/dispatch/exceptions/13/investigate',
+      '/dispatch/exceptions/13/investigate',
       { handler: '李四' },
     );
   });
@@ -54,7 +54,7 @@ describe('deliveryExceptionService', () => {
     await deliveryExceptionService.close(13);
 
     expect(request.post).toHaveBeenCalledWith(
-      '/api/v1/dispatch/exceptions/13/close',
+      '/dispatch/exceptions/13/close',
       {},
     );
   });

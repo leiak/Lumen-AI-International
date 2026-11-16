@@ -44,7 +44,7 @@ describe('financeAdjustmentService', () => {
     const res = await financeAdjustmentService.submitAdjustment(7);
 
     expect(request.post).toHaveBeenCalledWith(
-      '/api/v1/finance/adjustments/7/submit',
+      '/finance/adjustments/7/submit',
       {},
     );
     expect(res.status).toBe('PENDING_L1');
@@ -62,7 +62,7 @@ describe('financeAdjustmentService', () => {
     const res = await financeAdjustmentService.approveAdjustmentL1(7, '已核对原始单据');
 
     expect(request.post).toHaveBeenCalledWith(
-      '/api/v1/finance/adjustments/7/l1-approve',
+      '/finance/adjustments/7/l1-approve',
       { comment: '已核对原始单据' },
     );
     expect(res.status).toBe('PENDING_L2');

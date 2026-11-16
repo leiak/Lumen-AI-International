@@ -57,7 +57,7 @@ describe('financeRateService', () => {
     });
 
     const [path, opts] = vi.mocked(request.get).mock.calls[0];
-    expect(path).toBe('/api/v1/finance/rates');
+    expect(path).toBe('/finance/rates');
     expect(opts?.params).toEqual({
       from: 'USD',
       to: 'CNY',
@@ -86,7 +86,7 @@ describe('financeRateService', () => {
     // params (NOT a JSON body) — that's why we assert against opts.params
     // and not a `body` argument.
     expect(request.post).toHaveBeenCalledWith(
-      '/api/v1/finance/rates/manual',
+      '/finance/rates/manual',
       null,
       {
         params: {

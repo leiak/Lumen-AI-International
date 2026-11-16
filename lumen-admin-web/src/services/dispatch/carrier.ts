@@ -68,7 +68,7 @@ export const carrierService = {
   list: (params: ListCarriersParams = {}): Promise<PageResult<WmsCarrier>> =>
     asData<PageResult<WmsCarrier>>(
       request.get<R<PageResult<WmsCarrier>>>(
-        '/api/v1/wms/carriers',
+        '/wms/carriers',
         { params },
       ),
     ),
@@ -76,24 +76,24 @@ export const carrierService = {
   /** GET /wms/carriers/{id} — detail. */
   get: (id: number): Promise<WmsCarrier> =>
     asData<WmsCarrier>(
-      request.get<R<WmsCarrier>>(`/api/v1/wms/carriers/${id}`),
+      request.get<R<WmsCarrier>>(`/wms/carriers/${id}`),
     ),
 
   /** POST /wms/carriers — create. */
   create: (data: CreateCarrierRequest): Promise<WmsCarrier> =>
     asData<WmsCarrier>(
-      request.post<R<WmsCarrier>>('/api/v1/wms/carriers', data),
+      request.post<R<WmsCarrier>>('/wms/carriers', data),
     ),
 
   /** PUT /wms/carriers/{id} — partial update. */
   update: (id: number, data: UpdateCarrierRequest): Promise<WmsCarrier> =>
     asData<WmsCarrier>(
-      request.put<R<WmsCarrier>>(`/api/v1/wms/carriers/${id}`, data),
+      request.put<R<WmsCarrier>>(`/wms/carriers/${id}`, data),
     ),
 
   /** DELETE /wms/carriers/{id} — soft delete. */
   delete: (id: number): Promise<void> =>
     asData<void>(
-      request.delete<R<void>>(`/api/v1/wms/carriers/${id}`),
+      request.delete<R<void>>(`/wms/carriers/${id}`),
     ),
 };

@@ -53,7 +53,7 @@ describe('deliveryOrderService', () => {
       stopCount: 3,
     });
 
-    expect(request.post).toHaveBeenCalledWith('/api/v1/dispatch/orders', {
+    expect(request.post).toHaveBeenCalledWith('/dispatch/orders', {
       sourceNo: 'OUT-20261012-0001',
       sourceType: 'OUTBOUND',
       warehouseId: 1,
@@ -71,7 +71,7 @@ describe('deliveryOrderService', () => {
     await deliveryOrderService.assign(7, { vehicleId: 11, driverId: 22 });
 
     expect(request.post).toHaveBeenCalledWith(
-      '/api/v1/dispatch/orders/7/assign',
+      '/dispatch/orders/7/assign',
       { vehicleId: 11, driverId: 22 },
     );
   });
@@ -87,7 +87,7 @@ describe('deliveryOrderService', () => {
     });
 
     expect(request.post).toHaveBeenCalledWith(
-      '/api/v1/dispatch/orders/7/sign',
+      '/dispatch/orders/7/sign',
       { stopId: 31, signPhotoUrl: 'https://cdn/x.jpg' },
     );
   });
@@ -100,7 +100,7 @@ describe('deliveryOrderService', () => {
     await deliveryOrderService.cancel(7, { reason: '客户拒收' });
 
     expect(request.post).toHaveBeenCalledWith(
-      '/api/v1/dispatch/orders/7/cancel',
+      '/dispatch/orders/7/cancel',
       { reason: '客户拒收' },
     );
   });

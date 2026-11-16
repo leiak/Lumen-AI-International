@@ -65,7 +65,7 @@ export const financeReportService = {
    */
   summary: async (params: FinanceReportParams): Promise<Blob> =>
     asData<Blob>(
-      request.get<Blob>('/api/v1/finance/reports/summary', {
+      request.get<Blob>('/finance/reports/summary', {
         params,
         responseType: 'blob',
       }),
@@ -77,7 +77,7 @@ export const financeReportService = {
    */
   detail: async (params: FinanceReportParams): Promise<Blob> =>
     asData<Blob>(
-      request.get<Blob>('/api/v1/finance/reports/detail', {
+      request.get<Blob>('/finance/reports/detail', {
         params,
         responseType: 'blob',
       }),
@@ -89,7 +89,7 @@ export const financeReportService = {
    */
   variance: async (params: FinanceReportParams): Promise<Blob> =>
     asData<Blob>(
-      request.get<Blob>('/api/v1/finance/reports/variance', {
+      request.get<Blob>('/finance/reports/variance', {
         params,
         responseType: 'blob',
       }),

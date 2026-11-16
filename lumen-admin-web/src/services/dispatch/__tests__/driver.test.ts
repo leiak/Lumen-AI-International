@@ -44,7 +44,7 @@ describe('driverService', () => {
       licenseNo: 'B1234567',
     });
 
-    expect(request.post).toHaveBeenCalledWith('/api/v1/wms/drivers', {
+    expect(request.post).toHaveBeenCalledWith('/wms/drivers', {
       name: '张三',
       phone: '13800138000',
       licenseNo: 'B1234567',
@@ -59,7 +59,7 @@ describe('driverService', () => {
     await driverService.suspend(5);
 
     expect(request.post).toHaveBeenCalledWith(
-      '/api/v1/wms/drivers/5/suspend',
+      '/wms/drivers/5/suspend',
       {},
     );
   });

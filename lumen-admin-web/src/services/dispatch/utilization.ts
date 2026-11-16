@@ -61,7 +61,7 @@ export const utilizationService = {
   daily: (q: DailyQuery): Promise<DailyUtilizationRow[]> =>
     asData<DailyUtilizationRow[]>(
       request.get<R<DailyUtilizationRow[]>>(
-        '/api/v1/dispatch/utilization/daily',
+        '/dispatch/utilization/daily',
         { params: q },
       ),
     ),
@@ -72,7 +72,7 @@ export const utilizationService = {
   ): Promise<FleetUtilizationResponse> =>
     asData<FleetUtilizationResponse>(
       request.get<R<FleetUtilizationResponse>>(
-        '/api/v1/dispatch/utilization/fleet',
+        '/dispatch/utilization/fleet',
         { params: q },
       ),
     ),

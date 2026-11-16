@@ -70,42 +70,42 @@ export const driverService = {
   /** GET /wms/drivers — paged list. */
   list: (params: ListDriversParams = {}): Promise<PageResult<WmsDriver>> =>
     asData<PageResult<WmsDriver>>(
-      request.get<R<PageResult<WmsDriver>>>('/api/v1/wms/drivers', { params }),
+      request.get<R<PageResult<WmsDriver>>>('/wms/drivers', { params }),
     ),
 
   /** GET /wms/drivers/{id} — detail. */
   get: (id: number): Promise<WmsDriver> =>
     asData<WmsDriver>(
-      request.get<R<WmsDriver>>(`/api/v1/wms/drivers/${id}`),
+      request.get<R<WmsDriver>>(`/wms/drivers/${id}`),
     ),
 
   /** POST /wms/drivers — create. */
   create: (data: CreateDriverRequest): Promise<WmsDriver> =>
     asData<WmsDriver>(
-      request.post<R<WmsDriver>>('/api/v1/wms/drivers', data),
+      request.post<R<WmsDriver>>('/wms/drivers', data),
     ),
 
   /** PUT /wms/drivers/{id} — partial update. */
   update: (id: number, data: UpdateDriverRequest): Promise<WmsDriver> =>
     asData<WmsDriver>(
-      request.put<R<WmsDriver>>(`/api/v1/wms/drivers/${id}`, data),
+      request.put<R<WmsDriver>>(`/wms/drivers/${id}`, data),
     ),
 
   /** DELETE /wms/drivers/{id} — soft delete. */
   delete: (id: number): Promise<void> =>
     asData<void>(
-      request.delete<R<void>>(`/api/v1/wms/drivers/${id}`),
+      request.delete<R<void>>(`/wms/drivers/${id}`),
     ),
 
   /** POST /wms/drivers/{id}/suspend — ACTIVE -> SUSPENDED. */
   suspend: (id: number): Promise<WmsDriver> =>
     asData<WmsDriver>(
-      request.post<R<WmsDriver>>(`/api/v1/wms/drivers/${id}/suspend`, {}),
+      request.post<R<WmsDriver>>(`/wms/drivers/${id}/suspend`, {}),
     ),
 
   /** POST /wms/drivers/{id}/resume — SUSPENDED -> ACTIVE. */
   resume: (id: number): Promise<WmsDriver> =>
     asData<WmsDriver>(
-      request.post<R<WmsDriver>>(`/api/v1/wms/drivers/${id}/resume`, {}),
+      request.post<R<WmsDriver>>(`/wms/drivers/${id}/resume`, {}),
     ),
 };

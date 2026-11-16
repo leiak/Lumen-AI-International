@@ -31,7 +31,7 @@ describe('warehouseService', () => {
     await warehouseService.list({ pageNum: 1, pageSize: 10, status: 'ACTIVE' });
 
     const [path, opts] = vi.mocked(request.get).mock.calls[0];
-    expect(path).toBe('/api/v1/wms/warehouses');
+    expect(path).toBe('/wms/warehouses');
     expect(opts?.params).toEqual({ pageNum: 1, pageSize: 10, status: 'ACTIVE' });
   });
 });

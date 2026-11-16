@@ -41,18 +41,18 @@ export interface BusinessCalendarListResponse {
 export const businessCalendarService = {
   list: (): Promise<BusinessCalendarListResponse> =>
     asData<BusinessCalendarListResponse>(
-      request.get<R<BusinessCalendarListResponse>>('/api/v1/cs/calendar'),
+      request.get<R<BusinessCalendarListResponse>>('/cs/calendar'),
     ),
 
   get: (id: number): Promise<BusinessCalendar> =>
-    asData<BusinessCalendar>(request.get<R<BusinessCalendar>>(`/api/v1/cs/calendar/${id}`)),
+    asData<BusinessCalendar>(request.get<R<BusinessCalendar>>(`/cs/calendar/${id}`)),
 
   create: (data: CreateBusinessCalendarRequest): Promise<BusinessCalendar> =>
-    asData<BusinessCalendar>(request.post<R<BusinessCalendar>>('/api/v1/cs/calendar', data)),
+    asData<BusinessCalendar>(request.post<R<BusinessCalendar>>('/cs/calendar', data)),
 
   update: (id: number, data: UpdateBusinessCalendarRequest): Promise<BusinessCalendar> =>
-    asData<BusinessCalendar>(request.put<R<BusinessCalendar>>(`/api/v1/cs/calendar/${id}`, data)),
+    asData<BusinessCalendar>(request.put<R<BusinessCalendar>>(`/cs/calendar/${id}`, data)),
 
   delete: (id: number): Promise<void> =>
-    asData<void>(request.delete<R<void>>(`/api/v1/cs/calendar/${id}`)),
+    asData<void>(request.delete<R<void>>(`/cs/calendar/${id}`)),
 };

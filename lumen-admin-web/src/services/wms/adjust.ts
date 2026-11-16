@@ -110,76 +110,76 @@ export const adjustNoteService = {
   /** GET /wms/inventory-adjusts — paged list. */
   list: (params: ListAdjustNotesParams = {}) =>
     request.get<R<PageResult<WmsInventoryAdjust>>>(
-      '/api/v1/wms/inventory-adjusts',
+      '/wms/inventory-adjusts',
       { params },
     ),
 
   /** GET /wms/inventory-adjusts/{id} — detail + line items. */
   get: (id: number) =>
     request.get<R<WmsInventoryAdjustWithLines>>(
-      `/api/v1/wms/inventory-adjusts/${id}`,
+      `/wms/inventory-adjusts/${id}`,
     ),
 
   /** POST /wms/inventory-adjusts — create with all lines. */
   create: (data: CreateInventoryAdjustRequest) =>
-    request.post<R<WmsInventoryAdjust>>('/api/v1/wms/inventory-adjusts', data),
+    request.post<R<WmsInventoryAdjust>>('/wms/inventory-adjusts', data),
 
   /** PUT /wms/inventory-adjusts/{id} — update head + optional line replacement. */
   update: (id: number, data: UpdateInventoryAdjustRequest) =>
     request.put<R<WmsInventoryAdjust>>(
-      `/api/v1/wms/inventory-adjusts/${id}`,
+      `/wms/inventory-adjusts/${id}`,
       data,
     ),
 
   /** DELETE /wms/inventory-adjusts/{id} — soft delete + cascade lines. */
   delete: (id: number) =>
-    request.delete<R<void>>(`/api/v1/wms/inventory-adjusts/${id}`),
+    request.delete<R<void>>(`/wms/inventory-adjusts/${id}`),
 
   /** POST /wms/inventory-adjusts/{id}/lines — append a single line. */
   addLine: (id: number, data: AddInventoryAdjustLineRequest) =>
     request.post<R<WmsInventoryAdjustLine>>(
-      `/api/v1/wms/inventory-adjusts/${id}/lines`,
+      `/wms/inventory-adjusts/${id}/lines`,
       data,
     ),
 
   /** DELETE /wms/inventory-adjusts/{id}/lines/{lid} — remove a line. */
   removeLine: (id: number, lineId: number) =>
     request.delete<R<void>>(
-      `/api/v1/wms/inventory-adjusts/${id}/lines/${lineId}`,
+      `/wms/inventory-adjusts/${id}/lines/${lineId}`,
     ),
 
   /** POST /wms/inventory-adjusts/{id}/submit — threshold-routed. */
   submit: (id: number) =>
     request.post<R<WmsInventoryAdjust>>(
-      `/api/v1/wms/inventory-adjusts/${id}/submit`,
+      `/wms/inventory-adjusts/${id}/submit`,
       {},
     ),
 
   /** POST /wms/inventory-adjusts/{id}/approve — PENDING_APPROVAL -> APPROVED. */
   approve: (id: number) =>
     request.post<R<WmsInventoryAdjust>>(
-      `/api/v1/wms/inventory-adjusts/${id}/approve`,
+      `/wms/inventory-adjusts/${id}/approve`,
       {},
     ),
 
   /** POST /wms/inventory-adjusts/{id}/reject — PENDING_APPROVAL -> REJECTED. */
   reject: (id: number, data: RejectAdjustRequest) =>
     request.post<R<WmsInventoryAdjust>>(
-      `/api/v1/wms/inventory-adjusts/${id}/reject`,
+      `/wms/inventory-adjusts/${id}/reject`,
       data,
     ),
 
   /** POST /wms/inventory-adjusts/{id}/execute — APPROVED -> DONE. */
   execute: (id: number) =>
     request.post<R<WmsInventoryAdjust>>(
-      `/api/v1/wms/inventory-adjusts/${id}/execute`,
+      `/wms/inventory-adjusts/${id}/execute`,
       {},
     ),
 
   /** POST /wms/inventory-adjusts/{id}/cancel — non-terminal -> CANCELLED. */
   cancel: (id: number) =>
     request.post<R<WmsInventoryAdjust>>(
-      `/api/v1/wms/inventory-adjusts/${id}/cancel`,
+      `/wms/inventory-adjusts/${id}/cancel`,
       {},
     ),
 };

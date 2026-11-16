@@ -65,11 +65,11 @@ export interface ListLocationsParams {
 export const locationService = {
   /** GET /wms/locations — paged list. */
   list: (params: ListLocationsParams = {}) =>
-    request.get<R<PageResult<WmsLocation>>>('/api/v1/wms/locations', { params }),
+    request.get<R<PageResult<WmsLocation>>>('/wms/locations', { params }),
 
   /** GET /wms/locations/{id} — detail. */
   get: (id: number) =>
-    request.get<R<WmsLocation>>(`/api/v1/wms/locations/${id}`),
+    request.get<R<WmsLocation>>(`/wms/locations/${id}`),
 
   /**
    * GET /wms/locations/by-warehouse/{warehouseId} — non-paged list used by
@@ -77,18 +77,18 @@ export const locationService = {
    */
   listByWarehouse: (warehouseId: number) =>
     request.get<R<WmsLocation[]>>(
-      `/api/v1/wms/locations/by-warehouse/${warehouseId}`,
+      `/wms/locations/by-warehouse/${warehouseId}`,
     ),
 
   /** POST /wms/locations — create. */
   create: (data: CreateLocationRequest) =>
-    request.post<R<WmsLocation>>('/api/v1/wms/locations', data),
+    request.post<R<WmsLocation>>('/wms/locations', data),
 
   /** PUT /wms/locations/{id} — partial update. */
   update: (id: number, data: UpdateLocationRequest) =>
-    request.put<R<WmsLocation>>(`/api/v1/wms/locations/${id}`, data),
+    request.put<R<WmsLocation>>(`/wms/locations/${id}`, data),
 
   /** DELETE /wms/locations/{id} — soft delete. */
   delete: (id: number) =>
-    request.delete<R<void>>(`/api/v1/wms/locations/${id}`),
+    request.delete<R<void>>(`/wms/locations/${id}`),
 };

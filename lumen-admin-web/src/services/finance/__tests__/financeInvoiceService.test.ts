@@ -52,7 +52,7 @@ describe('financeInvoiceService', () => {
     });
 
     const [path, opts] = vi.mocked(request.get).mock.calls[0];
-    expect(path).toBe('/api/v1/finance/invoices');
+    expect(path).toBe('/finance/invoices');
     expect(opts?.params).toEqual({
       direction: 'RECEIVABLE',
       status: 'PENDING_L1',
@@ -73,7 +73,7 @@ describe('financeInvoiceService', () => {
     await financeInvoiceService.l1Reject(1, '金额核对不符');
 
     expect(request.post).toHaveBeenCalledWith(
-      '/api/v1/finance/invoices/1/l1-reject',
+      '/finance/invoices/1/l1-reject',
       { comment: '金额核对不符' },
     );
   });

@@ -131,7 +131,7 @@ export const financeRuleService = {
     params: ListFinanceRulesParams,
   ): Promise<{ records: BillingRule[]; total: number }> => {
     const data = await asData<BillingRule[]>(
-      request.get<R<BillingRule[]>>('/api/v1/finance/rules', { params }),
+      request.get<R<BillingRule[]>>('/finance/rules', { params }),
     );
     return { records: data, total: data.length };
   },
@@ -139,26 +139,26 @@ export const financeRuleService = {
   /** GET /finance/rules/{id} — detail (with items). */
   get: (id: number): Promise<BillingRule> =>
     asData<BillingRule>(
-      request.get<R<BillingRule>>(`/api/v1/finance/rules/${id}`),
+      request.get<R<BillingRule>>(`/finance/rules/${id}`),
     ),
 
   /** POST /finance/rules — create a new rule (defaults to DRAFT). */
   create: (payload: BillingRuleCreateRequest): Promise<BillingRule> =>
     asData<BillingRule>(
-      request.post<R<BillingRule>>('/api/v1/finance/rules', payload),
+      request.post<R<BillingRule>>('/finance/rules', payload),
     ),
 
   /** PUT /finance/rules/{id} — partial update (only non-null fields override). */
   update: (id: number, payload: BillingRuleUpdateRequest): Promise<BillingRule> =>
     asData<BillingRule>(
-      request.put<R<BillingRule>>(`/api/v1/finance/rules/${id}`, payload),
+      request.put<R<BillingRule>>(`/finance/rules/${id}`, payload),
     ),
 
   /** POST /finance/rules/{id}/activate — DRAFT/DISABLED → ACTIVE. */
   activate: (id: number): Promise<BillingRule> =>
     asData<BillingRule>(
       request.post<R<BillingRule>>(
-        `/api/v1/finance/rules/${id}/activate`,
+        `/finance/rules/${id}/activate`,
         {},
       ),
     ),
@@ -166,6 +166,6 @@ export const financeRuleService = {
   /** POST /finance/rules/{id}/disable — ACTIVE → DISABLED. */
   disable: (id: number): Promise<BillingRule> =>
     asData<BillingRule>(
-      request.post<R<BillingRule>>(`/api/v1/finance/rules/${id}/disable`, {}),
+      request.post<R<BillingRule>>(`/finance/rules/${id}/disable`, {}),
     ),
 };

@@ -33,7 +33,7 @@ describe('outboundNoteService', () => {
     await outboundNoteService.list({ pageNum: 1, pageSize: 20, keyword: 'O-1' });
 
     const [path, opts] = vi.mocked(request.get).mock.calls[0];
-    expect(path).toBe('/api/v1/wms/outbound-notes');
+    expect(path).toBe('/wms/outbound-notes');
     expect(opts?.params).toEqual({ pageNum: 1, pageSize: 20, keyword: 'O-1' });
   });
 
@@ -41,7 +41,7 @@ describe('outboundNoteService', () => {
     vi.mocked(request.get).mockResolvedValueOnce({ code: 0, data: { id: 9 } });
     await outboundNoteService.get(9);
 
-    expect(request.get).toHaveBeenCalledWith('/api/v1/wms/outbound-notes/9');
+    expect(request.get).toHaveBeenCalledWith('/wms/outbound-notes/9');
   });
 
   it('ship() POSTs carrier+trackingNo to /{id}/ship', async () => {
@@ -49,7 +49,7 @@ describe('outboundNoteService', () => {
     await outboundNoteService.ship(9, { carrier: 'SF Express', trackingNo: 'SF1234567890' });
 
     expect(request.post).toHaveBeenCalledWith(
-      '/api/v1/wms/outbound-notes/9/ship',
+      '/wms/outbound-notes/9/ship',
       { carrier: 'SF Express', trackingNo: 'SF1234567890' },
     );
   });

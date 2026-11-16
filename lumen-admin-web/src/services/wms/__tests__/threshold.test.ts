@@ -31,6 +31,6 @@ describe('thresholdConfigService', () => {
     vi.mocked(request.get).mockResolvedValueOnce({ code: 0, data: { id: 1 } });
     await thresholdConfigService.get();
 
-    expect(request.get).toHaveBeenCalledWith('/api/v1/wms/threshold');
+    expect(request.get).toHaveBeenCalledWith('/wms/threshold');
   });
 });

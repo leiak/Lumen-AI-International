@@ -37,18 +37,18 @@ export interface HolidayListResponse {
 export const holidayService = {
   list: (): Promise<HolidayListResponse> =>
     asData<HolidayListResponse>(
-      request.get<R<HolidayListResponse>>('/api/v1/cs/holidays'),
+      request.get<R<HolidayListResponse>>('/cs/holidays'),
     ),
 
   get: (id: number): Promise<Holiday> =>
-    asData<Holiday>(request.get<R<Holiday>>(`/api/v1/cs/holidays/${id}`)),
+    asData<Holiday>(request.get<R<Holiday>>(`/cs/holidays/${id}`)),
 
   create: (data: CreateHolidayRequest): Promise<Holiday> =>
-    asData<Holiday>(request.post<R<Holiday>>('/api/v1/cs/holidays', data)),
+    asData<Holiday>(request.post<R<Holiday>>('/cs/holidays', data)),
 
   update: (id: number, data: UpdateHolidayRequest): Promise<Holiday> =>
-    asData<Holiday>(request.put<R<Holiday>>(`/api/v1/cs/holidays/${id}`, data)),
+    asData<Holiday>(request.put<R<Holiday>>(`/cs/holidays/${id}`, data)),
 
   delete: (id: number): Promise<void> =>
-    asData<void>(request.delete<R<void>>(`/api/v1/cs/holidays/${id}`)),
+    asData<void>(request.delete<R<void>>(`/cs/holidays/${id}`)),
 };

@@ -51,7 +51,7 @@ export const deliveryStopService = {
   listByOrderId: (orderId: number): Promise<WmsDeliveryStop[]> =>
     asData<WmsDeliveryStop[]>(
       request.get<R<WmsDeliveryStop[]>>(
-        `/api/v1/dispatch/orders/${orderId}/stops`,
+        `/dispatch/orders/${orderId}/stops`,
       ),
     ),
 };

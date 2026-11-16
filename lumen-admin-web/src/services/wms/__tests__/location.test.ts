@@ -31,6 +31,6 @@ describe('locationService', () => {
     vi.mocked(request.get).mockResolvedValueOnce({ code: 0, data: [] });
     await locationService.listByWarehouse(7);
 
-    expect(request.get).toHaveBeenCalledWith('/api/v1/wms/locations/by-warehouse/7');
+    expect(request.get).toHaveBeenCalledWith('/wms/locations/by-warehouse/7');
   });
 });

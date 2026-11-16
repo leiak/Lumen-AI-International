@@ -81,7 +81,7 @@ export const deliveryExceptionService = {
     };
     return asData<PageResult<WmsDeliveryException>>(
       request.get<R<PageResult<WmsDeliveryException>>>(
-        '/api/v1/dispatch/exceptions',
+        '/dispatch/exceptions',
         { params: wire },
       ),
     );
@@ -91,7 +91,7 @@ export const deliveryExceptionService = {
   get: (id: number): Promise<WmsDeliveryException> =>
     asData<WmsDeliveryException>(
       request.get<R<WmsDeliveryException>>(
-        `/api/v1/dispatch/exceptions/${id}`,
+        `/dispatch/exceptions/${id}`,
       ),
     ),
 
@@ -99,7 +99,7 @@ export const deliveryExceptionService = {
   create: (data: CreateExceptionRequest): Promise<WmsDeliveryException> =>
     asData<WmsDeliveryException>(
       request.post<R<WmsDeliveryException>>(
-        '/api/v1/dispatch/exceptions',
+        '/dispatch/exceptions',
         data,
       ),
     ),
@@ -111,7 +111,7 @@ export const deliveryExceptionService = {
   ): Promise<WmsDeliveryException> =>
     asData<WmsDeliveryException>(
       request.post<R<WmsDeliveryException>>(
-        `/api/v1/dispatch/exceptions/${id}/investigate`,
+        `/dispatch/exceptions/${id}/investigate`,
         data,
       ),
     ),
@@ -120,7 +120,7 @@ export const deliveryExceptionService = {
   resolve: (id: number, data: ResolveRequest): Promise<WmsDeliveryException> =>
     asData<WmsDeliveryException>(
       request.post<R<WmsDeliveryException>>(
-        `/api/v1/dispatch/exceptions/${id}/resolve`,
+        `/dispatch/exceptions/${id}/resolve`,
         data,
       ),
     ),
@@ -129,7 +129,7 @@ export const deliveryExceptionService = {
   close: (id: number): Promise<WmsDeliveryException> =>
     asData<WmsDeliveryException>(
       request.post<R<WmsDeliveryException>>(
-        `/api/v1/dispatch/exceptions/${id}/close`,
+        `/dispatch/exceptions/${id}/close`,
         {},
       ),
     ),
@@ -138,7 +138,7 @@ export const deliveryExceptionService = {
   reopen: (id: number, data: ReopenRequest): Promise<WmsDeliveryException> =>
     asData<WmsDeliveryException>(
       request.post<R<WmsDeliveryException>>(
-        `/api/v1/dispatch/exceptions/${id}/reopen`,
+        `/dispatch/exceptions/${id}/reopen`,
         data,
       ),
     ),

@@ -53,9 +53,9 @@ export interface UpdateThresholdConfigRequest {
 export const thresholdConfigService = {
   /** GET /wms/threshold — current tenant config (auto-initialises). */
   get: () =>
-    request.get<R<WmsThresholdConfig>>('/api/v1/wms/threshold'),
+    request.get<R<WmsThresholdConfig>>('/wms/threshold'),
 
   /** PUT /wms/threshold — partial update; nulls mean "leave alone". */
   update: (data: UpdateThresholdConfigRequest) =>
-    request.put<R<WmsThresholdConfig>>('/api/v1/wms/threshold', data),
+    request.put<R<WmsThresholdConfig>>('/wms/threshold', data),
 };

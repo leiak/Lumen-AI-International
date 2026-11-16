@@ -118,57 +118,57 @@ export interface ListInboundNotesParams {
 export const inboundNoteService = {
   /** GET /wms/inbound-notes — paged list (keyword + status filters). */
   list: (params: ListInboundNotesParams = {}) =>
-    request.get<R<PageResult<WmsInboundNote>>>('/api/v1/wms/inbound-notes', {
+    request.get<R<PageResult<WmsInboundNote>>>('/wms/inbound-notes', {
       params,
     }),
 
   /** GET /wms/inbound-notes/{id} — detail + line items. */
   get: (id: number) =>
-    request.get<R<WmsInboundNoteWithLines>>(`/api/v1/wms/inbound-notes/${id}`),
+    request.get<R<WmsInboundNoteWithLines>>(`/wms/inbound-notes/${id}`),
 
   /** POST /wms/inbound-notes — create with all lines. */
   create: (data: CreateInboundNoteRequest) =>
-    request.post<R<WmsInboundNote>>('/api/v1/wms/inbound-notes', data),
+    request.post<R<WmsInboundNote>>('/wms/inbound-notes', data),
 
   /** PUT /wms/inbound-notes/{id} — update head + optional line replacement. */
   update: (id: number, data: UpdateInboundNoteRequest) =>
-    request.put<R<WmsInboundNote>>(`/api/v1/wms/inbound-notes/${id}`, data),
+    request.put<R<WmsInboundNote>>(`/wms/inbound-notes/${id}`, data),
 
   /** DELETE /wms/inbound-notes/{id} — soft delete + cascade lines. */
   delete: (id: number) =>
-    request.delete<R<void>>(`/api/v1/wms/inbound-notes/${id}`),
+    request.delete<R<void>>(`/wms/inbound-notes/${id}`),
 
   /** POST /wms/inbound-notes/{id}/lines — append a single line. */
   addLine: (id: number, data: AddInboundLineRequest) =>
-    request.post<R<WmsInboundLine>>(`/api/v1/wms/inbound-notes/${id}/lines`, data),
+    request.post<R<WmsInboundLine>>(`/wms/inbound-notes/${id}/lines`, data),
 
   /** DELETE /wms/inbound-notes/{id}/lines/{lid} — remove a line. */
   removeLine: (id: number, lineId: number) =>
-    request.delete<R<void>>(`/api/v1/wms/inbound-notes/${id}/lines/${lineId}`),
+    request.delete<R<void>>(`/wms/inbound-notes/${id}/lines/${lineId}`),
 
   /** POST /wms/inbound-notes/{id}/submit — threshold-routed submit. */
   submit: (id: number) =>
-    request.post<R<WmsInboundNote>>(`/api/v1/wms/inbound-notes/${id}/submit`, {}),
+    request.post<R<WmsInboundNote>>(`/wms/inbound-notes/${id}/submit`, {}),
 
   /** POST /wms/inbound-notes/{id}/approve — PENDING_APPROVAL -> RECEIVING. */
   approve: (id: number) =>
-    request.post<R<void>>(`/api/v1/wms/inbound-notes/${id}/approve`, {}),
+    request.post<R<void>>(`/wms/inbound-notes/${id}/approve`, {}),
 
   /** POST /wms/inbound-notes/{id}/cancel — any non-terminal -> CANCELLED. */
   cancel: (id: number) =>
-    request.post<R<void>>(`/api/v1/wms/inbound-notes/${id}/cancel`, {}),
+    request.post<R<void>>(`/wms/inbound-notes/${id}/cancel`, {}),
 
   /** POST /wms/inbound-notes/{id}/lines/{lid}/receive — increment receivedQty. */
   receiveLine: (id: number, lineId: number, data: ReceiveInboundLineRequest) =>
     request.post<R<WmsInboundLine>>(
-      `/api/v1/wms/inbound-notes/${id}/lines/${lineId}/receive`,
+      `/wms/inbound-notes/${id}/lines/${lineId}/receive`,
       data,
     ),
 
   /** POST /wms/inbound-notes/{id}/lines/{lid}/putaway — increment putawayQty. */
   putawayLine: (id: number, lineId: number, data: PutawayInboundLineRequest) =>
     request.post<R<WmsInboundLine>>(
-      `/api/v1/wms/inbound-notes/${id}/lines/${lineId}/putaway`,
+      `/wms/inbound-notes/${id}/lines/${lineId}/putaway`,
       data,
     ),
 };

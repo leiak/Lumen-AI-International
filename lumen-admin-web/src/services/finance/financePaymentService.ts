@@ -108,7 +108,7 @@ export const financePaymentService = {
   ): Promise<{ records: BillingPaymentRecord[]; total: number }> => {
     const data = await asData<BillingPaymentRecord[]>(
       request.get<R<BillingPaymentRecord[]>>(
-        '/api/v1/finance/payment-records',
+        '/finance/payment-records',
         { params },
       ),
     );
@@ -119,7 +119,7 @@ export const financePaymentService = {
   get: (id: number): Promise<BillingPaymentRecord> =>
     asData<BillingPaymentRecord>(
       request.get<R<BillingPaymentRecord>>(
-        `/api/v1/finance/payment-records/${id}`,
+        `/finance/payment-records/${id}`,
       ),
     ),
 
@@ -129,7 +129,7 @@ export const financePaymentService = {
   ): Promise<BillingPaymentRecord> =>
     asData<BillingPaymentRecord>(
       request.post<R<BillingPaymentRecord>>(
-        '/api/v1/finance/payment-records',
+        '/finance/payment-records',
         data,
       ),
     ),
@@ -150,7 +150,7 @@ export const financePaymentService = {
     fd.append('file', file);
     return asData<PaymentRecordImportResult>(
       request.post<R<PaymentRecordImportResult>>(
-        '/api/v1/finance/payment-records/import',
+        '/finance/payment-records/import',
         fd,
         { params: { period } },
       ),

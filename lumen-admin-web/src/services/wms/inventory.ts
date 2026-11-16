@@ -55,7 +55,7 @@ export const inventoryService = {
    * Backend REQUIRES at least one of `warehouseId` / `itemId`.
    */
   list: (params: ListInventoryParams) =>
-    request.get<R<PageResult<WmsInventory>>>('/api/v1/wms/inventories', {
+    request.get<R<PageResult<WmsInventory>>>('/wms/inventories', {
       params,
     }),
 
@@ -64,5 +64,5 @@ export const inventoryService = {
    * Backend returns an empty map for now; full SQL aggregation lands later.
    */
   summary: () =>
-    request.get<R<InventorySummary>>('/api/v1/wms/inventories/summary'),
+    request.get<R<InventorySummary>>('/wms/inventories/summary'),
 };

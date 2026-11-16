@@ -81,7 +81,7 @@ export const vehicleService = {
   list: (params: ListVehiclesParams = {}): Promise<PageResult<WmsVehicle>> =>
     asData<PageResult<WmsVehicle>>(
       request.get<R<PageResult<WmsVehicle>>>(
-        '/api/v1/wms/vehicles',
+        '/wms/vehicles',
         { params },
       ),
     ),
@@ -89,32 +89,32 @@ export const vehicleService = {
   /** GET /wms/vehicles/{id} — detail. */
   get: (id: number): Promise<WmsVehicle> =>
     asData<WmsVehicle>(
-      request.get<R<WmsVehicle>>(`/api/v1/wms/vehicles/${id}`),
+      request.get<R<WmsVehicle>>(`/wms/vehicles/${id}`),
     ),
 
   /** POST /wms/vehicles — create. */
   create: (data: CreateVehicleRequest): Promise<WmsVehicle> =>
     asData<WmsVehicle>(
-      request.post<R<WmsVehicle>>('/api/v1/wms/vehicles', data),
+      request.post<R<WmsVehicle>>('/wms/vehicles', data),
     ),
 
   /** PUT /wms/vehicles/{id} — partial update. */
   update: (id: number, data: UpdateVehicleRequest): Promise<WmsVehicle> =>
     asData<WmsVehicle>(
-      request.put<R<WmsVehicle>>(`/api/v1/wms/vehicles/${id}`, data),
+      request.put<R<WmsVehicle>>(`/wms/vehicles/${id}`, data),
     ),
 
   /** DELETE /wms/vehicles/{id} — soft delete. */
   delete: (id: number): Promise<void> =>
     asData<void>(
-      request.delete<R<void>>(`/api/v1/wms/vehicles/${id}`),
+      request.delete<R<void>>(`/wms/vehicles/${id}`),
     ),
 
   /** POST /wms/vehicles/{id}/freeze — set status = OUT. */
   freeze: (id: number): Promise<WmsVehicle> =>
     asData<WmsVehicle>(
       request.post<R<WmsVehicle>>(
-        `/api/v1/wms/vehicles/${id}/freeze`,
+        `/wms/vehicles/${id}/freeze`,
         {},
       ),
     ),
@@ -123,7 +123,7 @@ export const vehicleService = {
   unfreeze: (id: number): Promise<WmsVehicle> =>
     asData<WmsVehicle>(
       request.post<R<WmsVehicle>>(
-        `/api/v1/wms/vehicles/${id}/unfreeze`,
+        `/wms/vehicles/${id}/unfreeze`,
         {},
       ),
     ),

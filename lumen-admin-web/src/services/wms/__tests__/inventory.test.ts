@@ -32,7 +32,7 @@ describe('inventoryService', () => {
     await inventoryService.list({ warehouseId: 2, pageNum: 1, pageSize: 10 });
 
     const [path, opts] = vi.mocked(request.get).mock.calls[0];
-    expect(path).toBe('/api/v1/wms/inventories');
+    expect(path).toBe('/wms/inventories');
     expect(opts?.params).toEqual({ warehouseId: 2, pageNum: 1, pageSize: 10 });
   });
 
@@ -40,6 +40,6 @@ describe('inventoryService', () => {
     vi.mocked(request.get).mockResolvedValueOnce({ code: 0, data: {} });
     await inventoryService.summary();
 
-    expect(request.get).toHaveBeenCalledWith('/api/v1/wms/inventories/summary');
+    expect(request.get).toHaveBeenCalledWith('/wms/inventories/summary');
   });
 });

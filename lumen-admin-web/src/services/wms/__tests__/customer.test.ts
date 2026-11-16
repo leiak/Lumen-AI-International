@@ -31,7 +31,7 @@ describe('customerService', () => {
     await customerService.list({ pageNum: 1, pageSize: 20, keyword: 'ACME' });
 
     const [path, opts] = vi.mocked(request.get).mock.calls[0];
-    expect(path).toBe('/api/v1/wms/customers');
+    expect(path).toBe('/wms/customers');
     expect(opts?.params).toEqual({ pageNum: 1, pageSize: 20, keyword: 'ACME' });
   });
 });

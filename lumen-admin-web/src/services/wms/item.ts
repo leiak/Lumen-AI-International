@@ -65,21 +65,21 @@ export interface ListItemsParams {
 export const itemService = {
   /** GET /wms/items — paged list (keyword filter). */
   list: (params: ListItemsParams = {}) =>
-    request.get<R<PageResult<WmsItem>>>('/api/v1/wms/items', { params }),
+    request.get<R<PageResult<WmsItem>>>('/wms/items', { params }),
 
   /** GET /wms/items/{id} — detail. */
   get: (id: number) =>
-    request.get<R<WmsItem>>(`/api/v1/wms/items/${id}`),
+    request.get<R<WmsItem>>(`/wms/items/${id}`),
 
   /** POST /wms/items — create. */
   create: (data: CreateItemRequest) =>
-    request.post<R<WmsItem>>('/api/v1/wms/items', data),
+    request.post<R<WmsItem>>('/wms/items', data),
 
   /** PUT /wms/items/{id} — partial update. */
   update: (id: number, data: UpdateItemRequest) =>
-    request.put<R<WmsItem>>(`/api/v1/wms/items/${id}`, data),
+    request.put<R<WmsItem>>(`/wms/items/${id}`, data),
 
   /** DELETE /wms/items/{id} — soft delete. */
   delete: (id: number) =>
-    request.delete<R<void>>(`/api/v1/wms/items/${id}`),
+    request.delete<R<void>>(`/wms/items/${id}`),
 };

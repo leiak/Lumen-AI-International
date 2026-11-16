@@ -36,7 +36,7 @@ describe('slaConfigService', () => {
     await slaConfigService.list({ severity: 'HIGH', level: 'L1', page: 1, size: 20 });
 
     const [path, opts] = vi.mocked(request.get).mock.calls[0];
-    expect(path).toBe('/api/v1/cs/sla-configs');
+    expect(path).toBe('/cs/sla-configs');
     expect(opts?.params).toEqual({
       severity: 'HIGH',
       level: 'L1',

@@ -32,7 +32,7 @@ describe('adjustNoteService', () => {
     await adjustNoteService.list({ pageNum: 1, pageSize: 20, status: 'DRAFT' });
 
     const [path, opts] = vi.mocked(request.get).mock.calls[0];
-    expect(path).toBe('/api/v1/wms/inventory-adjusts');
+    expect(path).toBe('/wms/inventory-adjusts');
     expect(opts?.params).toEqual({ pageNum: 1, pageSize: 20, status: 'DRAFT' });
   });
 
@@ -41,7 +41,7 @@ describe('adjustNoteService', () => {
     await adjustNoteService.reject(3, { reason: 'unit cost out of range' });
 
     expect(request.post).toHaveBeenCalledWith(
-      '/api/v1/wms/inventory-adjusts/3/reject',
+      '/wms/inventory-adjusts/3/reject',
       { reason: 'unit cost out of range' },
     );
   });
@@ -51,7 +51,7 @@ describe('adjustNoteService', () => {
     await adjustNoteService.execute(3);
 
     expect(request.post).toHaveBeenCalledWith(
-      '/api/v1/wms/inventory-adjusts/3/execute',
+      '/wms/inventory-adjusts/3/execute',
       {},
     );
   });

@@ -46,7 +46,7 @@ describe('csExceptionViewService', () => {
     });
 
     const [path, opts] = vi.mocked(request.get).mock.calls[0];
-    expect(path).toBe('/api/v1/cs/exceptions');
+    expect(path).toBe('/cs/exceptions');
     expect(opts?.params).toEqual({
       current: 2,
       size: 50,

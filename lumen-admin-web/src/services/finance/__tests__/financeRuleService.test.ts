@@ -51,7 +51,7 @@ describe('financeRuleService', () => {
     });
 
     const [path, opts] = vi.mocked(request.get).mock.calls[0];
-    expect(path).toBe('/api/v1/finance/rules');
+    expect(path).toBe('/finance/rules');
     expect(opts?.params).toEqual({
       businessType: 'LAST_MILE',
       status: 'ACTIVE',
@@ -73,7 +73,7 @@ describe('financeRuleService', () => {
     const updated = await financeRuleService.activate(11);
 
     expect(request.post).toHaveBeenCalledWith(
-      '/api/v1/finance/rules/11/activate',
+      '/finance/rules/11/activate',
       {},
     );
     expect(updated.status).toBe('ACTIVE');

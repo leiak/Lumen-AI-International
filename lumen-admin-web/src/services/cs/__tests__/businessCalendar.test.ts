@@ -35,7 +35,7 @@ describe('businessCalendarService', () => {
     await businessCalendarService.list();
 
     const [path, opts] = vi.mocked(request.get).mock.calls[0];
-    expect(path).toBe('/api/v1/cs/calendar');
+    expect(path).toBe('/cs/calendar');
     expect(opts).toBeUndefined();
   });
 });

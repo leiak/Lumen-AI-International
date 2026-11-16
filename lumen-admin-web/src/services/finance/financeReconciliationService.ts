@@ -109,7 +109,7 @@ export const financeReconciliationService = {
   run: async (data: RunReconciliationRequest): Promise<void> => {
     await asData<void>(
       request.post<R<void>>(
-        '/api/v1/finance/reconciliations/run',
+        '/finance/reconciliations/run',
         data,
       ),
     );
@@ -133,7 +133,7 @@ export const financeReconciliationService = {
   ): Promise<{ records: BillingReconciliation[]; total: number }> => {
     const data = await asData<BillingReconciliation[]>(
       request.get<R<BillingReconciliation[]>>(
-        '/api/v1/finance/reconciliations/list',
+        '/finance/reconciliations/list',
         { params },
       ),
     );
@@ -156,7 +156,7 @@ export const financeReconciliationService = {
     }
     return asData<BillingReconciliation>(
       request.post<R<BillingReconciliation>>(
-        `/api/v1/finance/reconciliations/${id}/resolve`,
+        `/finance/reconciliations/${id}/resolve`,
         body,
       ),
     );
@@ -172,7 +172,7 @@ export const financeReconciliationService = {
   ): Promise<BillingReconciliation> =>
     asData<BillingReconciliation>(
       request.post<R<BillingReconciliation>>(
-        `/api/v1/finance/reconciliations/${id}/waive`,
+        `/finance/reconciliations/${id}/waive`,
         { waiveReason },
       ),
     ),

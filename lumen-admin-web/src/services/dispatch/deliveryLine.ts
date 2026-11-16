@@ -58,7 +58,7 @@ export const deliveryLineService = {
   listByOrderId: (orderId: number): Promise<WmsDeliveryLine[]> =>
     asData<WmsDeliveryLine[]>(
       request.get<R<WmsDeliveryLine[]>>(
-        `/api/v1/dispatch/orders/${orderId}/lines`,
+        `/dispatch/orders/${orderId}/lines`,
       ),
     ).catch((err: unknown) => {
       // Backend does not yet expose /lines; surface a clear hint so the
