@@ -109,9 +109,16 @@ abstract class PortalOrderFixtureBase extends IntegrationBase {
     void cleanPortalFixture() {
         try {
             List<Long> doIds = new ArrayList<>();
+            // 查询也纳入守卫 —— 一次查询失败只收一条失败信息, 继续下一个 customer;
+            // doIds 此时是"已查到的部分", deleteByDoIds 照常执行 (能删多少删多少),
+            // 残留由末尾 assertCleanupSucceeded 把用例判红。
+            String selectDoIdsSql = "SELECT id FROM wms_delivery_order WHERE customer_id = ?";
             for (Long cid : customerIds) {
-                doIds.addAll(jdbc.queryForList(
-                    "SELECT id FROM wms_delivery_order WHERE customer_id = ?", Long.class, cid));
+                try {
+                    doIds.addAll(jdbc.queryForList(selectDoIdsSql, Long.class, cid));
+                } catch (Exception e) {
+                    cleanupFailures.add(e.getMessage() + " | sql=" + selectDoIdsSql);
+                }
             }
             deleteByDoIds(doIds);
 
@@ -456,7 +463,12 @@ abstract class PortalOrderFixtureBase extends IntegrationBase {
             // 3 条语句各自独立 —— 原来包在一个 try/catch 里, 第一条失败会跳过剩下两条
             runQuietly("DELETE FROM t_billing_accrual WHERE business_id = ?", id);
             runQuietly("DELETE FROM t_billing_event_log WHERE source_event_id = ?", String.valueOf(id));
-            runQuietly("DELETE FROM t_event_outbox WHERE aggregate_id = ?", String.valueOf(id));
+            // outbox 按 aggregate_id 精确删 —— 必须带 aggregate_type 过滤:
+            // 只按 aggregate_id 删会连带删掉 id 恰好相同的其它 aggregate_type 的行
+            // (本 DO 的 aggregate_type 取自 DispatchConstants.AGGREGATE_TYPE_DELIVERY_ORDER
+            // = 'WmsDeliveryOrder'; 同口径见 OrderAdminFixtureBase:125 的 aggregate_type = 'ORDER')。
+            runQuietly("DELETE FROM t_event_outbox WHERE aggregate_type = 'WmsDeliveryOrder' AND aggregate_id = ?",
+                    String.valueOf(id));
         }
     }
 
