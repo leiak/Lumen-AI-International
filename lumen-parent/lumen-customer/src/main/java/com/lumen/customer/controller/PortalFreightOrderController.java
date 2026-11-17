@@ -177,9 +177,6 @@ public class PortalFreightOrderController {
      * (供应商) 强制置 null —— 门户端客户**不应该**能写入我方内部成本。
      */
     private CreateOrderRequest toCreateRequest(Long customerId, PortalFreightOrderRequest req) {
-        List<ServiceItemRequest> items = req.serviceItems() == null
-                ? List.of()
-                : req.serviceItems().stream().map(this::stripInternalCost).toList();
         return new CreateOrderRequest(
                 customerId,
                 req.businessType(),
@@ -200,7 +197,22 @@ public class PortalFreightOrderController {
                 req.settlementCurrency(),
                 req.remark(),
                 req.cargo(),
-                items);
+                toPortalServiceItems(req));
+    }
+
+    /**
+     * 门户请求里的服务项 → 写入用服务项 (内部成本字段已抹掉)。
+     *
+     * <p>建单 ({@code toCreateRequest}) 与编辑 ({@code toUpdateRequest}) <b>共用这一条</b> ——
+     * 两边的内部成本口径必须一模一样, 抄两份迟早会抄歪。
+     *
+     * @param req 门户请求
+     * @return 服务项列表; 请求没带 {@code serviceItems} 时是空列表 (不是 null)
+     */
+    private List<ServiceItemRequest> toPortalServiceItems(PortalFreightOrderRequest req) {
+        return req.serviceItems() == null
+                ? List.of()
+                : req.serviceItems().stream().map(this::stripInternalCost).toList();
     }
 
     /**
@@ -217,24 +229,38 @@ public class PortalFreightOrderController {
     /**
      * 门户 DTO → 编辑 DTO。
      *
-     * <p><b>内部成本字段照旧抹掉</b> —— 与建单路径同一口径: 客户不能写入我方成本。
+     * <p><b>内部成本字段照旧抹掉</b> —— 与建单路径同一口径 (走
+     * {@link #toPortalServiceItems}): 客户不能写入我方成本。
      *
-     * <p><b>⚠️ 前端必须「整行回传」</b> —— 后端编辑是「删旧行 + 插新行」
+     * <p><b>⚠️ 后端编辑是「删旧行 + 插新行」</b>
      * ({@code OrderServiceImpl.replaceChildren}), 请求里没带的字段**会被抹掉**。
-     * 门户列表按 customerId 过滤、不区分谁建的, 所以**管理端建的委托单客户也能编辑** ——
-     * 客户提交一次编辑, 管理端填的 cargoValue / model / 尺寸三列就全没了。
+     * 由此分出两类丢失, 严重程度完全不同:
+     *
+     * <p><b>(一) 无条件丢失 —— 服务项的 {@code supplierId} / {@code costAmount}。</b>
+     * 读出侧 {@code toPortalView} 把这两个字段裁成 null (客户看不到),
+     * 前端 TS 类型 {@code FreightOrderServiceItem} 里<b>压根没有这两个字段</b>
+     * (门户侧不会有), 写入侧 {@code stripInternalCost} 又强制置 null ——
+     * <b>客户没有任何途径把它们送回来</b>。而 {@code replaceChildren} 是先删后插,
+     * 所以管理端建的单一旦被客户自助编辑一次, 我方的供应商与成本额<b>就此丢失</b>,
+     * 且不可恢复。管理端编辑没这个问题 (管理端读得到这两个字段, 能原样回传)。
+     *
+     * <p><b>(二) 条件丢失 —— 货物三件套 {@code cargoValue} / {@code model} / 尺寸。</b>
+     * 这三个字段在 {@code FreightOrderCargo} 里真实存在, 门户**读得出来**,
+     * 所以只要前端「整行回传」就<b>不会丢</b>; 只有前端不回传才会丢。
+     *
+     * <p><b>为什么 (一) 值得单独点名</b> —— 门户列表按 customerId 过滤、不区分谁建的,
+     * 所以**管理端建的委托单客户也能编辑**。客户只改了地址, 我方的成本数据就没了。
+     * 「客户自助编辑」与「管理端建单的客户数据保护」两个诉求在当前实现下是冲突的,
+     * 本轮不改行为 (属已知项, 见计划文件), 这里只把事实写清楚。
      */
     private UpdateOrderRequest toUpdateRequest(PortalFreightOrderRequest req) {
-        List<ServiceItemRequest> items = req.serviceItems() == null
-                ? List.of()
-                : req.serviceItems().stream().map(this::stripInternalCost).toList();
         return new UpdateOrderRequest(
                 req.businessType(), req.tradeDirection(), req.incoterms(), req.serviceType(),
                 req.originAddress(), req.destAddress(), req.cargoReadyDate(), req.etd(), req.eta(),
                 req.containerQty(), req.containerTypeCode(), req.marksAndNos(),
                 req.cargoDescription(), req.isOversized(), req.temperatureRange(),
                 req.settlementCurrency(), req.remark(),
-                req.cargo(), items);
+                req.cargo(), toPortalServiceItems(req));
     }
 
     /**

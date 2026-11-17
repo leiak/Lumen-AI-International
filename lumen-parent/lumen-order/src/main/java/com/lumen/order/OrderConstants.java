@@ -85,7 +85,8 @@ public final class OrderConstants {
      * 「已提交待客户确认」, 销售手上已经有一版; 客户此刻改动会让销售手上的版本失效。
      * 销售把单 {@code return} 回 {@code DRAFT} 后, 客户才能再改。
      *
-     * <p><b>与放行闸同源</b> —— 门户 service 层的放行闸与门户 controller 的按钮可见性
+     * <p><b>与放行闸同源</b> —— order 域的放行闸 ({@code OrderServiceImpl.updateOwned})
+     * 与门户 controller 的按钮可见性 ({@code PortalFreightOrderController.toPortalView})
      * 都从这里派生, 别在两处各写一份状态名。
      */
     public static final List<String> PORTAL_EDITABLE_STATES = List.of(STATUS_DRAFT);

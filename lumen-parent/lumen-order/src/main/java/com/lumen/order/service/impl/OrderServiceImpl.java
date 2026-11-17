@@ -194,36 +194,6 @@ public class OrderServiceImpl implements OrderService {
         return get(id);
     }
 
-    /**
-     * 门户端编辑 (归属校验 + 状态闸 + 状态机无关)。
-     *
-     * <p><b>不复制一份「编辑」的逻辑</b> —— 本方法只加**两道门户专属的闸**,
-     * 真正的写入仍走管理端那条 {@link #update(Long, UpdateOrderRequest)} 路径:
-     * 「编辑」只有一份实现, 乐观锁、枚举校验、数值校验、子表重写都在那一处。
-     *
-     * <p><b>归属不符 → {@code ORDER_NOT_FOUND} (404)</b> —— 不能泄露
-     * 「存在但不属于你」。
-     *
-     * <p><b>状态不可编辑 → {@code ORDER_NOT_EDITABLE} (409)</b> —— 门户自助编辑
-     * 只允许 {@code DRAFT}。
-     */
-    @Override
-    @Transactional
-    public OrderDetailView updateOwned(Long id, Long customerId, UpdateOrderRequest request) {
-        Order order = requireOwned(id, customerId);   // 归属不符 → ORDER_NOT_FOUND (404)
-        // 门户自助编辑只允许 DRAFT —— 与 OrderConstants.PORTAL_EDITABLE_STATES 同源
-        if (!OrderConstants.PORTAL_EDITABLE_STATES.contains(order.getOrderStatus())) {
-            throw new OrderException(OrderErrorCode.ORDER_NOT_EDITABLE,
-                    "当前状态 " + order.getOrderStatus() + " 不可自助编辑");
-        }
-        // 真正的写入走管理端那条路径 —— 「编辑」只有一份实现。
-        // update() 内部会把 UpdateOrderRequest 转成 CreateOrderRequest (customerId 填
-        // 库里原值), 顺带再查一次行做乐观锁校验。
-        // 状态闸不会打架: DRAFT ∈ EDITABLE_STATES (管理端 DRAFT/PENDING_CONFIRM 可编辑),
-        // 门户这里已经把 PENDING_CONFIRM 挡掉了。
-        return update(id, request);
-    }
-
     @Override
     public PageResult<OrderView> page(long current, long size, String status, Long customerId,
                                        String orderNo, String businessType) {
@@ -301,6 +271,62 @@ public class OrderServiceImpl implements OrderService {
             throw new OrderException(OrderErrorCode.CUSTOMER_NOT_FOUND, "缺少客户身份");
         }
         return createInternal(request, customerId, OrderConstants.STATUS_DRAFT);
+    }
+
+    /**
+     * 门户端编辑 (归属校验 + 状态闸 + 状态机无关)。
+     *
+     * <p><b>不复制一份「编辑」的逻辑</b> —— 本方法只加**两道门户专属的闸**,
+     * 真正的写入仍走管理端那条 {@link #update(Long, UpdateOrderRequest)} 路径:
+     * 「编辑」只有一份实现, 乐观锁、枚举校验、数值校验、子表重写都在那一处。
+     *
+     * <p><b>归属不符 → {@code ORDER_NOT_FOUND} (404)</b> —— 不能泄露
+     * 「存在但不属于你」。
+     *
+     * <p><b>状态不可编辑 → {@code ORDER_NOT_EDITABLE} (409)</b> —— 门户自助编辑
+     * 只允许 {@code DRAFT}。
+     *
+     * <p><b>⚠️ 状态闸与写入之间有两次读 (TOCTOU) —— 这里写明边界, 别把它当原子闸。</b>
+     * 门户这道闸读的是<b>第一次</b> {@code selectById} 的状态; 而真正的写入
+     * {@link #update(Long, UpdateOrderRequest)} 里<b>又读了一次</b> ({@code requireOrder})。
+     * 两次读之间状态可能被改 (例如销售并发把单 submit 成 {@code PENDING_CONFIRM}):
+     *
+     * <ul>
+     *   <li><b>MySQL 默认 REPEATABLE READ</b> (本仓所有 yml 里<b>没有</b>配
+     *       {@code transaction-isolation}, 走 MySQL 默认) —— 同一事务里的第二次读
+     *       拿到的是<b>同一个快照</b>, 看到的还是旧状态 {@code DRAFT}。于是
+     *       {@code update()} 里那道 {@code EDITABLE_STATES} 闸照样放行,
+     *       但头部 UPDATE 的乐观锁 ({@code @Version}) 用的也是这个快照里的旧 version
+     *       → 库里 version 已被并发提交顶掉 → UPDATE 命中 0 行 →
+     *       {@link OrderErrorCode#ORDER_CONFLICT} (409_103)。<b>结果是订单没被改</b>,
+     *       客户拿到一个「已被他人修改」的冲突提示。</li>
+     *   <li><b>若将来把隔离级别调成 READ COMMITTED</b> —— 第二次读会看到新的
+     *       {@code PENDING_CONFIRM}; 而 {@code PENDING_CONFIRM ∈ EDITABLE_STATES}
+     *       (管理端可编辑), 所以那道闸<b>也放行</b>; 乐观锁同样放行 (version 取的是
+     *       最新值)。<b>结果是真的把一张非 DRAFT 的单改了</b> —— 门户的
+     *       {@code DRAFT} 闸被绕过去了。</li>
+     * </ul>
+     *
+     * <p><b>所以「门户只允许改 DRAFT」在 READ COMMITTED 下不是硬保证。</b>
+     * 真正的修法是<b>把闸与写入合成一次读</b> (抽一个
+     * {@code updateInternal(id, req, allowedStates)}, 管理端传 {@code EDITABLE_STATES}、
+     * 门户传 {@code PORTAL_EDITABLE_STATES}) —— 那是<b>行为重构</b>, 属下一轮范围,
+     * 本轮只把边界写清楚, 不动实现。
+     */
+    @Override
+    @Transactional
+    public OrderDetailView updateOwned(Long id, Long customerId, UpdateOrderRequest request) {
+        Order order = requireOwned(id, customerId);   // 归属不符 → ORDER_NOT_FOUND (404)
+        // 门户自助编辑只允许 DRAFT —— 与 OrderConstants.PORTAL_EDITABLE_STATES 同源
+        if (!OrderConstants.PORTAL_EDITABLE_STATES.contains(order.getOrderStatus())) {
+            throw new OrderException(OrderErrorCode.ORDER_NOT_EDITABLE,
+                    "当前状态 " + order.getOrderStatus() + " 不可自助编辑");
+        }
+        // 真正的写入走管理端那条路径 —— 「编辑」只有一份实现。
+        // update() 内部会把 UpdateOrderRequest 转成 CreateOrderRequest (customerId 填
+        // 库里原值), 顺带再查一次行做乐观锁校验。
+        // ⚠️ 注意这是**第二次读** —— 上面那道闸与它之间不是原子的, 详见本方法 javadoc。
+        return update(id, request);
     }
 
     // ------------------------------------------------------------ 状态转换

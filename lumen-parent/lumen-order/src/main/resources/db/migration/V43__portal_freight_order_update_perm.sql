@@ -4,12 +4,16 @@
 -- 4.7 新增 PUT /api/customer/freight-order/{id} (仅 DRAFT 可编辑)。
 --
 -- ⚠️ 权限码有两条独立通路, 本迁移只管其中一条:
---    1) 本文件 (sys_permission + sys_role_permission) —— 管理端侧
+--    1) 本文件 (sys_permission + sys_role_permission) —— 门户侧（DB 侧）
 --    2) PortalAuthService.CUSTOMER_PERMS (硬编码常量, 原样写进 JWT perms claim, 不查库)
 --    漏改任何一条 → 对应端点永远 403, 且日志看不出原因。
 --
 -- id 186: 紧接 V42 的 182..185 (customer:freight_order:view/create/confirm/cancel)。
--- sort_order 1117: 门户端段已占用 1100..1112 (V33/V36/V40) 与 1113..1116 (V42), 故取 1117。
+-- sort_order 1117: 门户端段当前最大 sort_order = 1116 (V42 的 182..185),
+--    故取 1117。（门户端段历史占位: V33 的 1100..1106 / V36 的 1107..1109 /
+--    V40 的 1110..1112 —— 其中 1101 / 1102 已是**空号**: V36 用
+--    ON DUPLICATE KEY UPDATE sort_order = VALUES(sort_order) 把 id 160 / 161
+--    的 sort_order 从 1101 / 1102 覆写成了 1107 / 1108。）
 -- ⚠️ sys_permission 唯一键 uk_perm_tenant_code (tenant_id, code) —— 撞码会报
 --    「重复插入」, 与「权限码写错了」毫无关系 (V37 踩过)。
 

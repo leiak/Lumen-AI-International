@@ -10,12 +10,21 @@ import java.time.LocalDate;
 import java.util.List;
 
 /**
- * 门户端建委托单请求 (Iteration 4.6).
+ * 门户端建单 + 自助编辑共用请求 (Iteration 4.7).
  *
- * <p>字段与 {@code com.lumen.order.dto.CreateOrderRequest} 完全一致,
- * <b>只是没有 {@code customerId}</b> —— 客户由 {@code PortalIdentity.requireCounterpartyId()}
- * 强制注入, body 里不该有这个字段。共用一个 DTO 会逼出「@NotNull 但门户不传」
- * 或「不标但管理端能漏传」的二选一, 两个都是坑。
+ * <p>4.6 时它只是「建委托单请求」; 4.7 加了门户自助编辑端点
+ * ({@code PUT /api/customer/freight-order/{id}}) 之后, <b>同一个 DTO 同时服务建单与编辑</b>。
+ *
+ * <p><b>与 {@code com.lumen.order.dto.CreateOrderRequest} 的差别</b>:
+ * 建单路径走它, 本 DTO <b>没有 {@code customerId}</b> —— 客户由
+ * {@code PortalIdentity.requireCounterpartyId()} 强制注入, body 里不该有这个字段。
+ * 共用一个 DTO 会逼出「@NotNull 但门户不传」或「不标但管理端能漏传」的二选一, 两个都是坑。
+ *
+ * <p><b>与 {@code com.lumen.order.dto.UpdateOrderRequest} 的关系</b>:
+ * 编辑路径走它, 而本 DTO 与它<b>逐字段完全一致 (19 个组件)</b> —— controller 里
+ * {@code toCreateRequest} / {@code toUpdateRequest} 逐字段搬运, 没有任何字段名差异。
+ * ({@code CreateOrderRequest} 是 20 个组件 —— 比本 DTO 多一个 {@code customerId};
+ * 那是「门户 DTO 与建单 DTO」的比较口径, 别把它套到编辑口径上。)
  *
  * <p>{@code cargo} / {@code serviceItems} <b>不标 {@code @NotEmpty}</b> —— 空集合由
  * {@code OrderService} 抛 400_101 / 400_102, 避免同一个失败有两条码。

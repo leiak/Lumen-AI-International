@@ -25,7 +25,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 4.6 / 4.7 — 门户端货运委托单 IT.
  *
  * <p>6 个端点全走一遍: 建单 → 我的列表 → 详情 → 确认 → 取消 → 自助编辑,
- * 外加三条越权防线: 跨客户访问 404 / 空 reason 400 / 非 DRAFT 编辑 409。
+ * 外加四条防线: 跨客户访问 404 / 空 reason 400 / 非 DRAFT 编辑 409 /
+ * 编辑一张**压根不存在**的单也 404 (body 与跨客户那条**完全一致**, 不泄露存在性)。
  *
  * <p><b>门户可见契约也在这 IT 里钉死</b> —— 已确认的单客户撤不了 (409_101),
  * 且详情不下发任何下一态 ({@code allowedNextStates} 为空数组)。
@@ -64,7 +65,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>(那个 **17** 是**当时那 5 个 IT** 的合计: {@code OrderLifecycleIT} 3 +
  * {@code OrderStateMachineSeedIT} 3 + {@code OrderNumberingIT} 2 +
  * {@code OrderBillingAccrualIT} 2 + 本类 7 —— **不含 {@code OrderSchemaIT} 的 8 条**;
- * 6 个 IT 全跑是 25。4.7 又给本类加了 3 条自助编辑用例 → 本类现 10 条。)
+ * 6 个 IT 全跑是 25。4.7 又给本类加了 4 条自助编辑用例 → 本类现 11 条。)
  */
 @DisplayName("PortalFreightOrder IT")
 class PortalFreightOrderIT extends IntegrationBase {
@@ -380,6 +381,10 @@ class PortalFreightOrderIT extends IntegrationBase {
 
     /**
      * 归属边界: 客户改不了别人的单 —— 404 而不是 403 (不泄露存在性)。
+     *
+     * <p><b>body 也钉死</b> —— 不只断言 HTTP 码, 还断言 {@code code=404_101} /
+     * {@code message="委托单不存在"}。光断言状态码的话, 「存在但不属于你」被说成
+     * 别的消息 (比如 403 「无权访问」) 照样绿 —— 那就是泄露。
      */
     @Test
     @DisplayName("门户自助编辑: 跨客户 → 404 (不泄露存在性)")
@@ -390,6 +395,41 @@ class PortalFreightOrderIT extends IntegrationBase {
                 createBody(), portalHeaders(carolToken));
 
         assertThat(resp.getStatusCode().value()).isEqualTo(404);
+        assertThat(resp.getBody()).isNotNull();
+        assertThat(resp.getBody().getCode()).isEqualTo(404_101);
+        assertThat(resp.getBody().getMessage()).isEqualTo("委托单不存在");
+    }
+
+    /**
+     * <b>「压根不存在」与「存在但不属于你」必须长得一模一样</b>。
+     *
+     * <p>实现上两条路径都落到 {@code OrderErrorCode.ORDER_NOT_FOUND} (404_101
+     * 「委托单不存在」), 所以 body 天然相同 —— 但这条性质<b>没有被任何断言锁着</b>,
+     * 将来有人给「跨客户」单独换个码位 (比如 403_101「无权访问该委托单」),
+     * 测试不会红, 而泄露已经发生了。这条用例把两个 body 摆在一起比。
+     */
+    @Test
+    @DisplayName("门户自助编辑: 单号不存在 → 404, body 与跨客户那条完全一致")
+    void update_nonExistentOrder_returns404SameBodyAsCrossCustomer() {
+        Long id = seedOrder(customerAliceId, "DRAFT");
+
+        // (1) 存在但属于 Alice → Carol 编辑 → 404
+        ResponseEntity<R> cross = putJson("/api/customer/freight-order/" + id,
+                createBody(), portalHeaders(carolToken));
+        assertThat(cross.getStatusCode().value()).isEqualTo(404);
+
+        // (2) 压根不存在的单 → Alice 编辑 → 也 404
+        ResponseEntity<R> missing = putJson("/api/customer/freight-order/999999999",
+                createBody(), portalHeaders(aliceToken));
+        assertThat(missing.getStatusCode().value()).isEqualTo(404);
+
+        // 两个 body 的 code / message 必须一致 —— 区分开就是在泄露存在性
+        assertThat(cross.getBody()).isNotNull();
+        assertThat(missing.getBody()).isNotNull();
+        assertThat(missing.getBody().getCode())
+                .as("「不存在」与「不属于你」必须同一个码位").isEqualTo(cross.getBody().getCode());
+        assertThat(missing.getBody().getMessage())
+                .as("「不存在」与「不属于你」必须同一句提示").isEqualTo(cross.getBody().getMessage());
     }
 
     /**

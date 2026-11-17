@@ -36,7 +36,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       —— 两侧不再各说各话 (改了一边另一边会红)。</li>
  *   <li>状态机 guard_expression 引用的角色 code 在 sys_role 里真实存在。</li>
  *   <li>15 个权限码 (V42 的 14 个 + V43 的 customer:freight_order:update) / 3 个角色 /
- *       27 行角色权限绑定, 集合与 V42 + V43 完全一致
+ *       28 行角色权限绑定, 集合与 V42 + V43 完全一致
  *       (SUPER_ADMIN 必须显式绑到 10 个 order:* 权限 —— 不绑 admin 登录后拿不到 order:*)。</li>
  *   <li>三张表的**真实列集** (information_schema) 与**实体推导列集**相等 —— 闭环。</li>
  * </ol>
@@ -60,11 +60,11 @@ class OrderSchemaIT extends IntegrationBase {
     /** V42 seed 的 3 个新角色 code, 按 id 升序。 */
     private static final String EXPECTED_ROLE_CODES = "order_sales,order_operator,order_supervisor";
 
-    /** V42 seed 的 27 行 sys_role_permission, 按 (role_id, permission_id) 升序。 */
+    /** V42 + V43 seed 的 28 行 sys_role_permission, 按 (role_id, permission_id) 升序。 */
     private static final String EXPECTED_BINDINGS =
             "1-172,1-173,1-174,1-175,1-176,1-177,1-178,1-179,1-180,1-181,"
                     + "11-180,13-181,"
-                    + "14-182,14-183,14-184,14-185,"
+                    + "14-182,14-183,14-184,14-185,14-186,"
                     + "15-172,15-173,15-174,15-175,15-176,15-177,"
                     + "16-172,16-179,"
                     + "17-172,17-178,17-179";
@@ -162,7 +162,7 @@ class OrderSchemaIT extends IntegrationBase {
     }
 
     @Test
-    @DisplayName("权限码 / 角色 / 绑定行集合与 V42 完全一致")
+    @DisplayName("权限码 / 角色 / 绑定行集合与 V42 + V43 完全一致")
     void rbacSeeded() {
         String perms = jdbc.queryForObject(
                 "SELECT GROUP_CONCAT(code ORDER BY id SEPARATOR ',') FROM sys_permission "
@@ -177,14 +177,18 @@ class OrderSchemaIT extends IntegrationBase {
                 String.class);
         assertThat(roles).as("3 个新角色的 code 集合").isEqualTo(EXPECTED_ROLE_CODES);
 
-        // 27 行绑定: 覆盖「谁碰了本轮新权限 (172..185)」+「谁碰了本轮新角色 (15/16/17)」两个方向 ——
+        // 28 行绑定: 覆盖「谁碰了本轮新权限 (172..186)」+「谁碰了本轮新角色 (15/16/17)」两个方向 ——
         // 只查其中一边会漏掉「新角色绑到旧权限」这种越权。
+        //
+        // ⚠️ permission_id 的上界必须跟着 V43 走 (186)。上界停在 185 时, V43 里那行
+        //    INSERT INTO sys_role_permission (role 14 → permission 186) 整段删掉,
+        //    这道断言照样绿 —— 门户角色的编辑权限可以凭空消失而测试毫无反应。
         String bindings = jdbc.queryForObject(
                 "SELECT GROUP_CONCAT(CONCAT(role_id, '-', permission_id) ORDER BY role_id, permission_id SEPARATOR ',') "
                         + "FROM sys_role_permission "
-                        + "WHERE permission_id BETWEEN 172 AND 185 OR role_id IN (15, 16, 17)",
+                        + "WHERE permission_id BETWEEN 172 AND 186 OR role_id IN (15, 16, 17)",
                 String.class);
-        assertThat(bindings).as("27 行 sys_role_permission 的 (role_id, permission_id) 集合")
+        assertThat(bindings).as("28 行 sys_role_permission 的 (role_id, permission_id) 集合")
                 .isEqualTo(EXPECTED_BINDINGS);
 
         // SUPER_ADMIN 必须显式绑到 10 个 order:* 权限 —— 不绑 admin 登录后拿不到 order:*
