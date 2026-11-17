@@ -55,8 +55,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 把排查方向带偏。所以这里把 id 拼进用户名与客户编码 —— 每条用例天然不撞,
  * 用例之间不再互相依赖 teardown 的成败。
  *
- * <p><b>teardown 每条语句独立兜底 + 记日志</b>: 一条失败不能连累后面的语句;
- * 静默吞异常会让「上一步没删干净」变成下一条用例看不懂的唯一键冲突。
+ * <p><b>teardown 每条语句独立执行 + 末尾统一断言</b>: 一条失败不能连累后面的语句;
+ * 失败先收集、{@code @AfterEach} 末尾统一断言 —— 清理失败必须让用例变红,
+ * 否则「上一步没删干净」会变成下一条用例看不懂的唯一键冲突。
  */
 abstract class OrderAdminFixtureBase extends IntegrationBase {
 
@@ -89,6 +90,9 @@ abstract class OrderAdminFixtureBase extends IntegrationBase {
     private final Set<Long> orderIds = new HashSet<>();
     private final Set<Long> userIds = new HashSet<>();
     private final List<Long> ruleIds = new ArrayList<>();
+
+    /** teardown 期间累积的清理失败 —— @AfterEach 末尾统一断言。 */
+    private final List<String> cleanupFailures = new ArrayList<>();
 
     @BeforeEach
     void seedOrderFixture() {
@@ -139,6 +143,8 @@ abstract class OrderAdminFixtureBase extends IntegrationBase {
             userIds.clear();
             ruleIds.clear();
         }
+        // 断言放在 finally 之外 —— 清理失败要让用例红, 不能被 finally 吞掉
+        assertCleanupSucceeded();
     }
 
     // ==================================================================
@@ -150,18 +156,28 @@ abstract class OrderAdminFixtureBase extends IntegrationBase {
     }
 
     /**
-     * teardown 里的单条 SQL —— 失败只记日志, 不让测试因为清理失败而红。
+     * teardown 里的单条 SQL —— 失败**收集**而不是吞掉。
      *
-     * <p>不静默吞异常: 清理失败必须留痕, 否则下一条用例报出来的是
-     * 「唯一键冲突」这种与真实原因无关的错误, 排查方向会被带偏。
+     * <p>4.7 之前这里是「catch + println」, 用例照样绿 —— 清理失败只留一行日志,
+     * 下一条用例报出来的是「唯一键冲突」这种与真实原因无关的错误。
+     * 现在改成「收集 + 末尾断言」: 清理失败让该用例变红 (与 4.6 修
+     * PortalFreightOrderIT 时的守卫口径一致)。
      */
     protected void runQuietly(String sql, Object... args) {
         try {
             jdbc.update(sql, args);
         } catch (Exception e) {
-            System.out.println("[teardown] 清理失败(已忽略): " + e.getMessage()
-                    + " | sql=" + sql);
+            cleanupFailures.add(e.getMessage() + " | sql=" + sql);
         }
+    }
+
+    /** @AfterEach 末尾调用 —— 清理失败则让本用例失败。 */
+    protected void assertCleanupSucceeded() {
+        assertThat(cleanupFailures)
+                .as("teardown 清理失败 —— 下面的语句没生效, 会让后续用例撞唯一键: %s",
+                        String.join("; ", cleanupFailures))
+                .isEmpty();
+        cleanupFailures.clear();
     }
 
     protected void bindRole(long userId, long roleId) {

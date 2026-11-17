@@ -29,14 +29,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * 4.5B.4-T4.1 — 客户门户订单 IT 的共享 fixture 基类.
  *
- * <p>6 个 IT ({@code PortalOrderPreviewIT} / {@code PortalOrderCreateIT} /
+ * <p>10 个 IT 直接继承本类 ({@code PortalOrderPreviewIT} / {@code PortalOrderCreateIT} /
  * {@code PortalOrderCancelPendingIT} / {@code PortalOrderCancelDispatchedForbiddenIT} /
- * {@code PortalOrderCrossCustomer404IT} / {@code PortalOrderPickupWindowValidationIT})
+ * {@code PortalOrderCrossCustomer404IT} / {@code PortalOrderPickupWindowValidationIT} /
+ * {@code PortalOrderBillingFailureIT} / {@code PortalOrderReadWindowIT} /
+ * {@code PortalCancelAccrualReversalIT} / {@code BillingFailureAuditIT})
  * 全部走同一套 fixture: 两个 portal user (alice→customer 42 / carol→customer 99) +
  * 共享 warehouse + 可选的 rate override / billing rule + 预置 DO.
  *
+ * <p>另有抽象基类 {@link PortalMerchantBillingFixture} 也继承本类, 它下面的 2 个 IT
+ * ({@code PortalMerchantBillingViewIT} / {@code PortalReconDisputeIT}) 间接用这套 fixture.
+ *
  * <p>容器复用 {@link IntegrationBase} (testcontainers MySQL 8.0 + Redis 7, Flyway 跑完
- * V1..V36), HTTP 走真实 {@code TestRestTemplate} (NoOpResponseErrorHandler, 4xx 不抛).
+ * classpath 上的全部 V* —— 含 lumen-order 的 V42), HTTP 走真实
+ * {@code TestRestTemplate} (NoOpResponseErrorHandler, 4xx 不抛).
  *
  * <p><b>租户</b>: portal JWT 的 {@code tid} claim = 1, 但 {@code TenantInterceptor} 只在
  * 请求带 {@code X-Tenant-Id} header 时才设 {@code TenantContext} — 沿用 {@link PortalTrackIT}
@@ -77,6 +83,9 @@ abstract class PortalOrderFixtureBase extends IntegrationBase {
     private final Set<Long> ruleIds = new HashSet<>();
     private final Set<Long> accrualIds = new HashSet<>();
 
+    /** teardown 期间累积的清理失败 —— @AfterEach 末尾统一断言。 */
+    private final List<String> cleanupFailures = new ArrayList<>();
+
     @BeforeEach
     void seedPortalFixture() {
         aliceId = nextId();
@@ -109,40 +118,31 @@ abstract class PortalOrderFixtureBase extends IntegrationBase {
             // deleteByDoIds 已按 business_id 删过 DO 关联的 accrual; 这里是幂等兜底,
             // 防 fixture 顺序漂移 (seedAccrual 的行没挂在本次 DO 上) 时漏删
             for (Long aid : accrualIds) {
-                try { jdbc.update("DELETE FROM t_billing_accrual WHERE id = ?", aid); }
-                catch (Exception ignored) {}
+                runQuietly("DELETE FROM t_billing_accrual WHERE id = ?", aid);
             }
             for (Long oid : overrideIds) {
-                try { jdbc.update("DELETE FROM t_customer_rate_override WHERE id = ?", oid); }
-                catch (Exception ignored) {}
+                runQuietly("DELETE FROM t_customer_rate_override WHERE id = ?", oid);
             }
             for (Long rid : ruleIds) {
-                try { jdbc.update("DELETE FROM t_billing_rule_item WHERE rule_id = ?", rid); }
-                catch (Exception ignored) {}
+                runQuietly("DELETE FROM t_billing_rule_item WHERE rule_id = ?", rid);
             }
             for (Long rid : ruleIds) {
-                try { jdbc.update("DELETE FROM t_billing_rule WHERE id = ?", rid); }
-                catch (Exception ignored) {}
+                runQuietly("DELETE FROM t_billing_rule WHERE id = ?", rid);
             }
             for (Long cid : customerIds) {
-                try { jdbc.update("DELETE FROM wms_delivery_order WHERE customer_id = ?", cid); }
-                catch (Exception ignored) {}
+                runQuietly("DELETE FROM wms_delivery_order WHERE customer_id = ?", cid);
             }
             for (Long lid : linkIds) {
-                try { jdbc.update("DELETE FROM t_customer_user_link WHERE id = ?", lid); }
-                catch (Exception ignored) {}
+                runQuietly("DELETE FROM t_customer_user_link WHERE id = ?", lid);
             }
             for (Long uid : userIds) {
-                try { jdbc.update("DELETE FROM sys_user_role WHERE user_id = ?", uid); }
-                catch (Exception ignored) {}
+                runQuietly("DELETE FROM sys_user_role WHERE user_id = ?", uid);
             }
             for (Long uid : userIds) {
-                try { jdbc.update("DELETE FROM sys_user WHERE id = ?", uid); }
-                catch (Exception ignored) {}
+                runQuietly("DELETE FROM sys_user WHERE id = ?", uid);
             }
             for (Long cid : customerIds) {
-                try { jdbc.update("DELETE FROM wms_customer WHERE id = ?", cid); }
-                catch (Exception ignored) {}
+                runQuietly("DELETE FROM wms_customer WHERE id = ?", cid);
             }
         } finally {
             userIds.clear();
@@ -152,6 +152,8 @@ abstract class PortalOrderFixtureBase extends IntegrationBase {
             ruleIds.clear();
             accrualIds.clear();
         }
+        // 断言放在 finally 之外 —— 清理失败要让用例红, 不能被 finally 吞掉
+        assertCleanupSucceeded();
     }
 
     // ==================================================================
@@ -160,6 +162,24 @@ abstract class PortalOrderFixtureBase extends IntegrationBase {
 
     protected long nextId() {
         return FIXTURE_ID.incrementAndGet();
+    }
+
+    /** teardown 里的单条 SQL —— 失败收集而不是吞掉 (4.7 起与 OrderAdminFixtureBase 同口径)。 */
+    private void runQuietly(String sql, Object... args) {
+        try {
+            jdbc.update(sql, args);
+        } catch (Exception e) {
+            cleanupFailures.add(e.getMessage() + " | sql=" + sql);
+        }
+    }
+
+    /** @AfterEach 末尾调用 —— 清理失败则让本用例失败。 */
+    private void assertCleanupSucceeded() {
+        assertThat(cleanupFailures)
+                .as("teardown 清理失败 —— 下面的语句没生效, 会让后续用例撞唯一键: %s",
+                        String.join("; ", cleanupFailures))
+                .isEmpty();
+        cleanupFailures.clear();
     }
 
     protected void seedUser(long id, String username, String rawPassword, String realName) {
@@ -433,13 +453,10 @@ abstract class PortalOrderFixtureBase extends IntegrationBase {
             return;
         }
         for (Long id : doIds) {
-            try {
-                jdbc.update("DELETE FROM t_billing_accrual WHERE business_id = ?", id);
-                jdbc.update("DELETE FROM t_billing_event_log WHERE source_event_id = ?", String.valueOf(id));
-                jdbc.update("DELETE FROM t_event_outbox WHERE aggregate_id = ?", String.valueOf(id));
-            } catch (Exception ignored) {
-                // 表可能尚未建 / 列不存在 — 忽略, teardown 不应让测试失败
-            }
+            // 3 条语句各自独立 —— 原来包在一个 try/catch 里, 第一条失败会跳过剩下两条
+            runQuietly("DELETE FROM t_billing_accrual WHERE business_id = ?", id);
+            runQuietly("DELETE FROM t_billing_event_log WHERE source_event_id = ?", String.valueOf(id));
+            runQuietly("DELETE FROM t_event_outbox WHERE aggregate_id = ?", String.valueOf(id));
         }
     }
 
