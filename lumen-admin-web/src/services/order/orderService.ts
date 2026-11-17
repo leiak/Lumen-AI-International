@@ -11,10 +11,9 @@
  *
  * <p><b>为什么不是 `/api/v1/orders`</b>: axios 的 `combineURLs` 把 baseURL 与请求 URL
  * 直接拼起来, 实测 `axios.create({baseURL:'/api/v1'}).getUri({url:'/api/v1/orders'})`
- * = `/api/v1/api/v1/orders`。仓里既有 30 个 service 源文件写的是绝对 `/api/v1/xxx`
- * (cs 4 + dispatch 8 + finance 9 + wms 9) → 会拼成 `/api/v1/api/v1/xxx` —— 那是
- * **既有缺陷**, 不在本轮修复范围 (Task 11 会把它写进文档订正清单)。新代码不复制
- * 这个 bug。
+ * = `/api/v1/api/v1/orders`。4.7 起全仓统一用相对路径 (本文件是样板) ——
+ * 30 个 service 源文件原先写的是绝对 `/api/v1/xxx`, 已由 4.7 Task 1 改为相对路径,
+ * 并有 `src/services/__tests__/noAbsoluteApiPrefix.test.ts` 守着不回潮。
  *
  * <p><b>后端现状</b>: 管理端 REST 控制器 `com.lumen.order.controller.OrderController`
  * 已由提交 `b502e49` 落地 —— 13 条路径与权限码**逐条对齐** (分页 / 详情 / 建单 /
@@ -220,7 +219,7 @@ export interface OrderPageQuery {
   businessType?: string;
 }
 
-/** 建单 / 编辑的 body —— 与后端 `CreateOrderRequest` 一一对应。 */
+/** 建单的 body —— 与后端 `CreateOrderRequest` 一一对应。 */
 export interface CreateOrderPayload {
   customerId: number;
   businessType: string;
@@ -243,6 +242,14 @@ export interface CreateOrderPayload {
   cargo: OrderCargoItemInput[];
   serviceItems: OrderServiceItemInput[];
 }
+
+/**
+ * 编辑的 body —— 与后端 `UpdateOrderRequest` 一一对应。
+ *
+ * <p>**没有 `customerId`** —— 客户归属不是可编辑字段, 以库里原值为准
+ * (4.7 起后端把编辑端点从 `CreateOrderRequest` 换成了 `UpdateOrderRequest`)。
+ */
+export type UpdateOrderPayload = Omit<CreateOrderPayload, 'customerId'>;
 
 // ---------------------------------------------------------------------------
 // 受控词表 —— 与后端 com.lumen.order.OrderConstants 逐字一致
@@ -357,8 +364,8 @@ export const orderService = {
     return asData<OrderRow>(request.post<R<OrderRow>>('/orders', payload));
   },
 
-  /** 4. 编辑 (仅 DRAFT / PENDING_CONFIRM)。 */
-  async update(id: number, payload: CreateOrderPayload): Promise<OrderDetail> {
+  /** 4. 编辑 (仅 DRAFT / PENDING_CONFIRM) —— body 里**不带** `customerId`。 */
+  async update(id: number, payload: UpdateOrderPayload): Promise<OrderDetail> {
     return asData<OrderDetail>(request.put<R<OrderDetail>>(`/orders/${id}`, payload));
   },
 

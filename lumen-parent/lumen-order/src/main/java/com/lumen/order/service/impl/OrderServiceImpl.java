@@ -15,6 +15,7 @@ import com.lumen.order.dto.OrderDetailView;
 import com.lumen.order.dto.OrderView;
 import com.lumen.order.dto.ServiceItemRequest;
 import com.lumen.order.dto.ServiceItemView;
+import com.lumen.order.dto.UpdateOrderRequest;
 import com.lumen.order.entity.Order;
 import com.lumen.order.entity.OrderCargo;
 import com.lumen.order.entity.OrderServiceItem;
@@ -106,7 +107,9 @@ public class OrderServiceImpl implements OrderService {
      * 编辑委托单 (仅 DRAFT / PENDING_CONFIRM 可编辑)。
      *
      * <p><b>编辑不改归属</b> —— {@code customerId} 只在建单时定; 编辑路径一律不动它,
-     * 客户端在 body 里带 {@code customerId} 一律无效。要把单子换到别的客户名下, 请另开一张单。
+     * 归属以库里原值为准。要把单子换到别的客户名下, 请另开一张单。
+     * (4.7 起编辑的请求类型 {@code UpdateOrderRequest} 里压根没有 {@code customerId}
+     * 这个位置 —— 归属不可改这件事在**类型层面**就表达出来了。)
      *
      * <p><b>编辑是部分覆盖, 不是全量替换</b> —— MP 默认 {@code updateStrategy = NOT_NULL},
      * 实体上为 null 的字段不进 SET 子句, 客户端漏传的字段**保留库里的旧值**。
@@ -148,22 +151,37 @@ public class OrderServiceImpl implements OrderService {
      */
     @Override
     @Transactional
-    public OrderDetailView update(Long id, CreateOrderRequest request) {
+    public OrderDetailView update(Long id, UpdateOrderRequest request) {
         Order order = requireOrder(id);
         if (!OrderConstants.EDITABLE_STATES.contains(order.getOrderStatus())) {
             throw new OrderException(OrderErrorCode.ORDER_NOT_EDITABLE,
                     "当前状态 " + order.getOrderStatus() + " 不可编辑");
         }
-        List<CargoRequest> cargo = requireCargo(request);
-        List<ServiceItemRequest> items = requireServiceItems(request);
+        // 本类里形参是 CreateOrderRequest 的私有方法共 7 个 (requireCargo /
+        // requireServiceItems / requireEnums / requireNumerics / applyHeader /
+        // applyCreateDefaults / applyUpdateOverrides) —— 这里转一次, 不改它们的签名
+        // (改签名会牵动 create / createInternal / createForCustomer 三条建单路径)。
+        // customerId 填**库里原值**: 客户归属不是可编辑字段。
+        CreateOrderRequest asCreate = new CreateOrderRequest(
+                order.getCustomerId(),
+                request.businessType(), request.tradeDirection(), request.incoterms(),
+                request.serviceType(), request.originAddress(), request.destAddress(),
+                request.cargoReadyDate(), request.etd(), request.eta(),
+                request.containerQty(), request.containerTypeCode(),
+                request.marksAndNos(), request.cargoDescription(), request.isOversized(),
+                request.temperatureRange(), request.settlementCurrency(), request.remark(),
+                request.cargo(), request.serviceItems());
+
+        List<CargoRequest> cargo = requireCargo(asCreate);
+        List<ServiceItemRequest> items = requireServiceItems(asCreate);
         requireServiceItemNames(items);
-        requireEnums(request);
-        requireNumerics(request);
+        requireEnums(asCreate);
+        requireNumerics(asCreate);
         // 聚合同样在写库之前算 (与建单路径同一口径)
         CargoAggregate summary = aggregateCargo(cargo);
 
-        applyHeader(order, request);
-        applyUpdateOverrides(order, request);
+        applyHeader(order, asCreate);
+        applyUpdateOverrides(order, asCreate);
         int rows = orderMapper.updateById(order);
         if (rows == 0) {
             throw new OrderException(OrderErrorCode.ORDER_CONFLICT,
@@ -587,8 +605,10 @@ public class OrderServiceImpl implements OrderService {
      * 头部字段的部分覆盖 —— 建单与编辑走同一套 setter 口径。
      *
      * <p><b>不写 {@code customerId}</b> —— 归属只在建单时定 ({@link #createInternal} 里单独设),
-     * 编辑路径一律不动它: 否则管理端一次 PUT 带 {@code customerId=999} 就能把单子转到别的客户名下。
+     * 编辑路径一律不动它: 否则管理端一次 PUT 就能把单子转到别的客户名下。
      * 要换客户请另开一张单。
+     * (4.7 起编辑的请求类型 {@code UpdateOrderRequest} 里压根没有 {@code customerId} ——
+     * 归属不可改这件事在**类型层面**就表达出来了, 这里不写是第二道防线。)
      *
      * <p><b>编辑是部分覆盖, 不是全量替换</b> —— MP 默认 {@code updateStrategy = NOT_NULL},
      * 实体上为 null 的字段不进 SET 子句, 客户端漏传的字段**保留库里的旧值** (而不是被清空)。

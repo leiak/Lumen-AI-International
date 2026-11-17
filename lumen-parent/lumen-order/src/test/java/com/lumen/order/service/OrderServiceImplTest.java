@@ -14,6 +14,7 @@ import com.lumen.order.dto.CargoRequest;
 import com.lumen.order.dto.CreateOrderRequest;
 import com.lumen.order.dto.OrderDetailView;
 import com.lumen.order.dto.ServiceItemRequest;
+import com.lumen.order.dto.UpdateOrderRequest;
 import com.lumen.order.entity.Order;
 import com.lumen.order.entity.OrderCargo;
 import com.lumen.order.entity.OrderServiceItem;
@@ -140,6 +141,29 @@ class OrderServiceImplTest {
                                            List<CargoRequest> cargo, List<ServiceItemRequest> serviceItems) {
         return new CreateOrderRequest(
                 customerId, "OCEAN_FCL", "EXPORT", "FOB", "D2D",
+                "上海洋山港", "洛杉矶港",
+                null, null, null,
+                1, "40HQ",
+                "MSKU1234567", "五金配件",
+                isOversized, null,
+                settlementCurrency, "测试委托单",
+                cargo, serviceItems);
+    }
+
+    /**
+     * 造一个**编辑**请求 —— 与 {@link #requestWith} 同款, 但**没有 customerId**。
+     *
+     * <p>4.7 起编辑端点的 body 类型是 {@code UpdateOrderRequest} —— 客户归属不是
+     * 可编辑字段 (归属以库里原值为准), 所以这个类型里压根没有这个位置。
+     */
+    private UpdateOrderRequest updateRequest(String settlementCurrency, Boolean isOversized) {
+        return updateRequest(settlementCurrency, isOversized, defaultCargo(), defaultServiceItems());
+    }
+
+    private UpdateOrderRequest updateRequest(String settlementCurrency, Boolean isOversized,
+                                             List<CargoRequest> cargo, List<ServiceItemRequest> serviceItems) {
+        return new UpdateOrderRequest(
+                "OCEAN_FCL", "EXPORT", "FOB", "D2D",
                 "上海洋山港", "洛杉矶港",
                 null, null, null,
                 1, "40HQ",
@@ -487,7 +511,7 @@ class OrderServiceImplTest {
         when(cargoMapper.insert(any(OrderCargo.class))).thenReturn(1);
         when(serviceItemMapper.insert(any(OrderServiceItem.class))).thenReturn(1);
 
-        service.update(100L, requestWith(42L, null, null));
+        service.update(100L, updateRequest(null, null));
 
         // 两次 updateById: 头部更新 + 明细聚合回写
         ArgumentCaptor<Order> captor = ArgumentCaptor.forClass(Order.class);
@@ -510,7 +534,7 @@ class OrderServiceImplTest {
         when(cargoMapper.insert(any(OrderCargo.class))).thenReturn(1);
         when(serviceItemMapper.insert(any(OrderServiceItem.class))).thenReturn(1);
 
-        service.update(100L, requestWith(42L, null, false));
+        service.update(100L, updateRequest(null, false));
 
         ArgumentCaptor<Order> captor = ArgumentCaptor.forClass(Order.class);
         verify(orderMapper, times(2)).updateById(captor.capture());
@@ -528,7 +552,7 @@ class OrderServiceImplTest {
         when(cargoMapper.insert(any(OrderCargo.class))).thenReturn(1);
         when(serviceItemMapper.insert(any(OrderServiceItem.class))).thenReturn(1);
 
-        service.update(100L, requestWith(42L, "USD", null));
+        service.update(100L, updateRequest("USD", null));
 
         ArgumentCaptor<Order> captor = ArgumentCaptor.forClass(Order.class);
         verify(orderMapper, times(2)).updateById(captor.capture());
@@ -538,15 +562,38 @@ class OrderServiceImplTest {
         assertThat(headerUpdate.getIsOversized()).isZero();
     }
 
+    /**
+     * 编辑请求的类型层面就**没有** {@code customerId} —— 客户归属不是可编辑字段。
+     *
+     * <p>4.6 之前编辑端点沿用 {@code CreateOrderRequest}, 那个类型带 {@code @NotNull Long customerId}:
+     * 不传 → 400, 而 {@code OrderServiceImpl.update} 又一律忽略它 —— 契约自相矛盾。
+     * 4.7 拆出 {@code UpdateOrderRequest} 之后, 「body 里带不带 customerId」这个选择
+     * 在**类型层面**就没有了, 调用方无从表达错的东西。
+     */
     @Test
-    @DisplayName("update: 请求带 customerId=999 → 归属不变 (不能把单子转到别的客户名下)")
-    void update_withCustomerIdInBody_keepsOriginalOwner() {
+    @DisplayName("update: 编辑请求的类型里没有 customerId —— 客户归属不是可编辑字段")
+    void update_requestTypeCarriesNoCustomerId() {
+        assertThat(java.util.Arrays.stream(UpdateOrderRequest.class.getRecordComponents())
+                .map(java.lang.reflect.RecordComponent::getName))
+                .as("客户归属是服务的属性, 编辑请求的类型层面就不该有 customerId")
+                .doesNotContain("customerId");
+    }
+
+    /**
+     * 编辑**不改变**客户归属 —— 以库里原值为准。
+     *
+     * <p>4.7 之前这条意图由「body 里带 customerId=999」那条用例守着; 那个字段
+     * 从请求类型里消失后, 用例随之消失 —— 但意图必须留着, 由这条守住。
+     */
+    @Test
+    @DisplayName("update: 编辑不改变客户归属 (以库里原值为准)")
+    void update_keepsOriginalOwner() {
         Order o = editableOrder("CNY", 0);
         when(orderMapper.selectById(100L)).thenReturn(o);
         when(cargoMapper.insert(any(OrderCargo.class))).thenReturn(1);
         when(serviceItemMapper.insert(any(OrderServiceItem.class))).thenReturn(1);
 
-        service.update(100L, requestWith(999L, null, null));
+        service.update(100L, updateRequest(null, null));
 
         ArgumentCaptor<Order> captor = ArgumentCaptor.forClass(Order.class);
         verify(orderMapper, times(2)).updateById(captor.capture());
@@ -560,7 +607,7 @@ class OrderServiceImplTest {
         when(orderMapper.selectById(100L)).thenReturn(o);
         when(orderMapper.updateById(any(Order.class))).thenReturn(0);
 
-        assertThatThrownBy(() -> service.update(100L, requestWith(42L, null, null)))
+        assertThatThrownBy(() -> service.update(100L, updateRequest(null, null)))
                 .isInstanceOf(OrderException.class)
                 .extracting(e -> ((OrderException) e).getErrorCode())
                 .isEqualTo(OrderErrorCode.ORDER_CONFLICT);
@@ -582,7 +629,7 @@ class OrderServiceImplTest {
         // 第 1 次 updateById = 头部更新 (命中), 第 2 次 = 聚合回写 (命中 0 行 = 冲突)
         when(orderMapper.updateById(any(Order.class))).thenReturn(1, 0);
 
-        assertThatThrownBy(() -> service.update(100L, requestWith(42L, null, null)))
+        assertThatThrownBy(() -> service.update(100L, updateRequest(null, null)))
                 .isInstanceOf(OrderException.class)
                 .extracting(e -> ((OrderException) e).getErrorCode())
                 .isEqualTo(OrderErrorCode.ORDER_CONFLICT);
@@ -602,7 +649,7 @@ class OrderServiceImplTest {
                 new ServiceItemRequest("OCEAN_FREIGHT", "海运费", "FREIGHT", "PER_CONTAINER",
                         1d, 3000d, 1e17d, "CNY", null, 2500d, false, null));
 
-        assertThatThrownBy(() -> service.update(100L, requestWith(42L, null, null, defaultCargo(), items)))
+        assertThatThrownBy(() -> service.update(100L, updateRequest(null, null, defaultCargo(), items)))
                 .isInstanceOf(OrderException.class)
                 .extracting(e -> ((OrderException) e).getErrorCode())
                 .isEqualTo(OrderErrorCode.NUMERIC_OUT_OF_RANGE);
@@ -633,7 +680,7 @@ class OrderServiceImplTest {
             return 1;
         });
 
-        service.update(100L, requestWith(42L, null, null));
+        service.update(100L, updateRequest(null, null));
 
         // 第 1 条 (头部) 用的是库里的旧版本 v=0;
         // 第 2 条 (聚合回写) 带的是**顶上去的新版本** v=1 ——
@@ -669,7 +716,7 @@ class OrderServiceImplTest {
         o.setOrderStatus(OrderConstants.STATUS_CONFIRMED);
         when(orderMapper.selectById(100L)).thenReturn(o);
 
-        assertThatThrownBy(() -> service.update(100L, requestWith(42L, null, null)))
+        assertThatThrownBy(() -> service.update(100L, updateRequest(null, null)))
                 .isInstanceOf(OrderException.class)
                 .extracting(e -> ((OrderException) e).getErrorCode())
                 .isEqualTo(OrderErrorCode.ORDER_NOT_EDITABLE);
@@ -745,7 +792,7 @@ class OrderServiceImplTest {
         List<CargoRequest> cargo = Arrays.asList(defaultCargo().get(0), null);
 
         assertThatThrownBy(() -> service.update(100L,
-                requestWith(42L, null, null, cargo, defaultServiceItems())))
+                updateRequest(null, null, cargo, defaultServiceItems())))
                 .isInstanceOf(OrderException.class)
                 .extracting(e -> ((OrderException) e).getErrorCode())
                 .isEqualTo(OrderErrorCode.CARGO_EMPTY);

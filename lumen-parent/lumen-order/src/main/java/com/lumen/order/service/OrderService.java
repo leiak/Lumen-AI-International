@@ -4,6 +4,7 @@ import com.lumen.common.api.PageResult;
 import com.lumen.order.dto.CreateOrderRequest;
 import com.lumen.order.dto.OrderDetailView;
 import com.lumen.order.dto.OrderView;
+import com.lumen.order.dto.UpdateOrderRequest;
 
 import java.util.List;
 
@@ -20,8 +21,15 @@ public interface OrderService {
     /** 建草稿。委托单号由 {@code NumberGenerator.generate("ORDER")} 生成。 */
     OrderView create(CreateOrderRequest request);
 
-    /** 编辑 (仅 DRAFT / PENDING_CONFIRM 可编辑, 否则抛 ORDER_NOT_EDITABLE)。 */
-    OrderDetailView update(Long id, CreateOrderRequest request);
+    /**
+     * 编辑 (仅 DRAFT / PENDING_CONFIRM 可编辑, 否则抛 ORDER_NOT_EDITABLE)。
+     *
+     * <p><b>请求类型是 {@code UpdateOrderRequest} 而不是 {@code CreateOrderRequest}</b> ——
+     * 客户归属不是可编辑字段, 那个类型里压根没有 {@code customerId} 这个位置
+     * (4.7 之前编辑端点沿用建单 DTO, 于是「{@code @NotNull} 必填但服务端一律忽略」
+     * 的自相矛盾契约)。
+     */
+    OrderDetailView update(Long id, UpdateOrderRequest request);
 
     /** 分页列表。 */
     PageResult<OrderView> page(long current, long size, String status, Long customerId,

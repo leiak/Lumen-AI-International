@@ -4,7 +4,9 @@ import com.lumen.common.api.PageResult;
 import com.lumen.order.OrderConstants;
 import com.lumen.order.dto.OrderDetailView;
 import com.lumen.order.dto.OrderView;
+import com.lumen.order.dto.UpdateOrderRequest;
 import com.lumen.order.service.OrderService;
+import jakarta.validation.Valid;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -20,6 +22,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
 import java.lang.reflect.Method;
+import java.lang.reflect.Parameter;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -197,6 +200,27 @@ class OrderControllerTest {
                         + "静默失效 (永远返回第 1 页)", i, expected.get(i))
                     .isEqualTo(expected.get(i));
         }
+    }
+
+    /**
+     * PUT 的 body 类型必须是 {@code UpdateOrderRequest} —— 不是 {@code CreateOrderRequest}。
+     *
+     * <p><b>为什么锁这一条</b> —— 4.6 之前编辑端点沿用 {@code CreateOrderRequest},
+     * 那个类型带 {@code @NotNull Long customerId}: 不传 → 400, 而服务端又一律忽略它
+     * (归属以库里原值为准) —— 契约自相矛盾。4.7 拆出 {@code UpdateOrderRequest} 之后,
+     * 「编辑时要不要传 customerId」这个问题在类型层面就没有了。
+     *
+     * <p>顺带锁住 {@code @Valid} —— 不带它的话 DTO 上的 jakarta 约束 (长度 / 必填)
+     * 不会级联, 超长字符串会一路走到 MySQL 报 1406 → 500 而不是 400。
+     */
+    @Test
+    @DisplayName("PUT /api/v1/orders/{id}: body 类型是 UpdateOrderRequest (不再逼调用方传 customerId)")
+    void update_bindsUpdateOrderRequestBody() throws Exception {
+        Method m = OrderController.class.getMethod("update", Long.class, UpdateOrderRequest.class);
+
+        Parameter body = m.getParameters()[1];
+        assertThat(body.getAnnotation(RequestBody.class)).as("body 必须带 @RequestBody").isNotNull();
+        assertThat(body.getAnnotation(Valid.class)).as("body 必须带 @Valid").isNotNull();
     }
 
     /**

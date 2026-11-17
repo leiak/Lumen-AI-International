@@ -5,8 +5,8 @@
  *
  *   1. **路径是相对形式** —— `request.ts` 的 axios baseURL 已经是 `/api/v1`,
  *      所以 service 里必须写 `/orders` 而不是 `/api/v1/orders`。
- *      仓里既有的 30 个 service 写的是绝对路径 (拼成 `/api/v1/api/v1/...`),
- *      那是既有缺陷 —— **新代码不许复制**。
+ *      本文件用相对路径 (`/orders`) —— 4.7 Task 1 起全仓统一, 并由
+ *      `src/services/__tests__/noAbsoluteApiPrefix.test.ts` 守着不回潮。
  *   2. **建单 payload 的形状** —— `cargo` / `serviceItems` 是嵌套数组,
  *      布尔字段是 **boolean** (请求侧 `CargoRequest` / `ServiceItemRequest`
  *      是 `Boolean`, 响应侧才是 `Integer`)。service 层原样转发, 不做类型转换 ——
@@ -133,11 +133,10 @@ describe('orderService — 路径', () => {
     ]);
   });
 
-  it('update(id) PUT /orders/{id}', async () => {
+  it('update(id) PUT /orders/{id}, body 里不带 customerId (归属不是可编辑字段)', async () => {
     vi.mocked(request.put).mockResolvedValueOnce(unwrapped({ id: 7 }));
 
     await orderService.update(7, {
-      customerId: 1,
       businessType: 'OCEAN_FCL',
       tradeDirection: 'IMPORT',
       incoterms: 'FOB',
@@ -146,10 +145,11 @@ describe('orderService — 路径', () => {
       serviceItems: [],
     });
 
-    expect(request.put).toHaveBeenCalledWith(
-      '/orders/7',
-      expect.objectContaining({ customerId: 1 }),
-    );
+    expect(request.put).toHaveBeenCalledWith('/orders/7', expect.any(Object));
+    // 后端 4.7 起编辑端点用的是 `UpdateOrderRequest` —— 那个类型里没有
+    // `customerId` 这个位置, 前端再发它就是依赖后端「忽略未知字段」的宽松度。
+    const [, body] = vi.mocked(request.put).mock.calls[0];
+    expect('customerId' in (body as object)).toBe(false);
   });
 });
 

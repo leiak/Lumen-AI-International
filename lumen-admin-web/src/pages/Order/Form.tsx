@@ -20,6 +20,10 @@
  * `OrderServiceImpl.applyUpdateOverrides`: 编辑路径上 `isOversized` 为 null →
  * 不设 (保留库中原值), `settlementCurrency` 为 null 或 blank → 不设。
  * 界面必须与这个语义对齐 (见下面两处的注释)。
+ *
+ * <p><b>「客户 ID」在编辑态只读</b> —— 客户归属不是可编辑字段: 后端编辑端点
+ * 用的是 `UpdateOrderRequest` (没有 `customerId` 这个位置), 归属以库里原值为准。
+ * 界面给它一个可编辑的输入框 = 让用户改一个服务端根本不认的字段。
  */
 
 import {
@@ -46,11 +50,11 @@ import {
   TRADE_DIRECTION_OPTIONS,
 } from '@/services/order/orderService';
 import type {
-  CreateOrderPayload,
   OrderCargoItem,
   OrderCargoItemInput,
   OrderServiceItem,
   OrderServiceItemInput,
+  UpdateOrderPayload,
 } from '@/services/order/orderService';
 
 const { TextArea } = Input;
@@ -298,8 +302,10 @@ export default function OrderForm() {
     } catch {
       return; // antd 已就地提示
     }
-    const payload: CreateOrderPayload = {
-      customerId: values.customerId,
+    // 编辑的 body 里**不带** customerId —— 客户归属不是可编辑字段
+    // (后端 4.7 起用的是 UpdateOrderRequest, 那个类型里压根没有这个位置)。
+    // 新建时才带 —— 建单就是要指定客户。
+    const payloadBase: UpdateOrderPayload = {
       businessType: values.businessType,
       tradeDirection: values.tradeDirection,
       incoterms: values.incoterms,
@@ -325,11 +331,14 @@ export default function OrderForm() {
     setSubmitting(true);
     try {
       if (editing && orderId != null) {
-        await orderService.update(orderId, payload);
+        await orderService.update(orderId, payloadBase);
         antMessage.success('委托单已保存');
         nav(`/orders/${orderId}`);
       } else {
-        const created = await orderService.create(payload);
+        const created = await orderService.create({
+          ...payloadBase,
+          customerId: values.customerId,
+        });
         antMessage.success('委托单已创建');
         nav(`/orders/${created.id}`);
       }
@@ -352,7 +361,10 @@ export default function OrderForm() {
           label="客户 ID"
           rules={[{ required: true, message: '请填写客户 ID' }]}
         >
-          <InputNumber style={{ width: 220 }} min={1} />
+          {/* 编辑态只读 —— 客户归属不是可编辑字段 (后端 UpdateOrderRequest 里压根
+              没有这个位置, 归属以库里原值为准)。界面上能给一个服务端不认的
+              可编辑字段, 就是在骗人: 用户改了它, 服务端会静默忽略。 */}
+          <InputNumber style={{ width: 220 }} min={1} disabled={editing} />
         </Form.Item>
         <Form.Item name="businessType" label="业务类型" rules={[{ required: true }]}>
           <Select options={BUSINESS_TYPE_OPTIONS} />

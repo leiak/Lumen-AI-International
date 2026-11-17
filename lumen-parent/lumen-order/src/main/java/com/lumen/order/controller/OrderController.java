@@ -5,6 +5,7 @@ import com.lumen.common.api.R;
 import com.lumen.order.dto.CreateOrderRequest;
 import com.lumen.order.dto.OrderDetailView;
 import com.lumen.order.dto.OrderView;
+import com.lumen.order.dto.UpdateOrderRequest;
 import com.lumen.order.service.OrderService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -76,7 +77,8 @@ import java.util.Map;
  * 本类不再重复校验一遍 —— 两处校验会漂移。
  *
  * <p><b>create / update 用 {@code @Valid @RequestBody}</b> ——
- * {@code CreateOrderRequest} 的 {@code cargo} / {@code serviceItems} 组件上带 {@code @Valid},
+ * {@code CreateOrderRequest} (建单) 与 {@code UpdateOrderRequest} (编辑) 的
+ * {@code cargo} / {@code serviceItems} 组件上都带 {@code @Valid},
  * 级联到 {@code CargoRequest} / {@code ServiceItemRequest} 的 jakarta 约束
  * (超长 / 负数 / 缺必填) → {@code MethodArgumentNotValidException}
  * → {@code GlobalExceptionHandler.handleValidation} → <b>HTTP 400 + PARAM_INVALID (4001)</b>。
@@ -148,23 +150,18 @@ public class OrderController {
     }
 
     /**
-     * PUT /api/v1/orders/{id} — 编辑 (仅 DRAFT / PENDING_CONFIRM 可编辑)。
+     * PUT /api/v1/orders/{id} — 编辑委托单 (仅 DRAFT / PENDING_CONFIRM 可编辑)。
      *
-     * <p><b>已知 API wart (本轮不修):</b> 编辑路径沿用 {@code CreateOrderRequest}
-     * (建单与编辑共用同一个 DTO), 因此 body 里的 {@code customerId} 字段
-     * <b>仍然是 {@code @NotNull} 必填</b> —— 不传会被 {@code @Valid} 挡成 400;
-     * 但服务端在编辑路径<b>一律不动客户归属</b>: 传什么值都无效, 归属以库里原值为准。
-     * 也就是说这份契约自相矛盾: <b>API 要求必填, 但服务端忽略它</b>。
-     * 前端目前总是带上 {@code customerId}, 线上没有暴露。
-     * 修法是拆 create / update 两个 DTO —— 那是接口改动, 超出本轮范围,
-     * 留待后续切片处理。
+     * <p><b>body 里没有 {@code customerId}</b> —— 客户归属不是可编辑字段,
+     * 以库里原值为准 (4.7 拆出 {@code UpdateOrderRequest} 消掉了「@NotNull 但被忽略」
+     * 的自相矛盾契约)。
      *
      * @return {@code R<OrderDetailView>}
      */
     @PutMapping("/{id}")
     @PreAuthorize("hasAuthority('order:edit')")
     public R<OrderDetailView> update(@PathVariable Long id,
-                                      @Valid @RequestBody CreateOrderRequest request) {
+                                      @Valid @RequestBody UpdateOrderRequest request) {
         return R.ok(service.update(id, request));
     }
 

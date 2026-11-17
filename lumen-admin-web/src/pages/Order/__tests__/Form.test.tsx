@@ -383,4 +383,35 @@ describe('pages/Order/Form', () => {
     // 编辑模式下这一栏回填的是库里的值 (CNY)。
     expect((screen.getByLabelText('结算币种') as HTMLInputElement).value).toBe('CNY');
   }, 90000);
+
+  /**
+   * 编辑提交的 payload 里**没有 customerId** —— 客户归属不是可编辑字段。
+   *
+   * <p>后端 4.7 起编辑端点用的是 `UpdateOrderRequest`, 那个类型里压根没有
+   * `customerId` 这个位置 (归属以库里原值为准)。前端再发这个字段 = 依赖后端
+   * 「未知字段被忽略」的宽松度, 契约上不成立。
+   */
+  it('编辑提交的 payload 里没有 customerId —— 客户归属不是可编辑字段', async () => {
+    const { payload } = await submitEditForm();
+
+    expect('customerId' in payload).toBe(false);
+  }, 90000);
+
+  /**
+   * 编辑态的「客户 ID」输入框是**只读**的 —— 界面上不能给一个服务端不认的可编辑字段。
+   *
+   * <p>用户改了它, 后端会静默忽略 (归属以库里原值为准) —— 用户以为改了归属,
+   * 实际没改, 回到详情页才发现归属没动。
+   */
+  it('编辑态的客户 ID 字段是只读的 (改不动归属)', async () => {
+    const Wrapper = makeWrapper();
+    render(<Wrapper><OrderForm /></Wrapper>);
+
+    await waitFor(() => {
+      expect(screen.getByText('编辑委托单')).toBeInTheDocument();
+    });
+
+    // 回填的是 42 (detail().customerId) —— 编辑态必须锁住。
+    expect(screen.getByDisplayValue('42')).toBeDisabled();
+  }, 90000);
 });
