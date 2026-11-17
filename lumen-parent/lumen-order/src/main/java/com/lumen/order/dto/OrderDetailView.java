@@ -17,6 +17,12 @@ import java.util.List;
  * {@code StateMachineEngine}, 走 {@code stateMachineEngine.allowedNext(
  * OrderConstants.STATE_MACHINE_CODE, orderStatus)}; 引擎返回 null 时兜底成
  * {@code List.of()} (见 {@code OrderServiceImpl.allowedNextStates})。
+ *
+ * <p><b>{@code editable} = 「这张单现在能不能编辑」, 由后端说了算</b> (4.7) ——
+ * 管理端口径是 {@code EDITABLE_STATES} (DRAFT / PENDING_CONFIRM), 门户端由
+ * {@code PortalFreightOrderController.toPortalView} 收窄成
+ * {@code PORTAL_EDITABLE_STATES} (只有 DRAFT)。前端<b>不要自己判状态</b> ——
+ * 自己判就等于在前端复制一份状态口径, 漏改就会出现「亮着编辑按钮、点下去 409」。
  */
 public record OrderDetailView(
         Long id,
@@ -57,11 +63,13 @@ public record OrderDetailView(
         Long updatedBy,
         List<CargoView> cargo,
         List<ServiceItemView> serviceItems,
-        List<String> allowedNextStates
+        List<String> allowedNextStates,
+        /** 4.7 — 当前状态是否可编辑 (管理端: DRAFT / PENDING_CONFIRM; 门户端: 只有 DRAFT)。 */
+        boolean editable
 ) {
 
     /**
-     * 返回一份换掉服务项的副本 —— 其余 38 个组件逐个原样保留。
+     * 返回一份换掉服务项的副本 —— 其余 39 个组件逐个原样保留。
      * 门户端用它把内部成本从服务项里摘掉 (见 ServiceItemView#withoutInternalCost)。
      */
     public OrderDetailView withServiceItems(List<ServiceItemView> newServiceItems) {
@@ -71,11 +79,11 @@ public record OrderDetailView(
                 cargoReadyDate, containerQty, containerTypeCode, marksAndNos, cargoDescription,
                 isDangerous, isOversized, temperatureRange, remark, cancelReason, closeReason,
                 voidReason, submittedAt, confirmedAt, deliveredAt, settledAt, closedAt,
-                createdBy, updatedBy, cargo, newServiceItems, allowedNextStates);
+                createdBy, updatedBy, cargo, newServiceItems, allowedNextStates, editable);
     }
 
     /**
-     * 返回一份换掉 allowedNextStates 的副本 —— 其余 38 个组件逐个原样保留。
+     * 返回一份换掉 allowedNextStates 的副本 —— 其余 39 个组件逐个原样保留。
      *
      * <p><b>门户端用它裁掉客户看不到的内部状态</b> —— 管理端的 allowedNextStates
      * 是整张状态机的出边 (含 VOID / IN_OPERATION / SETTLED / CLOSED 这些内部动作),
@@ -89,6 +97,22 @@ public record OrderDetailView(
                 cargoReadyDate, containerQty, containerTypeCode, marksAndNos, cargoDescription,
                 isDangerous, isOversized, temperatureRange, remark, cancelReason, closeReason,
                 voidReason, submittedAt, confirmedAt, deliveredAt, settledAt, closedAt,
-                createdBy, updatedBy, cargo, serviceItems, newAllowedNextStates);
+                createdBy, updatedBy, cargo, serviceItems, newAllowedNextStates, editable);
+    }
+
+    /**
+     * 返回一份换掉 editable 的副本 —— 其余 39 个组件逐个原样保留。
+     *
+     * <p><b>门户端用它把可编辑态收窄成 DRAFT</b> —— 管理端的 editable 是
+     * EDITABLE_STATES (DRAFT / PENDING_CONFIRM), 而客户自助编辑只允许 DRAFT。
+     */
+    public OrderDetailView withEditable(boolean newEditable) {
+        return new OrderDetailView(id, orderNo, customerId, businessType, tradeDirection,
+                incoterms, serviceType, originAddress, destAddress, totalQty, totalWeightKg,
+                totalVolumeCbm, orderStatus, settlementCurrency, etd, eta, createdAt,
+                cargoReadyDate, containerQty, containerTypeCode, marksAndNos, cargoDescription,
+                isDangerous, isOversized, temperatureRange, remark, cancelReason, closeReason,
+                voidReason, submittedAt, confirmedAt, deliveredAt, settledAt, closedAt,
+                createdBy, updatedBy, cargo, serviceItems, allowedNextStates, newEditable);
     }
 }

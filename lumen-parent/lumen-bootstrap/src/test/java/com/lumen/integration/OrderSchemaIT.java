@@ -35,7 +35,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   <li>DB 的 15 条转换与 Java 侧镜像 {@code OrderConstants.TRANSITIONS} **逐行一致**
  *       —— 两侧不再各说各话 (改了一边另一边会红)。</li>
  *   <li>状态机 guard_expression 引用的角色 code 在 sys_role 里真实存在。</li>
- *   <li>14 个权限码 / 3 个角色 / 27 行角色权限绑定, 集合与 V42 完全一致
+ *   <li>15 个权限码 (V42 的 14 个 + V43 的 customer:freight_order:update) / 3 个角色 /
+ *       27 行角色权限绑定, 集合与 V42 + V43 完全一致
  *       (SUPER_ADMIN 必须显式绑到 10 个 order:* 权限 —— 不绑 admin 登录后拿不到 order:*)。</li>
  *   <li>三张表的**真实列集** (information_schema) 与**实体推导列集**相等 —— 闭环。</li>
  * </ol>
@@ -48,12 +49,13 @@ class OrderSchemaIT extends IntegrationBase {
     @Autowired
     JdbcTemplate jdbc;
 
-    /** V42 seed 的 14 个权限码, 按 id 升序 —— 与 V42 的 INSERT 顺序一致。 */
+    /** V42 + V43 seed 的 15 个权限码, 按 id 升序 —— 与迁移的 INSERT 顺序一致。 */
     private static final String EXPECTED_PERM_CODES =
             "order:view,order:create,order:edit,order:submit,order:confirm,order:cancel,"
                     + "order:void,order:operate,order:settle,order:close,"
                     + "customer:freight_order:view,customer:freight_order:create,"
-                    + "customer:freight_order:confirm,customer:freight_order:cancel";
+                    + "customer:freight_order:confirm,customer:freight_order:cancel,"
+                    + "customer:freight_order:update";
 
     /** V42 seed 的 3 个新角色 code, 按 id 升序。 */
     private static final String EXPECTED_ROLE_CODES = "order_sales,order_operator,order_supervisor";
@@ -166,7 +168,7 @@ class OrderSchemaIT extends IntegrationBase {
                 "SELECT GROUP_CONCAT(code ORDER BY id SEPARATOR ',') FROM sys_permission "
                         + "WHERE deleted = 0 AND (code LIKE 'order:%' OR code LIKE 'customer:freight_order:%')",
                 String.class);
-        assertThat(perms).as("14 个权限码的集合 —— 前缀计数抓不到拼写错误, 这里比对全集")
+        assertThat(perms).as("15 个权限码的集合 —— 前缀计数抓不到拼写错误, 这里比对全集")
                 .isEqualTo(EXPECTED_PERM_CODES);
 
         String roles = jdbc.queryForObject(
@@ -198,7 +200,7 @@ class OrderSchemaIT extends IntegrationBase {
      *
      * <p><b>为什么必须有这道断言。</b> 状态机在 DB 侧 ({@code t_state_transition} seed)
      * 与 Java 侧 ({@code OrderConstants.TRANSITIONS}) 各有一份, 两份互不校验时,
-     * 改了 V43 的 seed 而忘了改 Java 侧, 或者反过来 —— 没有任何测试会红,
+     * 改了某个后续迁移的 seed 而忘了改 Java 侧, 或者反过来 —— 没有任何测试会红,
      * 直到线上出现一条「表里有但代码里没有」的转换。
      *
      * <p>断言用 {@code containsExactlyElementsOf}: 顺序敏感 + 元素逐个相等,

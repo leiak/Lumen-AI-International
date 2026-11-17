@@ -194,6 +194,36 @@ public class OrderServiceImpl implements OrderService {
         return get(id);
     }
 
+    /**
+     * 门户端编辑 (归属校验 + 状态闸 + 状态机无关)。
+     *
+     * <p><b>不复制一份「编辑」的逻辑</b> —— 本方法只加**两道门户专属的闸**,
+     * 真正的写入仍走管理端那条 {@link #update(Long, UpdateOrderRequest)} 路径:
+     * 「编辑」只有一份实现, 乐观锁、枚举校验、数值校验、子表重写都在那一处。
+     *
+     * <p><b>归属不符 → {@code ORDER_NOT_FOUND} (404)</b> —— 不能泄露
+     * 「存在但不属于你」。
+     *
+     * <p><b>状态不可编辑 → {@code ORDER_NOT_EDITABLE} (409)</b> —— 门户自助编辑
+     * 只允许 {@code DRAFT}。
+     */
+    @Override
+    @Transactional
+    public OrderDetailView updateOwned(Long id, Long customerId, UpdateOrderRequest request) {
+        Order order = requireOwned(id, customerId);   // 归属不符 → ORDER_NOT_FOUND (404)
+        // 门户自助编辑只允许 DRAFT —— 与 OrderConstants.PORTAL_EDITABLE_STATES 同源
+        if (!OrderConstants.PORTAL_EDITABLE_STATES.contains(order.getOrderStatus())) {
+            throw new OrderException(OrderErrorCode.ORDER_NOT_EDITABLE,
+                    "当前状态 " + order.getOrderStatus() + " 不可自助编辑");
+        }
+        // 真正的写入走管理端那条路径 —— 「编辑」只有一份实现。
+        // update() 内部会把 UpdateOrderRequest 转成 CreateOrderRequest (customerId 填
+        // 库里原值), 顺带再查一次行做乐观锁校验。
+        // 状态闸不会打架: DRAFT ∈ EDITABLE_STATES (管理端 DRAFT/PENDING_CONFIRM 可编辑),
+        // 门户这里已经把 PENDING_CONFIRM 挡掉了。
+        return update(id, request);
+    }
+
     @Override
     public PageResult<OrderView> page(long current, long size, String status, Long customerId,
                                        String orderNo, String businessType) {
@@ -410,7 +440,7 @@ public class OrderServiceImpl implements OrderService {
      * <p><b>客户能自助撤的只有 {@code DRAFT} / {@code PENDING_CONFIRM}</b> ——
      * 这两条在 V42 里的 guard 是 {@code role:order_sales}, 都发生在「销售受理之前」。
      * 从 {@code DRAFT} 起算是因为门户建单就落 {@code DRAFT}, 客户改主意要有出口
-     * (门户没有编辑/删除端点)。
+     * (门户没有删除端点; 4.7 起的门户编辑端点也只允许 {@code DRAFT})。
      *
      * <p>已确认及以后的撤单走管理端 {@code POST /api/v1/orders/{id}/cancel}
      * ({@code order:cancel}), 由销售/主管处理。
@@ -1056,7 +1086,9 @@ public class OrderServiceImpl implements OrderService {
                 o.getCancelReason(), o.getCloseReason(), o.getVoidReason(),
                 o.getSubmittedAt(), o.getConfirmedAt(), o.getDeliveredAt(),
                 o.getSettledAt(), o.getClosedAt(), o.getCreatedBy(), o.getUpdatedBy(),
-                cargoViews, itemViews, allowedNextStates(o.getOrderStatus()));
+                cargoViews, itemViews, allowedNextStates(o.getOrderStatus()),
+                // 4.7 — 可编辑标志 (管理端口径: DRAFT / PENDING_CONFIRM)
+                OrderConstants.EDITABLE_STATES.contains(o.getOrderStatus()));
     }
 
     /**

@@ -58,7 +58,7 @@ public final class OrderConstants {
      * {@code role:order_supervisor} (我方主管动作)。门户端只开放前两者。
      *
      * <p><b>为什么含 {@code DRAFT}</b> —— 门户建单就落 {@code DRAFT}, 而门户<b>没有</b>
-     * 编辑 / 删除端点, 客户改主意必须有出口。
+     * 删除端点, 客户改主意必须有出口 (4.7 起的门户编辑端点也只允许 {@code DRAFT})。
      *
      * <p><b>本常量是唯一权威</b> —— order 域的 {@code OrderServiceImpl.requirePortalCancelable}
      * (放行闸) 与 customer 域的 {@code PortalFreightOrderController.portalNextStates}
@@ -77,6 +77,18 @@ public final class OrderConstants {
      */
     public static final List<String> PORTAL_CONFIRMABLE_STATES =
             List.of(STATUS_PENDING_CONFIRM);
+
+    /**
+     * 门户端客户<b>可自助编辑</b>的状态集合 —— 只有 {@code DRAFT}。
+     *
+     * <p><b>为什么不是 {@code PENDING_CONFIRM}</b> —— {@code PENDING_CONFIRM} 是
+     * 「已提交待客户确认」, 销售手上已经有一版; 客户此刻改动会让销售手上的版本失效。
+     * 销售把单 {@code return} 回 {@code DRAFT} 后, 客户才能再改。
+     *
+     * <p><b>与放行闸同源</b> —— 门户 service 层的放行闸与门户 controller 的按钮可见性
+     * 都从这里派生, 别在两处各写一份状态名。
+     */
+    public static final List<String> PORTAL_EDITABLE_STATES = List.of(STATUS_DRAFT);
 
     // ------------------------------------------------------------------ 状态机
 

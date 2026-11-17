@@ -119,7 +119,8 @@ class OrderControllerTest {
                 null,                           // updatedBy
                 List.of(),                      // cargo
                 List.of(),                      // serviceItems
-                List.of(OrderConstants.STATUS_PENDING_CONFIRM)); // allowedNextStates
+                List.of(OrderConstants.STATUS_PENDING_CONFIRM), // allowedNextStates
+                true);                         // editable (4.7)
         when(service.get(1L)).thenReturn(d);
 
         var res = controller.get(1L);
@@ -325,6 +326,7 @@ class OrderControllerTest {
                 null,                           // updatedBy
                 List.of(),                      // cargo
                 List.of(),                      // serviceItems
-                List.of());                     // allowedNextStates
+                List.of(),                      // allowedNextStates
+                true);                         // editable (4.7)
     }
 }

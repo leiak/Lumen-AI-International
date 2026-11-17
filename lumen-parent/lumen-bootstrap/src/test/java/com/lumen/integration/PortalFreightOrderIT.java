@@ -22,10 +22,10 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 4.6 — 门户端货运委托单 IT.
+ * 4.6 / 4.7 — 门户端货运委托单 IT.
  *
- * <p>5 个端点全走一遍: 建单 → 我的列表 → 详情 → 确认 → 取消,
- * 外加两条越权防线: 跨客户访问 404 / 空 reason 400。
+ * <p>6 个端点全走一遍: 建单 → 我的列表 → 详情 → 确认 → 取消 → 自助编辑,
+ * 外加三条越权防线: 跨客户访问 404 / 空 reason 400 / 非 DRAFT 编辑 409。
  *
  * <p><b>门户可见契约也在这 IT 里钉死</b> —— 已确认的单客户撤不了 (409_101),
  * 且详情不下发任何下一态 ({@code allowedNextStates} 为空数组)。
@@ -64,7 +64,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>(那个 **17** 是**当时那 5 个 IT** 的合计: {@code OrderLifecycleIT} 3 +
  * {@code OrderStateMachineSeedIT} 3 + {@code OrderNumberingIT} 2 +
  * {@code OrderBillingAccrualIT} 2 + 本类 7 —— **不含 {@code OrderSchemaIT} 的 8 条**;
- * 6 个 IT 全跑是 25。)
+ * 6 个 IT 全跑是 25。4.7 又给本类加了 3 条自助编辑用例 → 本类现 10 条。)
  */
 @DisplayName("PortalFreightOrder IT")
 class PortalFreightOrderIT extends IntegrationBase {
@@ -355,6 +355,60 @@ class PortalFreightOrderIT extends IntegrationBase {
     }
 
     // ================================================================
+    //  4.7 — 门户自助编辑
+    // ================================================================
+
+    /**
+     * 门户自助编辑的正路: 自己的 DRAFT 单 → 200, 字段已更新, {@code editable=true}。
+     */
+    @Test
+    @DisplayName("门户自助编辑: DRAFT 的自己的单 → 200, 字段已更新, editable=true")
+    void update_ownDraft_works() {
+        HttpHeaders h = portalHeaders(aliceToken);
+        ResponseEntity<R> create = postJson("/api/customer/freight-order", createBody(), h);
+        Long id = ((Number) dataOf(create).get("id")).longValue();
+
+        ResponseEntity<R> resp = putJson("/api/customer/freight-order/" + id,
+                createBody().replace("上海洋山港", "宁波舟山港"), h);
+
+        assertThat(resp.getStatusCode().value()).isEqualTo(200);
+        Map<String, Object> d = dataOf(resp);
+        assertThat(d.get("originAddress")).isEqualTo("宁波舟山港");
+        // DRAFT → 门户可自助编辑
+        assertThat(d.get("editable")).isEqualTo(Boolean.TRUE);
+    }
+
+    /**
+     * 归属边界: 客户改不了别人的单 —— 404 而不是 403 (不泄露存在性)。
+     */
+    @Test
+    @DisplayName("门户自助编辑: 跨客户 → 404 (不泄露存在性)")
+    void update_otherCustomerOrder_returns404() {
+        Long id = seedOrder(customerAliceId, "DRAFT");
+
+        ResponseEntity<R> resp = putJson("/api/customer/freight-order/" + id,
+                createBody(), portalHeaders(carolToken));
+
+        assertThat(resp.getStatusCode().value()).isEqualTo(404);
+    }
+
+    /**
+     * 状态闸: 门户自助编辑<b>只允许 DRAFT</b> ——
+     * {@code PENDING_CONFIRM} 是「已提交待客户确认」, 销售手上已经有一版,
+     * 客户此刻改动会让销售手上的版本失效, 所以 409。
+     */
+    @Test
+    @DisplayName("门户自助编辑: PENDING_CONFIRM 的单 → 409 (门户自助编辑只允许 DRAFT)")
+    void update_pendingConfirm_returns409() {
+        Long id = seedOrder(customerAliceId, "PENDING_CONFIRM");
+
+        ResponseEntity<R> resp = putJson("/api/customer/freight-order/" + id,
+                createBody(), portalHeaders(aliceToken));
+
+        assertThat(resp.getStatusCode().value()).isEqualTo(409);
+    }
+
+    // ================================================================
     //  helpers
     // ================================================================
 
@@ -463,6 +517,10 @@ class PortalFreightOrderIT extends IntegrationBase {
 
     private ResponseEntity<R> postJson(String path, String body, HttpHeaders h) {
         return rest.exchange(path, HttpMethod.POST, new HttpEntity<>(body, h), R.class);
+    }
+
+    private ResponseEntity<R> putJson(String path, String body, HttpHeaders h) {
+        return rest.exchange(path, HttpMethod.PUT, new HttpEntity<>(body, h), R.class);
     }
 
     private ResponseEntity<R> getJson(String path, HttpHeaders h) {

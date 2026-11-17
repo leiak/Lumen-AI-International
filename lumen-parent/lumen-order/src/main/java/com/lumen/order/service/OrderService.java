@@ -49,6 +49,14 @@ public interface OrderService {
     /** 客户建单 (强制 DRAFT 态)。 */
     OrderView createForCustomer(Long customerId, CreateOrderRequest request);
 
+    /**
+     * 门户端编辑 (归属校验 + 状态闸 + 状态机无关)。
+     *
+     * <p>归属不符 → {@code ORDER_NOT_FOUND} (404), 不泄露「存在但不属于你」。
+     * 状态不可编辑 → {@code ORDER_NOT_EDITABLE} (409) —— 门户自助编辑只允许 {@code DRAFT}。
+     */
+    OrderDetailView updateOwned(Long id, Long customerId, UpdateOrderRequest request);
+
     // ------------------------------------------------------------ 状态转换
     //
     // 11 个状态转换方法 (submit / confirm / returnToDraft / cancel / voidOrder /

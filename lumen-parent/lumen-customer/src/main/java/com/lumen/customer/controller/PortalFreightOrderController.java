@@ -11,6 +11,7 @@ import com.lumen.order.dto.OrderDetailView;
 import com.lumen.order.dto.OrderView;
 import com.lumen.order.dto.ServiceItemRequest;
 import com.lumen.order.dto.ServiceItemView;
+import com.lumen.order.dto.UpdateOrderRequest;
 import com.lumen.order.service.OrderService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -18,6 +19,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -34,13 +36,14 @@ import java.util.List;
  * {@code CustomerContextFilter} 按 URL 前缀 {@code /api/customer/} 判定门户路由,
  * 所以这个前缀天然受门户鉴权保护。
  *
- * <p>5 个端点:
+ * <p>6 个端点:
  * <ol>
  *   <li>GET  {@code /}                — {@code customer:freight_order:view}   — 我的委托单列表</li>
  *   <li>GET  {@code /{id}}            — {@code customer:freight_order:view}   — 详情 (跨客户 404)</li>
  *   <li>POST {@code /}                — {@code customer:freight_order:create} — 建单 (落 DRAFT)</li>
  *   <li>POST {@code /{id}/confirm}    — {@code customer:freight_order:confirm} — PENDING_CONFIRM → CONFIRMED</li>
  *   <li>POST {@code /{id}/cancel}     — {@code customer:freight_order:cancel}  — DRAFT / PENDING_CONFIRM → CANCELLED</li>
+ *   <li>PUT  {@code /{id}}            — {@code customer:freight_order:update}  — 客户自助编辑 (仅 DRAFT)</li>
  * </ol>
  *
  * <p><b>客户能自助撤单的状态只有 {@code DRAFT} / {@code PENDING_CONFIRM}</b> ——
@@ -53,8 +56,13 @@ import java.util.List;
  * {@code POST /api/v1/orders/{id}/cancel} ({@code order:cancel})。
  * 状态闸实现在 {@code OrderServiceImpl.requirePortalCancelable}。
  *
- * <p><b>这两个状态集合只在 order 域定义一次</b> —— {@link OrderConstants#PORTAL_CANCELABLE_STATES}
- * / {@link OrderConstants#PORTAL_CONFIRMABLE_STATES}; 放行闸与按钮可见性都从它派生。
+ * <p><b>这三个状态集合只在 order 域定义一次</b> —— {@link OrderConstants#PORTAL_CANCELABLE_STATES}
+ * / {@link OrderConstants#PORTAL_CONFIRMABLE_STATES} / {@link OrderConstants#PORTAL_EDITABLE_STATES};
+ * 放行闸与按钮可见性都从它派生。
+ *
+ * <p><b>门户自助编辑只允许 {@code DRAFT}</b> (4.7) —— {@code PENDING_CONFIRM}
+ * 是「已提交待客户确认」, 销售手上已经有一版; 客户此刻改动会让销售手上的版本失效。
+ * 销售把单 {@code return} 回 {@code DRAFT} 后, 客户才能再改。
  *
  * <p><b>归属边界</b>: customerId 一律来自 {@link PortalIdentity#requireCounterpartyId()},
  * <b>绝不从 body / query 读</b>。跨客户访问一律 404 (不泄露存在性)。
@@ -71,9 +79,9 @@ import java.util.List;
  * {@code HttpMessageNotReadableException} 分支 (返回 400 而不是 500),
  * 但错误信息会变成「参数解析失败」而不是「原因不能为空」, 语义不对。
  *
- * <p><b>内部成本双向都堵</b> —— 写入侧建单时把服务项的 {@code supplierId} /
+ * <p><b>内部成本双向都堵</b> —— 写入侧建单 / 编辑时把服务项的 {@code supplierId} /
  * {@code costAmount} 强制置 null; 读出侧 {@code detail} / {@code confirm} / {@code cancel}
- * 三个端点返回详情前再裁一次 (见 private {@code toPortalView(OrderDetailView)})。
+ * / {@code update} 四个端点返回详情前再裁一次 (见 private {@code toPortalView(OrderDetailView)})。
  * 门户是对外端点, 我方采购成本与供应商名单**不能**返给客户。
  */
 @RestController
@@ -144,6 +152,18 @@ public class PortalFreightOrderController {
     }
 
     // ================================================================
+    //  6. PUT /{id} — 客户自助编辑 (仅 DRAFT)
+    // ================================================================
+
+    @PutMapping("/{id}")
+    @PreAuthorize("hasAuthority('customer:freight_order:update')")
+    public R<OrderDetailView> update(@PathVariable Long id,
+                                      @Valid @RequestBody PortalFreightOrderRequest req) {
+        Long customerId = PortalIdentity.requireCounterpartyId();
+        return R.ok(toPortalView(orderService.updateOwned(id, customerId, toUpdateRequest(req))));
+    }
+
+    // ================================================================
     //  private helpers
     // ================================================================
 
@@ -195,7 +215,31 @@ public class PortalFreightOrderController {
     }
 
     /**
-     * <b>门户视图的收口</b> —— 做两件事: 抹掉服务项里的内部成本, 收窄 allowedNextStates。
+     * 门户 DTO → 编辑 DTO。
+     *
+     * <p><b>内部成本字段照旧抹掉</b> —— 与建单路径同一口径: 客户不能写入我方成本。
+     *
+     * <p><b>⚠️ 前端必须「整行回传」</b> —— 后端编辑是「删旧行 + 插新行」
+     * ({@code OrderServiceImpl.replaceChildren}), 请求里没带的字段**会被抹掉**。
+     * 门户列表按 customerId 过滤、不区分谁建的, 所以**管理端建的委托单客户也能编辑** ——
+     * 客户提交一次编辑, 管理端填的 cargoValue / model / 尺寸三列就全没了。
+     */
+    private UpdateOrderRequest toUpdateRequest(PortalFreightOrderRequest req) {
+        List<ServiceItemRequest> items = req.serviceItems() == null
+                ? List.of()
+                : req.serviceItems().stream().map(this::stripInternalCost).toList();
+        return new UpdateOrderRequest(
+                req.businessType(), req.tradeDirection(), req.incoterms(), req.serviceType(),
+                req.originAddress(), req.destAddress(), req.cargoReadyDate(), req.etd(), req.eta(),
+                req.containerQty(), req.containerTypeCode(), req.marksAndNos(),
+                req.cargoDescription(), req.isOversized(), req.temperatureRange(),
+                req.settlementCurrency(), req.remark(),
+                req.cargo(), items);
+    }
+
+    /**
+     * <b>门户视图的收口</b> —— 做三件事: 抹掉服务项里的内部成本, 收窄 allowedNextStates,
+     * 收窄 editable。
      *
      * <p><b>第一件: 读出侧的内部成本裁剪</b> —— 抹掉服务项里的 {@code supplierId} (我方供应商)
      * 与 {@code costAmount} (我方成本额), 其余 12 个组件原样保留
@@ -208,10 +252,15 @@ public class PortalFreightOrderController {
      * 读出侧却是开的 —— <b>半堵比不堵更糟</b>: 门户自建的单看不到成本,
      * 内部建的单客户一点就看到。所以本轮把读出侧一并堵上。
      *
-     * <p><b>三个端点共用这一条路径</b> —— {@code detail} / {@code confirm} / {@code cancel}
-     * 返回的都是 {@code OrderDetailView}, 漏掉哪一个就漏一个口子。
+     * <p><b>四个端点共用这一条路径</b> —— {@code detail} / {@code confirm} / {@code cancel}
+     * / {@code update} 返回的都是 {@code OrderDetailView}, 漏掉哪一个就漏一个口子。
      *
      * <p><b>第二件: 收窄 allowedNextStates</b> —— 见 {@link #portalNextStates(String)}。
+     *
+     * <p><b>第三件 (4.7): 收窄 editable</b> —— 管理端的 editable 是
+     * {@code EDITABLE_STATES} (DRAFT / PENDING_CONFIRM), 门户的自助编辑只允许 DRAFT。
+     * 「能不能编辑」由后端下发, 前端不自己判状态 —— 前端自己判就等于复制一份状态口径,
+     * 漏改就会出现「亮着编辑按钮、点下去 409」。
      *
      * <p>列表端点不需要这一步 —— 它返回的是 {@code OrderView}, 压根没有成本字段。
      */
@@ -220,7 +269,9 @@ public class PortalFreightOrderController {
                 ? null
                 : detail.serviceItems().stream().map(ServiceItemView::withoutInternalCost).toList();
         return detail.withServiceItems(items)
-                .withAllowedNextStates(portalNextStates(detail.orderStatus()));
+                .withAllowedNextStates(portalNextStates(detail.orderStatus()))
+                // 4.7 — 门户自助编辑只允许 DRAFT (管理端是 DRAFT / PENDING_CONFIRM)
+                .withEditable(OrderConstants.PORTAL_EDITABLE_STATES.contains(detail.orderStatus()));
     }
 
     /**

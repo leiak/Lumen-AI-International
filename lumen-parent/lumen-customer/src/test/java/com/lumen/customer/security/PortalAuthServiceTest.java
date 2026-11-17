@@ -77,8 +77,9 @@ class PortalAuthServiceTest {
      * 4.5C-2 — 商家门户对账/付款/调账单三个新端点需要三个新 authority,
      * 它们必须出现在登录所发 token 的 perms claim 里。
      *
-     * <p>4.6 — 追加 4 个 {@code customer:freight_order:view / create / confirm / cancel}
-     * (门户货运委托单 5 个端点的 authority)。断言是<b>精确匹配</b>
+     * <p>4.6 追加 4 个 {@code customer:freight_order:view / create / confirm / cancel},
+     * 4.7 再追加 1 个 {@code customer:freight_order:update} —— 共 5 个 freight_order
+     * 权限码 (门户货运委托单 6 个端点的 authority)。断言是<b>精确匹配</b>
      * ({@code containsExactlyInAnyOrder}) —— 多一个少一个都红, 这正是我们要的漏斗。
      */
     @Test
@@ -93,9 +94,9 @@ class PortalAuthServiceTest {
         PortalLoginResponse resp = service.login(new PortalLoginRequest("alice", RAW_PASSWORD));
 
         // 用真实 JwtUtil 解回 perms claim。CUSTOMER_PERMS 是硬编码常量, 不查
-        // sys_role_permission —— 只做 V42 的 seed (4.6 的 4 个门户权限种在
-        // V42 的 sys_permission id 182..185) 而漏改这个常量, 新端点会全 403
-        // 且日志看不出原因。这条测试是那道漏斗的唯一防线。
+        // sys_role_permission —— 只做 V42 / V43 的 seed (4.6 的 4 个门户权限种在
+        // V42 的 sys_permission id 182..185, 4.7 的自助编辑权限种在 V43 的 id 186)
+        // 而漏改这个常量, 新端点会全 403 且日志看不出原因。这条测试是那道漏斗的唯一防线。
         Claims claims = jwtUtil.parse(resp.token());
         List<String> perms = claims.get("perms", List.class);
         assertThat(perms).containsExactlyInAnyOrder(
@@ -110,11 +111,12 @@ class PortalAuthServiceTest {
             "customer:adjustment:create",
             "customer:profile:view",
             "customer:profile:edit",
-            // 4.6 — 货运委托单 (门户端 4 个)
+            // 4.6 / 4.7 — 货运委托单 (门户端 5 个)
             "customer:freight_order:view",
             "customer:freight_order:create",
             "customer:freight_order:confirm",
-            "customer:freight_order:cancel");
+            "customer:freight_order:cancel",
+            "customer:freight_order:update");
     }
 
     @Test

@@ -1397,4 +1397,55 @@ class OrderServiceImplTest {
         verify(orderMapper, never()).selectById(any());
         verify(eventBus, never()).publish(any());
     }
+
+    // ------------------------------------------------------------ 门户端编辑 (4.7)
+
+    /**
+     * 门户自助编辑的第一道闸: <b>归属不符一律按「不存在」处理</b> ——
+     * 不能泄露「存在但不属于你」。
+     *
+     * <p>这条闸必须落在 service 层 —— controller 只是转发, 在那里断言
+     * 「mock 抛了异常 controller 就抛了」是自证, 什么也证明不了。
+     */
+    @Test
+    @DisplayName("updateOwned: 单子属于别的客户 → ORDER_NOT_FOUND (不泄露「存在但不属于你」)")
+    void updateOwned_orderBelongsToAnotherCustomer_throwsOrderNotFound() {
+        Order o = editableOrder("CNY", 0);
+        o.setCustomerId(7L);          // 库里那张单属于 7 号客户
+        when(orderMapper.selectById(100L)).thenReturn(o);
+
+        OrderException ex = catchThrowableOfType(
+                () -> service.updateOwned(100L, 99L, updateRequest(null, null)), OrderException.class);
+
+        assertThat(ex).isNotNull();
+        assertThat(ex.getErrorCode()).isEqualTo(OrderErrorCode.ORDER_NOT_FOUND);
+        assertThat(ex.getMessage()).isEqualTo("委托单不存在");
+        // 一行都不写
+        verify(orderMapper, never()).updateById(any(Order.class));
+    }
+
+    /**
+     * 门户自助编辑的第二道闸: <b>只允许 DRAFT</b> ——
+     * {@code PENDING_CONFIRM} 是「已提交待客户确认」, 销售手上已经有一版,
+     * 客户此刻改动会让销售手上的版本失效。
+     */
+    @Test
+    @DisplayName("updateOwned: 非 DRAFT 态 (PENDING_CONFIRM) → ORDER_NOT_EDITABLE, 且一行都不写")
+    void updateOwned_pendingConfirm_throwsNotEditable() {
+        Order o = editableOrder("CNY", 0);
+        o.setOrderStatus(OrderConstants.STATUS_PENDING_CONFIRM);
+        when(orderMapper.selectById(100L)).thenReturn(o);
+
+        OrderException ex = catchThrowableOfType(
+                () -> service.updateOwned(100L, 42L, updateRequest(null, null)), OrderException.class);
+
+        assertThat(ex).isNotNull();
+        assertThat(ex.getErrorCode()).isEqualTo(OrderErrorCode.ORDER_NOT_EDITABLE);
+        // 409 而不是 400 —— 状态冲突是冲突, 不是参数错
+        assertThat(ex.getErrorCode().getHttpStatus()).isEqualTo(409);
+        verify(orderMapper, never()).updateById(any(Order.class));
+        // 明细行也不许动 —— 编辑是「删旧行 + 插新行」, 闸没过就一行都不许删
+        verify(cargoMapper, never()).delete(any(LambdaQueryWrapper.class));
+        verify(serviceItemMapper, never()).delete(any(LambdaQueryWrapper.class));
+    }
 }

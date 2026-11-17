@@ -9,7 +9,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 /**
- * 管理端**编辑**委托单请求 (Iteration 4.7).
+ * **编辑**委托单请求 (管理端 + 门户端共用, Iteration 4.7).
  *
  * <p><b>与 {@link CreateOrderRequest} 的唯一差别: 没有 {@code customerId}</b> ——
  * 客户归属是**服务的属性, 不是可编辑字段**。4.6 之前编辑端点沿用
@@ -30,12 +30,17 @@ import java.util.List;
  * 显式写死开关 = 把兼容承诺写进代码, 而不是靠默认值碰运气。
  * {@code OrderAdminUpdateIT#update_withLegacyCustomerId_stillOk} 守着这条承诺。
  *
- * <p><b>门户端不用这个 DTO</b> —— 门户收参用
+ * <p><b>门户端的编辑端点复用的就是本 DTO</b> (4.7) —— 门户收参用
  * {@code com.lumen.customer.dto.PortalFreightOrderRequest}, 由
- * {@code PortalFreightOrderController.toCreateRequest} 转成
- * {@code CreateOrderRequest} 走**建单**路径 (门户那份本来就没有
- * {@code customerId} —— 客户由服务端从登录态注入)。门户端**没有编辑端点**,
- * 所以门户侧与这个类型无关。
+ * {@code PortalFreightOrderController.toUpdateRequest} 转成本类型走
+ * {@code OrderService.updateOwned}。门户那份与本类型<b>字段完全一致 (19 个)</b>,
+ * 同样没有 {@code customerId} —— 客户由服务端从登录态注入,
+ * 归属以库里原值为准; 服务项里的内部成本 ({@code supplierId} / {@code costAmount})
+ * 在写入侧被抹掉。
+ *
+ * <p>门户的<b>建单</b>路径仍走 {@code CreateOrderRequest}
+ * ({@code PortalFreightOrderController.toCreateRequest}) —— 建单要落 DRAFT 态,
+ * 与编辑不是同一条路。
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record UpdateOrderRequest(

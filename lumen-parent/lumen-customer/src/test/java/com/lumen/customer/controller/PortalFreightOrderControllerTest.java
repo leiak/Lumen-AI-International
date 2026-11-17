@@ -12,6 +12,7 @@ import com.lumen.order.dto.OrderDetailView;
 import com.lumen.order.dto.OrderView;
 import com.lumen.order.dto.ServiceItemRequest;
 import com.lumen.order.dto.ServiceItemView;
+import com.lumen.order.dto.UpdateOrderRequest;
 import com.lumen.order.service.OrderService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,9 +35,9 @@ import static org.mockito.Mockito.when;
 /**
  * 门户货运委托单 controller 单测 (Iteration 4.6, Task 7).
  *
- * <p><b>为什么本类必须存在</b> —— 计划 Step 7 原本打算不写单测, 把门户 5 个端点
+ * <p><b>为什么本类必须存在</b> —— 计划 Step 7 原本打算不写单测, 把门户 6 个端点
  * 的行为全推给 Task 8 的 IT。但<b>读出侧的内部成本裁剪</b>是靠
- * {@code OrderDetailView.withServiceItems} (39 个组件<b>按位置</b>复制) 实现的 ——
+ * {@code OrderDetailView.withServiceItems} (40 个组件<b>按位置</b>复制) 实现的 ——
  * 位置传错编译器查不出来, 而且 Task 8 的 IT 跑在 bootstrap 全栈上, 慢且贵。
  * 所以这里用<b>哨兵值</b>把「按位置传参」这件事钉死。
  *
@@ -95,7 +96,7 @@ class PortalFreightOrderControllerTest {
         assertThat(item.isMandatory()).isEqualTo(1);
         assertThat(item.source()).isEqualTo("INTERNAL");
         assertThat(item.remark()).isEqualTo("整柜");
-        // 详情的其它 38 个组件原样保留
+        // 详情的其它 39 个组件原样保留
         assertThat(got.orderNo()).isEqualTo("ORD-20261110-000001");
         assertThat(got.customerId()).isEqualTo(CUSTOMER_ID);
         assertThat(got.orderStatus()).isEqualTo("DRAFT");
@@ -203,13 +204,13 @@ class PortalFreightOrderControllerTest {
 
     /**
      * <b>哨兵测试</b> —— {@code OrderDetailView.withServiceItems} 按<b>位置</b>复制
-     * 39 个组件, 同类型参数传错位置编译器查不出来 (全是 String / LocalDateTime)。
+     * 40 个组件, 同类型参数传错位置编译器查不出来 (全是 String / LocalDateTime)。
      * 所以给每个组件一个<b>可区分</b>的哨兵值 (同类型的也不同), 复制后逐一断言。
      *
      * <p>这条测试在「把 businessType 与 tradeDirection 写反」时必须转红。
      */
     @Test
-    void withServiceItems_sentinel_keepsAllOther38Components() {
+    void withServiceItems_sentinel_keepsAllOther39Components() {
         OrderDetailView original = sentinelDetail();
         List<ServiceItemView> newItems = List.of(
                 new ServiceItemView(9001L, "OCEAN_FREIGHT", "海运费", "FREIGHT", "PER_CONTAINER",
@@ -218,7 +219,7 @@ class PortalFreightOrderControllerTest {
 
         OrderDetailView copy = original.withServiceItems(newItems);
 
-        // --- 38 个组件逐一等于原值 (serviceItems 除外) ---
+        // --- 39 个组件逐一等于原值 (serviceItems 除外) ---
         assertThat(copy.id()).isEqualTo(original.id());
         assertThat(copy.orderNo()).isEqualTo(original.orderNo());
         assertThat(copy.customerId()).isEqualTo(original.customerId());
@@ -257,23 +258,24 @@ class PortalFreightOrderControllerTest {
         assertThat(copy.updatedBy()).isEqualTo(original.updatedBy());
         assertThat(copy.cargo()).isEqualTo(original.cargo());
         assertThat(copy.allowedNextStates()).isEqualTo(original.allowedNextStates());
+        assertThat(copy.editable()).isEqualTo(original.editable());
         // --- 被替换的那一个 ---
         assertThat(copy.serviceItems()).isEqualTo(newItems);
     }
 
     /**
      * <b>哨兵测试</b> —— {@code OrderDetailView.withAllowedNextStates} 同样是按<b>位置</b>
-     * 复制 39 个组件。门户端靠它收窄 allowedNextStates, 一旦位置串了,
+     * 复制 40 个组件。门户端靠它收窄 allowedNextStates, 一旦位置串了,
      * 客户看到的单子就会缺字段 (订单号 / 状态 / 时间戳全错), 编译器查不出来。
      */
     @Test
-    void withAllowedNextStates_sentinel_keepsAllOther38Components() {
+    void withAllowedNextStates_sentinel_keepsAllOther39Components() {
         OrderDetailView original = sentinelDetail();
         List<String> newStates = List.of("CANCELLED");
 
         OrderDetailView copy = original.withAllowedNextStates(newStates);
 
-        // --- 38 个组件逐一等于原值 (allowedNextStates 除外) ---
+        // --- 39 个组件逐一等于原值 (allowedNextStates 除外) ---
         assertThat(copy.id()).isEqualTo(original.id());
         assertThat(copy.orderNo()).isEqualTo(original.orderNo());
         assertThat(copy.customerId()).isEqualTo(original.customerId());
@@ -312,6 +314,7 @@ class PortalFreightOrderControllerTest {
         assertThat(copy.updatedBy()).isEqualTo(original.updatedBy());
         assertThat(copy.cargo()).isEqualTo(original.cargo());
         assertThat(copy.serviceItems()).isEqualTo(original.serviceItems());
+        assertThat(copy.editable()).isEqualTo(original.editable());
         // --- 被替换的那一个 ---
         assertThat(copy.allowedNextStates()).isEqualTo(newStates);
     }
@@ -407,6 +410,56 @@ class PortalFreightOrderControllerTest {
         verify(orderService).pageByCustomer(CUSTOMER_ID, 1L, 20L, null);
     }
 
+    // ------------------------------------------------------------ 门户自助编辑 (4.7)
+
+    /**
+     * 门户编辑端点交给 service 的东西必须是「门户身份里的 customerId + 抹过内部成本的编辑请求」。
+     *
+     * <p>customerId 只能来自登录态 (body 里压根没有这个位置), 内部成本
+     * ({@code supplierId} / {@code costAmount}) 与建单同一口径 —— 客户不能写入我方成本。
+     */
+    @Test
+    @DisplayName("update: 交给 service 的是「门户身份里的 customerId + 抹过内部成本的编辑请求」")
+    void update_passesPortalOwnedUpdateRequest() {
+        when(orderService.updateOwned(eq(1L), eq(CUSTOMER_ID), any())).thenReturn(detailWithCost());
+
+        controller.update(1L, portalRequest());
+
+        ArgumentCaptor<UpdateOrderRequest> captor = ArgumentCaptor.forClass(UpdateOrderRequest.class);
+        verify(orderService).updateOwned(eq(1L), eq(CUSTOMER_ID), captor.capture());
+        UpdateOrderRequest req = captor.getValue();
+        // 归属由服务端注入 —— 请求里压根没有 customerId 这个位置
+        assertThat(req.businessType()).isEqualTo("SEA");
+        assertThat(req.tradeDirection()).isEqualTo("IMPORT");
+        assertThat(req.serviceItems()).hasSize(1);
+        // 内部成本被抹掉 (写入侧, 与建单同一口径)
+        assertThat(req.serviceItems().get(0).supplierId()).isNull();
+        assertThat(req.serviceItems().get(0).costAmount()).isNull();
+    }
+
+    /** DRAFT 的单 editable=true —— 门户自助编辑只允许 DRAFT。 */
+    @Test
+    @DisplayName("update: DRAFT 的单 editable=true (门户自助编辑只允许 DRAFT)")
+    void update_draft_returnsEditableTrue() {
+        when(orderService.updateOwned(eq(1L), eq(CUSTOMER_ID), any())).thenReturn(detailWithCost());
+
+        OrderDetailView got = controller.update(1L, portalRequest()).getData();
+
+        assertThat(got.editable()).isTrue();
+    }
+
+    /** PENDING_CONFIRM 的单 editable=false —— 客户不能自助改已提交的单。 */
+    @Test
+    @DisplayName("update: PENDING_CONFIRM 的单 editable=false (门户不能自助改已提交的单)")
+    void update_pendingConfirm_returnsEditableFalse() {
+        when(orderService.updateOwned(eq(1L), eq(CUSTOMER_ID), any()))
+                .thenReturn(detailWithStatus("PENDING_CONFIRM", List.of("CONFIRMED", "CANCELLED")));
+
+        OrderDetailView got = controller.update(1L, portalRequest()).getData();
+
+        assertThat(got.editable()).isFalse();
+    }
+
     // ------------------------------------------------------------ fixtures
 
     private static OrderDetailView detailWithCost() {
@@ -441,11 +494,13 @@ class PortalFreightOrderControllerTest {
                         "PER_CONTAINER", new BigDecimal("2"), new BigDecimal("1500.00"),
                         new BigDecimal("3000.00"), "CNY", 77L, new BigDecimal("1200.00"), 1,
                         "INTERNAL", "整柜")),
-                allowedNextStates);
+                allowedNextStates,
+                // 管理端口径的可编辑标志 (DRAFT / PENDING_CONFIRM) —— 门户视图会再收窄成只有 DRAFT
+                OrderConstants.EDITABLE_STATES.contains(status));
     }
 
     /**
-     * 39 个组件各给一个<b>可区分</b>的哨兵值 —— 同类型的组件也用不同的值,
+     * 40 个组件各给一个<b>可区分</b>的哨兵值 —— 同类型的组件也用不同的值,
      * 这样「按位置传参写反」一定被下面的断言抓到。
      */
     private static OrderDetailView sentinelDetail() {
@@ -495,7 +550,8 @@ class PortalFreightOrderControllerTest {
                 List.of(new ServiceItemView(9001L, "S-58", "S-59", "S-60", "S-61",
                         new BigDecimal("62.2"), new BigDecimal("63.3"), new BigDecimal("64.4"),
                         "S-65", 66L, new BigDecimal("67.7"), 68, "S-69", "S-70")),  // 38 serviceItems
-                List.of("S-71", "S-72"));       // 39 allowedNextStates
+                List.of("S-71", "S-72"),       // 39 allowedNextStates
+                true);                        // 40 editable
     }
 
     /** 建单端点的返回值 —— 内容对断言无影响, 只是一份合法的 OrderView。 */

@@ -44,7 +44,7 @@ public class PortalAuthService {
     private static final long DEFAULT_TENANT_ID = 1L;
 
     /**
-     * 客户门户 (B2B) 用户登录后统一拥有的 15 个 customer:* 权限.
+     * 客户门户 (B2B) 用户登录后统一拥有的 16 个 customer:* 权限.
      * 在 {@link #issueToken} 中塞进 JWT perms claim, 避免 controller 还要解 JWT 才能鉴权.
      *
      * <p>4.5B.2 增补 {@code customer:order:cancel} — {@code PortalOrderController.cancel}
@@ -63,6 +63,10 @@ public class PortalAuthService {
      * 与 {@code sys_role_permission} <b>仍是两条独立通路</b>: 门户 token 的 perms claim
      * 直接来自本常量, 不查库 —— V42 的 seed 改了还不够, 这里也必须同步。
      * 漏了任何一个, 对应的门户货运委托单端点就永远 403, 而且日志看不出原因。
+     *
+     * <p><b>4.7 增补 {@code customer:freight_order:update}</b> —— 对应 V43 seed 的
+     * 新权限码 (id 186, 绑 role 14 customer)。与 {@code sys_role_permission} 仍是
+     * <b>两条独立通路</b> —— 本常量原样写进 JWT perms claim, 不查库, 两边都要改。
      *
      * <p>注意 {@code customer:invoice:view} 与 {@code customer:recon:view} <b>不在</b>本次增量里
      * —— 它们 V33 就已 seed (id 162 / 163), 再种会撞 {@code sys_permission} 的
@@ -84,7 +88,9 @@ public class PortalAuthService {
         "customer:freight_order:view",
         "customer:freight_order:create",
         "customer:freight_order:confirm",
-        "customer:freight_order:cancel"
+        "customer:freight_order:cancel",
+        // 4.7 — 客户自助编辑 (V43 seed 到 sys_permission id 186, 并绑 role 14)
+        "customer:freight_order:update"
     );
 
     @Autowired SysUserMapper userMapper;
