@@ -1,11 +1,15 @@
 /**
  * 4.7 — 门户端委托单「自助编辑」页测试。
  *
- * 重点守住四件事:
+ * 重点守住八件事:
  *   1. 进编辑页会把明细回填进表单 —— 不然客户看到的是一张空表, 改完把原来的货抹了。
  *   2. 提交调的是 update(id, payload) —— **不是** create。
  *   3. 后端说 editable=false 时不渲染编辑表单 —— 「能不能编辑」由后端说了算。
  *   4. **表单没暴露的字段也被提交** —— 后端是「删旧行 + 插新行」, 不带回就抹掉了。
+ *   5. 详情加载失败 → **不渲染表单** —— 否则客户能在空表单上提交出破坏性的 PUT。
+ *   6. 响应侧的 Integer 布尔字段 → 请求侧的 Boolean (1 → true / 0 → false / 非法值 → null)。
+ *   7. 提交失败时显示**后端给的真实原因** (例如 409_102), 不是一句「更新失败」。
+ *   8. 路由参数不是数字 → 回列表, 不拿 NaN 去请求后端。
  *
  * <p><b>超时统一 90000</b> —— antd 的 Select / Form 在 jsdom 下很慢, 理由同
  * `Create.test.tsx` 的文件头注释 (那个数字**必须**写在 `it()` 的第三个参数上)。
@@ -22,8 +26,11 @@ vi.mock('../../../services/portalFreightOrderService');
 const mockDetail = vi.mocked(portalFreightOrderService.detail);
 const mockUpdate = vi.mocked(portalFreightOrderService.update);
 
-/** 造一份详情 —— `editable` 由参数给 (后端算好的标志)。 */
-function makeDetail(editable: boolean): FreightOrderDetail {
+/**
+ * 造一份详情 —— `editable` 由参数给 (后端算好的标志);
+ * `stackable` 给响应侧 `CargoView.isStackable` 的 Integer 原值 (0/1/其它)。
+ */
+function makeDetail(editable: boolean, stackable: number | null = 1): FreightOrderDetail {
   return {
     id: 123,
     orderNo: 'FO-2026-0001',
@@ -53,6 +60,8 @@ function makeDetail(editable: boolean): FreightOrderDetail {
         // 表单**没有暴露**的字段 —— 后端 replaceChildren 是「删旧行 + 插新行」,
         // 不带回就会在编辑时被抹掉。这条字段就是用来守这个的。
         cargoValue: 50000,
+        // 响应侧是 Integer (0/1), 请求侧要 Boolean —— 转换错了后端就收 400。
+        isStackable: stackable,
       },
     ],
     serviceItems: [
@@ -65,6 +74,8 @@ function makeDetail(editable: boolean): FreightOrderDetail {
         unitPrice: 1000,
         amount: 1000,
         currencyCode: 'CNY',
+        // 响应侧 Integer → 请求侧 Boolean, 同上。
+        isMandatory: 1,
       },
     ],
     allowedNextStates: ['CANCELLED'],
@@ -72,11 +83,13 @@ function makeDetail(editable: boolean): FreightOrderDetail {
   };
 }
 
-function renderEdit() {
+function renderEdit(path = '/freight-orders/123/edit') {
   return render(
-    <MemoryRouter initialEntries={['/freight-orders/123/edit']}>
+    <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/freight-orders/:id/edit" element={<FreightOrderEdit />} />
+        {/* 列表页占位 —— 非数字 id 时页面会跳回这里。 */}
+        <Route path="/freight-orders" element={<div>委托单列表</div>} />
       </Routes>
     </MemoryRouter>
   );
@@ -165,5 +178,118 @@ describe('FreightOrder 编辑页', () => {
     });
     // 表单没渲染出来 —— 品名输入框不存在
     expect(screen.queryByDisplayValue('陶瓷杯')).toBeNull();
+  }, 90000);
+
+  it('详情加载失败 → 只显示错误, 不渲染表单 —— 不能让人在空表单上提交出破坏性的 PUT', async () => {
+    mockDetail.mockRejectedValue(new Error('boom'));
+
+    renderEdit();
+
+    // 错误提示出现了
+    await waitFor(() => {
+      expect(screen.getByText('委托单详情加载失败')).toBeInTheDocument();
+    });
+    // 表单**根本不挂载** —— 提交按钮不存在 (antd 会把「提交」渲染成「提 交」,
+    // 所以按 /提\s*交/ 匹配)。别用 queryByText('品名') —— 那只是 placeholder,
+    // 空表单里一样在, 断言是空的。
+    expect(screen.queryByRole('button', { name: /提\s*交/ })).toBeNull();
+    // 卡片标题也不在 (标题是 zhCN.freightOrder.editTitle)
+    expect(screen.queryByText('编辑委托单')).toBeNull();
+    // 最关键: 没提交过任何东西
+    expect(mockUpdate).not.toHaveBeenCalled();
+  }, 90000);
+
+  it('路由参数不是数字 → 回列表, 不能拿 NaN 去请求后端', async () => {
+    mockDetail.mockResolvedValue(makeDetail(true));
+
+    renderEdit('/freight-orders/abc/edit');
+
+    await waitFor(() => {
+      expect(screen.getByText('委托单列表')).toBeInTheDocument();
+    });
+    // NaN 一次都不该发出去 (后端会收到 /customer/freight-order/NaN)
+    expect(mockDetail).not.toHaveBeenCalled();
+    expect(mockUpdate).not.toHaveBeenCalled();
+  }, 90000);
+
+  it('响应侧的 Integer 布尔字段提交时转成 Boolean (1 → true)', async () => {
+    mockDetail.mockResolvedValue(makeDetail(true, 1));
+    mockUpdate.mockResolvedValue(makeDetail(true, 1));
+
+    renderEdit();
+    await waitFor(() => {
+      expect(screen.getByDisplayValue('陶瓷杯')).toBeInTheDocument();
+    });
+
+    fireEvent.click(buttonByText('提交'));
+
+    await waitFor(() => {
+      expect(mockUpdate).toHaveBeenCalled();
+    });
+    const payload = mockUpdate.mock.calls[0][1];
+    // 后端 CargoRequest.isStackable 是 Boolean —— 把响应侧的 Integer 原样提交过去,
+    // 发出去的 JSON 里是数字, 与后端契约不符 (而且 Jackson 对「数字→布尔」的
+    // 转换并不是我们以为的 0/1 语义)。
+    expect(payload.cargo[0].isStackable).toBe(true);
+    expect(payload.serviceItems[0].isMandatory).toBe(true);
+  }, 90000);
+
+  it('响应侧的 Integer 布尔字段提交时转成 Boolean (0 → false)', async () => {
+    mockDetail.mockResolvedValue(makeDetail(true, 0));
+    mockUpdate.mockResolvedValue(makeDetail(true, 0));
+
+    renderEdit();
+    await waitFor(() => {
+      expect(screen.getByDisplayValue('陶瓷杯')).toBeInTheDocument();
+    });
+
+    fireEvent.click(buttonByText('提交'));
+
+    await waitFor(() => {
+      expect(mockUpdate).toHaveBeenCalled();
+    });
+    const payload = mockUpdate.mock.calls[0][1];
+    expect(payload.cargo[0].isStackable).toBe(false);
+  }, 90000);
+
+  it('响应侧出现非法的布尔值 2 → 提交 null, 不能悄悄当成 true', async () => {
+    mockDetail.mockResolvedValue(makeDetail(true, 2));
+    mockUpdate.mockResolvedValue(makeDetail(true, 2));
+
+    renderEdit();
+    await waitFor(() => {
+      expect(screen.getByDisplayValue('陶瓷杯')).toBeInTheDocument();
+    });
+
+    fireEvent.click(buttonByText('提交'));
+
+    await waitFor(() => {
+      expect(mockUpdate).toHaveBeenCalled();
+    });
+    const payload = mockUpdate.mock.calls[0][1];
+    // 2 不是 0 也不是 1 → 视为「未知」, 交 null。前端不能替客户猜一个 true/false
+    // (猜错就是替客户改了货)。后端 replaceChildren 写库时会把 null 归一成 1
+    // (`OrderServiceImpl`: `r.isStackable() == null ? 1 : ...`)。
+    expect(payload.cargo[0].isStackable).toBeNull();
+  }, 90000);
+
+  it('提交失败时显示后端给的真实原因, 而不是一句「更新失败」', async () => {
+    mockDetail.mockResolvedValue(makeDetail(true));
+    // 409_102 (ORDER_NOT_EDITABLE) —— 客户填表期间销售把单 submit 了。
+    mockUpdate.mockRejectedValue({
+      response: {
+        data: { code: 409102, message: '当前状态 DRAFT 不可自助编辑' },
+      },
+    });
+
+    renderEdit();
+    await waitFor(() => {
+      expect(screen.getByDisplayValue('陶瓷杯')).toBeInTheDocument();
+    });
+
+    fireEvent.click(buttonByText('提交'));
+
+    // 后端的话要原样显示 —— 客户才知道该刷新还是该联系销售。
+    expect(await screen.findByText('当前状态 DRAFT 不可自助编辑')).toBeInTheDocument();
   }, 90000);
 });

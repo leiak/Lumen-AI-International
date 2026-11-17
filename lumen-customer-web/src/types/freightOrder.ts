@@ -18,11 +18,15 @@
  * 详情页读回来的就是 Integer; 下单请求用的是 `Partial<FreightOrderCargoInput>`
  * (4.7 起拆出来的, 布尔字段本来就是 boolean)。
  *
- * <p><b>门户下单表单暴露的货物项</b> —— 品名 / 件数 / 重量 / 体积 / HS 编码,
- * 外加 **危险品申报** (`isDangerous` / `unNo` / `dangerClass`; 4.7 的 Task 7
- * 开放, 勾了危险品则 UN 编号必填 —— 请求侧的类型本轮已经拆好,
- * `FreightOrderCargoInput.isDangerous` 就是 boolean)。
- * `isStackable` / `model` / 尺寸三列 (`lengthCm` / `widthCm` / `heightCm`) 仍未开放。
+ * <p><b>门户下单表单暴露的货物项</b> —— **目前**只有品名 / 件数 / 重量 / 体积 /
+ * HS 编码这 5 项。
+ *
+ * <p>4.7 的 **Task 7 落地后**还会再加 **危险品申报** (`isDangerous` / `unNo` /
+ * `dangerClass`; 届时勾了危险品则 UN 编号必填 —— 请求侧的类型本轮已经拆好,
+ * `FreightOrderCargoInput.isDangerous` 就是 boolean, 不用再改类型)。
+ *
+ * <p>`isStackable` / `model` / 尺寸三列 (`lengthCm` / `widthCm` / `heightCm`)
+ * **至今仍未开放** (门户表单不暴露 → 编辑时靠整行回传保住原值)。
  *
  * <p>⚠️ 别写「与后端逐个对应」这种话 —— 只有真的 22 个字段全齐了才能这么说。
  */
@@ -59,7 +63,7 @@ export interface FreightOrderCargo {
  * <p>4.7 拆出来的: 之前请求侧复用 `FreightOrderCargo` (`Partial<>`), 于是
  * `isStackable` / `isDangerous` 的类型是 `number | null`, 而后端 `CargoRequest`
  * 是 `Boolean` —— TS 类型与后端契约不一致 (当时没有实际影响, 因为门户表单
- * 不暴露这两个字段; 4.7 开放了危险品, 不一致就会变成真 bug)。
+ * 不暴露这两个字段; 4.7 的 Task 7 开放危险品之后, 不一致就会变成真 bug)。
  */
 export interface FreightOrderCargoInput {
   cargoNameCn?: string | null;
@@ -82,7 +86,12 @@ export interface FreightOrderCargoInput {
   model?: string | null;
   /** 危险品申报 —— 请求侧是 Boolean。 */
   isDangerous?: boolean | null;
-  /** UN 编号 —— 危险品时**必填** (前端规则; VARCHAR(16), 后端不强制)。 */
+  /**
+   * UN 编号 —— **4.7 的 Task 7 落地后**: 勾了危险品时**必填** (前端表单规则)。
+   *
+   * <p>⚠️ 现在门户表单**还没暴露**危险品字段 —— 这条约束要到 Task 7 才成立。
+   * 列本身是 VARCHAR(16), 后端 `CargoRequest.unNo` 不强制。
+   */
   unNo?: string | null;
   /** 危险品类别 —— 危险品时**选填** (VARCHAR(16); 后端 `CargoRequest.dangerClass` 只有 `@Size`, 不强制)。 */
   dangerClass?: string | null;

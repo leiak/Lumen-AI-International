@@ -15,11 +15,23 @@
  * (400_102), 前端在两个 `Form.List` 上各挂一条 rules 先挡住, 并把原因就地显示
  * 在对应卡片下面 (而不是发出去再收一句「下单失败」)。
  *
+ * <p>**详情加载失败 → 不渲染表单** —— 这是**破坏性 bug 的闸门**: 明细加载失败后如果
+ * 照样渲染一张空表单, 客户填完提交就会发一次 PUT, 后端 `replaceChildren`
+ * (先删旧行 + 插新行) 把原来的 `cargoValue` / `model` / 尺寸三列**永久抹掉**。
+ * 所以加载失败时只渲染错误提示 (Alert), 表单**根本不挂载** —— 填了也提交不了。
+ *
+ * <p><b>清不掉的字段 (后端语义, 不是前端漏做)</b> —— **单头**的列走 MyBatis-Plus
+ * 默认的 `updateStrategy = NOT_NULL`: 请求里传 null 的可空列**不进 UPDATE 语句**,
+ * 库里原值保留。所以客户把「备注 / 唛头 / 货物描述」这几个单头字段清空后提交,
+ * 后端**不会**真的清空它。前端没法绕开 (除非改成「传一个哨兵值」的约定, 那是后端改动)。
+ * (明细行不一样 —— 那是「删旧行 + 插新行」, 明细行里清空**能**清掉。)
+ *
  * <p>提交成功后: 新建 → 回新单的详情页; 编辑 → 回原单的详情页。
  */
 
 import React, { useEffect, useState } from 'react';
 import {
+  Alert,
   Button,
   Card,
   DatePicker,
@@ -203,10 +215,17 @@ function cargoToInput(c: FreightOrderCargo): FreightOrderCargoInput {
 }
 
 /**
- * 服务项行 —— 同上 (整行带走, `isMandatory` 从 Integer 转 Boolean)。
+ * 服务项行 —— 货物行同款「整行带走」, `isMandatory` 从 Integer 转 Boolean。
  *
  * <p><b>`source` 要显式丢掉</b> —— 后端 `ServiceItemRequest` 里没有 `source`
  * (它由后端写入时硬编码成 `OrderConstants.SRC_MANUAL`)。
+ *
+ * <p><b>但内部成本字段带不回来</b> —— `supplierId` (我方供应商) / `costAmount`
+ * (我方成本额) **不在整行回传的范围里**: 读出侧已被后端 `withoutInternalCost()`
+ * 裁掉 (客户读不到), 写入侧又被 `stripInternalCost` 强制置 null (客户写不进去)。
+ * 所以**客户自助编辑一次, 我方的供应商与成本额就永久丢失** —— 这是后端 Task 5a
+ * 登记的已知风险 (「管理端建的委托单客户也能编辑」), 前端**没法**绕开:
+ * 客户手上根本没有这两个值, 回传不了。
  */
 function serviceItemToInput(s: FreightOrderServiceItem): FreightOrderServiceItemInput {
   const { id: _id, source: _source, ...rest } = s;
@@ -230,19 +249,30 @@ function toBool(v: number | null | undefined): boolean | null {
   return null;
 }
 
-export interface FreightOrderFormProps {
-  /** 建单 = 'create' (提交调 create); 改单 = 'edit' (提交调 update)。 */
-  mode: 'create' | 'edit';
-  /** mode = 'edit' 时的委托单 id。 */
-  orderId?: number;
-}
+/**
+ * 表单属性 —— **判别联合**, 让「编辑模式必须带 orderId」由**编译器**守住。
+ *
+ * <p>写成 `mode: 'create' | 'edit'; orderId?: number` 的话, `mode="edit"` 不传 id
+ * 也能编过 → 运行时 `detail(undefined)` → URL 变成 `/customer/freight-order/undefined`。
+ * 判别联合下 `orderId?: never` 让 create 模式**不能**带 id, edit 模式**必须**带 id。
+ */
+export type FreightOrderFormProps =
+  | { mode: 'create'; orderId?: never }
+  | { mode: 'edit'; orderId: number };
 
-const FreightOrderForm: React.FC<FreightOrderFormProps> = ({ mode, orderId }) => {
+const FreightOrderForm: React.FC<FreightOrderFormProps> = (props) => {
   const navigate = useNavigate();
   const [form] = Form.useForm<FormValues>();
-  const [loading, setLoading] = useState(mode === 'edit');
+  const [loading, setLoading] = useState(props.mode === 'edit');
   const [submitting, setSubmitting] = useState(false);
-  const editing = mode === 'edit';
+  /**
+   * 详情加载失败 —— **只渲染错误提示, 不渲染表单**。
+   *
+   * <p>为什么这么严: 明细没加载出来却渲染一张空表单, 客户填完提交就会发 PUT,
+   * 后端 `replaceChildren` 把原来的货物字段**永久抹掉**。宁可不给表单。
+   */
+  const [loadFailed, setLoadFailed] = useState(false);
+  const editing = props.mode === 'edit';
 
   /**
    * 编辑模式: 拉明细回填。
@@ -251,14 +281,19 @@ const FreightOrderForm: React.FC<FreightOrderFormProps> = ({ mode, orderId }) =>
    * 不可编辑就直接回详情页, 不让客户在编辑页里白填一遍。
    */
   useEffect(() => {
-    if (!editing) return;
+    if (props.mode !== 'edit') return;
+    const currentId = props.orderId;
     let alive = true;
+    /** 已经跳走了 (不可编辑 → 回详情页) —— 这种情况下**不**把 loading 放下来,
+     *  免得客户在跳走之前看见一张空表单。 */
+    let redirected = false;
     (async () => {
       try {
-        const d = await portalFreightOrderService.detail(orderId as number);
+        const d = await portalFreightOrderService.detail(currentId);
         if (!alive) return;
         if (d.editable !== true) {
-          navigate(`/freight-orders/${orderId}`);
+          redirected = true;
+          navigate(`/freight-orders/${currentId}`);
           return;
         }
         form.setFieldsValue({
@@ -283,15 +318,17 @@ const FreightOrderForm: React.FC<FreightOrderFormProps> = ({ mode, orderId }) =>
           serviceItems: (d.serviceItems ?? []).map(serviceItemToInput),
         });
       } catch {
-        message.error('委托单详情加载失败');
+        // **不弹 toast**: 错误态由下面的 Alert 显示 (组件卸载后弹 toast 会弹在别的页面上,
+        // 所以这里也用 alive 守着)。表单**不渲染** —— 客户填了也提交不了。
+        if (alive) setLoadFailed(true);
       } finally {
-        if (alive) setLoading(false);
+        if (alive && !redirected) setLoading(false);
       }
     })();
     return () => {
       alive = false;
     };
-  }, [editing, orderId, form, navigate]);
+  }, [props.mode, props.orderId, form, navigate]);
 
   const onSubmit = async () => {
     let values: FormValues;
@@ -326,21 +363,48 @@ const FreightOrderForm: React.FC<FreightOrderFormProps> = ({ mode, orderId }) =>
     };
     setSubmitting(true);
     try {
-      if (editing) {
-        await portalFreightOrderService.update(orderId as number, payload);
+      if (props.mode === 'edit') {
+        await portalFreightOrderService.update(props.orderId, payload);
         message.success('委托单已更新');
-        navigate(`/freight-orders/${orderId}`);
+        // 先撤掉 loading 再导航 —— 导航后组件就卸载了, 之后再 setState 就是
+        // 「卸载后 setState」(React 18 不告警, 但与本文件 effect 用 alive 守卫的口径不一致)。
+        setSubmitting(false);
+        navigate(`/freight-orders/${props.orderId}`);
       } else {
         const created = await portalFreightOrderService.create(payload);
         message.success('委托单已提交');
+        setSubmitting(false);
         navigate(`/freight-orders/${created.id}`);
       }
-    } catch {
-      message.error(editing ? '更新失败, 请稍后重试' : '下单失败, 请稍后重试');
-    } finally {
+    } catch (e) {
+      // **后端的真实原因要显示出来** —— http.ts 的响应拦截器只处理 401, 其余错误
+      // 原样 reject, 所以 `err.response.data` 就是后端的 `R` 体, 里面的 `message`
+      // 是可展示文案 (例如 409_102「当前状态 DRAFT 不可自助编辑」、
+      // 409_103「委托单已被他人修改, 请刷新后重试」、400_106「枚举取值非法」)。
+      // 编辑路径最典型的失败就是 409 —— 客户填表的这段时间里销售把单 submit 了
+      // (DRAFT → PENDING_CONFIRM), 门户端随即不可编辑。
+      // 网络断了 / 500 那种没有 body 的情况 `msg` 是 undefined → 走兜底文案。
+      const msg = (e as { response?: { data?: { message?: string } } })?.response?.data
+        ?.message;
+      message.error(
+        msg ||
+          (props.mode === 'edit' ? '更新失败, 请稍后重试' : '下单失败, 请稍后重试')
+      );
       setSubmitting(false);
     }
   };
+
+  if (loadFailed) {
+    return (
+      <Card>
+        <Alert
+          type="error"
+          message="委托单详情加载失败"
+          description="请返回列表重试"
+        />
+      </Card>
+    );
+  }
 
   if (loading) {
     return <Spin />;
@@ -409,6 +473,8 @@ const FreightOrderForm: React.FC<FreightOrderFormProps> = ({ mode, orderId }) =>
           <Input maxLength={3} placeholder="CNY" />
         </Form.Item>
         <Form.Item name="remark" label={zhCN.freightOrder.column.remark}>
+          {/* 清空这个框**提交后不会真的清空** (后端 updateStrategy=NOT_NULL,
+              传 null 的可空列不进 UPDATE 语句) —— 后端语义, 不是漏做, 见文件头注释。 */}
           <TextArea rows={3} maxLength={1000} />
         </Form.Item>
 
@@ -567,7 +633,9 @@ const FreightOrderForm: React.FC<FreightOrderFormProps> = ({ mode, orderId }) =>
           </Button>
           <Button
             onClick={() =>
-              navigate(editing ? `/freight-orders/${orderId}` : '/freight-orders')
+              navigate(
+                props.mode === 'edit' ? `/freight-orders/${props.orderId}` : '/freight-orders'
+              )
             }
           >
             {zhCN.common.cancel}
