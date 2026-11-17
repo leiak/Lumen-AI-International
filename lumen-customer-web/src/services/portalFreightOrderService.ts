@@ -6,17 +6,26 @@ import type {
   FreightOrderListQuery,
   FreightOrderPageData,
   FreightOrderRow,
+  FreightOrderUpdateRequest,
 } from '../types/freightOrder';
 
 /**
- * 4.6 — 门户端货运委托单 service。
+ * 4.6 / 4.7 — 门户端货运委托单 service。
  *
  * 后端: `lumen-parent/lumen-customer/.../controller/PortalFreightOrderController.java`
- * 路径前缀 `/api/customer/freight-order`, 5 个端点。
+ * 路径前缀 `/api/customer/freight-order`, 6 个端点。
  *
  * http baseURL 是 "/api", 所以下面的路径**不带** /api 前缀。
  *
  * 与既有 `/customer/order` (城配单) **完全分开** —— 两个业务互不影响。
+ *
+ * <p><b>409 有两种, 别按单一 409 硬编码文案</b> (4.7 登记的已知项):
+ * ① **编辑闸** —— `ORDER_NOT_EDITABLE` = **409_102**「当前状态不可编辑」
+ *    (`PUT /{id}` 撞到: 门户自助编辑只允许 DRAFT);
+ * ② **撤单闸** —— `STATE_TRANSITION_INVALID` = **409_101**「当前状态不允许该操作」
+ *    (`POST /{id}/cancel` 撞到: 当前态不在可撤单集合里)。
+ * 两个码各自贴切 (一个是「这张单现在不能编辑」, 一个是「这个状态不允许做撤单这个
+ * 动作」), 后端本轮**不合并** —— 前端也别合成一条文案: 统一它们要动后端的码位表。
  */
 
 const BASE = '/customer/freight-order';
@@ -50,12 +59,18 @@ export const portalFreightOrderService = {
     return r.data.data;
   },
 
-  /** 5. 取消 (PENDING_CONFIRM → CANCELLED), 必须带原因。 */
+  /** 5. 取消 (DRAFT / PENDING_CONFIRM → CANCELLED), 必须带原因。 */
   async cancel(id: number, reason: string): Promise<FreightOrderDetail> {
     const r = await http.post<ApiResponse<FreightOrderDetail>>(
       `${BASE}/${id}/cancel`,
       { reason }
     );
+    return r.data.data;
+  },
+
+  /** 6. 自助编辑 (仅 DRAFT 可编辑; 跨客户 → 404)。 */
+  async update(id: number, req: FreightOrderUpdateRequest): Promise<FreightOrderDetail> {
+    const r = await http.put<ApiResponse<FreightOrderDetail>>(`${BASE}/${id}`, req);
     return r.data.data;
   },
 };

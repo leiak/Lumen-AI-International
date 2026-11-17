@@ -12,6 +12,7 @@ import OrderDetail from './pages/Order/OrderDetail';
 import FreightOrderList from './pages/FreightOrder/List';
 import FreightOrderDetail from './pages/FreightOrder/Detail';
 import FreightOrderCreate from './pages/FreightOrder/Create';
+import FreightOrderEdit from './pages/FreightOrder/Edit';
 import Profile from './pages/Profile';
 import NotFound from './pages/NotFound';
 import ReconList from './pages/Billing/ReconList';
@@ -43,6 +44,7 @@ export default function App() {
         <Route path="/freight-orders" element={<RequireAuth><FreightOrderList /></RequireAuth>} />
         <Route path="/freight-orders/new" element={<RequireAuth><FreightOrderCreate /></RequireAuth>} />
         <Route path="/freight-orders/:id" element={<RequireAuth><FreightOrderDetail /></RequireAuth>} />
+        <Route path="/freight-orders/:id/edit" element={<RequireAuth><FreightOrderEdit /></RequireAuth>} />
         <Route path="/profile" element={<RequireAuth><Profile /></RequireAuth>} />
         <Route path="/reconciliation" element={<RequireAuth><ReconList /></RequireAuth>} />
         <Route path="/reconciliation/:id" element={<RequireAuth><ReconDetail /></RequireAuth>} />

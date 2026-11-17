@@ -15,14 +15,14 @@
  * <p>⚠️ **响应侧与请求侧的布尔字段类型不一样**: `CargoView.isStackable` /
  * `isDangerous` 是 `Integer` (0/1), 而请求侧的 `CargoRequest.isStackable` /
  * `isDangerous` 是 `Boolean`。本接口按**响应侧** (`CargoView`) 声明 —— 门户侧
- * 详情页读回来的就是 Integer; 下单请求用的是 `Partial<FreightOrderCargo>`,
- * 真要提交布尔字段时必须自己转成 boolean (门户下单表单目前没暴露这两个字段,
- * 所以暂时没有踩到)。
+ * 详情页读回来的就是 Integer; 下单请求用的是 `Partial<FreightOrderCargoInput>`
+ * (4.7 起拆出来的, 布尔字段本来就是 boolean)。
  *
- * <p><b>门户下单表单目前只暴露 5 项</b> —— 品名 / 件数 / 重量 / 体积 / HS 编码。
- * `isStackable` / `model` / 尺寸三列 (`lengthCm` / `widthCm` / `heightCm`) 与
- * **危险品申报** (`isDangerous` / `unNo` / `dangerClass`) **尚未开放** ——
- * 危险品申报是已知产品缺口, 会记入下一切片的文档订正清单。
+ * <p><b>门户下单表单暴露的货物项</b> —— 品名 / 件数 / 重量 / 体积 / HS 编码,
+ * 外加 **危险品申报** (`isDangerous` / `unNo` / `dangerClass`; 4.7 的 Task 7
+ * 开放, 勾了危险品则 UN 编号必填 —— 请求侧的类型本轮已经拆好,
+ * `FreightOrderCargoInput.isDangerous` 就是 boolean)。
+ * `isStackable` / `model` / 尺寸三列 (`lengthCm` / `widthCm` / `heightCm`) 仍未开放。
  *
  * <p>⚠️ 别写「与后端逐个对应」这种话 —— 只有真的 22 个字段全齐了才能这么说。
  */
@@ -52,7 +52,54 @@ export interface FreightOrderCargo {
   remark?: string | null;
 }
 
-/** 服务项行 —— 门户侧**不会**有 supplierId / costAmount (后端写入侧已置 null)。 */
+/**
+ * 货物明细**请求**行 —— 对应后端 `CargoRequest` 的 21 个字段
+ * (响应侧 `CargoView` 是 22 个 —— 多的那个是 `id`)。
+ *
+ * <p>4.7 拆出来的: 之前请求侧复用 `FreightOrderCargo` (`Partial<>`), 于是
+ * `isStackable` / `isDangerous` 的类型是 `number | null`, 而后端 `CargoRequest`
+ * 是 `Boolean` —— TS 类型与后端契约不一致 (当时没有实际影响, 因为门户表单
+ * 不暴露这两个字段; 4.7 开放了危险品, 不一致就会变成真 bug)。
+ */
+export interface FreightOrderCargoInput {
+  cargoNameCn?: string | null;
+  cargoNameEn?: string | null;
+  hsCode?: string | null;
+  pkgType?: string | null;
+  pkgQty?: number | null;
+  unit?: string | null;
+  weightKg?: number | null;
+  netWeightKg?: number | null;
+  volumeCbm?: number | null;
+  lengthCm?: number | null;
+  widthCm?: number | null;
+  heightCm?: number | null;
+  /** 请求侧是 Boolean —— 与后端 `CargoRequest` 一致。 */
+  isStackable?: boolean | null;
+  cargoValue?: number | null;
+  currencyCode?: string | null;
+  brandName?: string | null;
+  model?: string | null;
+  /** 危险品申报 —— 请求侧是 Boolean。 */
+  isDangerous?: boolean | null;
+  /** UN 编号 —— 危险品时**必填** (前端规则; VARCHAR(16), 后端不强制)。 */
+  unNo?: string | null;
+  /** 危险品类别 —— 危险品时**选填** (VARCHAR(16); 后端 `CargoRequest.dangerClass` 只有 `@Size`, 不强制)。 */
+  dangerClass?: string | null;
+  remark?: string | null;
+}
+
+/**
+ * 服务项行 —— 门户侧**读出**不会有 supplierId / costAmount (后端读出侧
+ * `withoutInternalCost()` 已抹掉; 写入侧 `stripInternalCost` 也强制置 null)。
+ *
+ * <p>⚠️ 响应侧 (`ServiceItemView.isMandatory` 是 `Integer` 0/1) 与请求侧
+ * (`ServiceItemRequest.isMandatory` 是 `Boolean`) 类型不同 —— 请求侧用
+ * `FreightOrderServiceItemInput`。
+ *
+ * <p>`source` 后端写入时硬编码成 `MANUAL`, 请求侧没有这个字段 (后端
+ * `ServiceItemRequest` 共 12 个字段, 不含 `source`) → 整行回传时**要显式丢掉**。
+ */
 export interface FreightOrderServiceItem {
   id: number;
   feeType?: string | null;
@@ -64,6 +111,39 @@ export interface FreightOrderServiceItem {
   amount?: number | null;
   currencyCode?: string | null;
   isMandatory?: number | null;
+  /**
+   * 服务项来源 —— 后端写入时硬编码成 `OrderConstants.SRC_MANUAL` (`MANUAL`),
+   * 请求侧**没有**这个字段 (后端 `ServiceItemRequest` 不含 `source`),
+   * 所以整行回传时**要显式丢掉**。
+   */
+  source?: string | null;
+  remark?: string | null;
+}
+
+/**
+ * 服务项**请求**行 —— 对应后端 `ServiceItemRequest` 那 12 个字段里的 **10 个**
+ * (响应侧 `ServiceItemView` 是 14 个 —— 多的是 `id` 与 `source`;
+ *  门户读出侧还会被抹掉 `supplierId` / `costAmount`)。
+ *
+ * <p><b>为什么只有 10 个** —— 后端 `ServiceItemRequest` 那 12 个里的
+ * `supplierId` (我方供应商) / `costAmount` (我方成本额) 是**内部成本字段**:
+ * 读出侧被 `withoutInternalCost()` 抹成 null, 写入侧又被 `stripInternalCost`
+ * 强制置 null —— 客户**没有任何途径**把它们送回来, 所以前端类型里干脆没有。
+ *
+ * <p>同型问题: 响应侧 `ServiceItemView.isMandatory` 是 `Integer` (0/1),
+ * 请求侧 `ServiceItemRequest.isMandatory` 是 `Boolean`。
+ */
+export interface FreightOrderServiceItemInput {
+  feeType?: string | null;
+  feeName?: string | null;
+  feeCategory?: string | null;
+  calcBasis?: string | null;
+  qty?: number | null;
+  unitPrice?: number | null;
+  amount?: number | null;
+  currencyCode?: string | null;
+  /** 请求侧是 Boolean —— 与后端 `ServiceItemRequest` 一致。 */
+  isMandatory?: boolean | null;
   remark?: string | null;
 }
 
@@ -89,7 +169,7 @@ export interface FreightOrderRow {
 }
 
 /**
- * 详情 —— 对应后端 `OrderDetailView` (39 个组件的 record)。
+ * 详情 —— 对应后端 `OrderDetailView` (40 个组件的 record)。
  *
  * 下面这些字段与后端 record **逐个对应** (名字与类型), 别再少写:
  * `isDangerous` / `closeReason` / `voidReason` / `settledAt` / `closedAt` /
@@ -118,6 +198,14 @@ export interface FreightOrderDetail extends FreightOrderRow {
   cargo: FreightOrderCargo[];
   serviceItems: FreightOrderServiceItem[];
   allowedNextStates: string[];
+  /**
+   * 4.7 — 当前状态是否可编辑 (后端算好: 门户端只有 DRAFT 为 true;
+   * 管理端口径是 DRAFT / PENDING_CONFIRM 两态)。
+   *
+   * <p>声明成可选 (`?`) 是为了容忍**还没升到 4.7 的后端** —— 字段缺省时按
+   * 「不可编辑」处理 (前端一律用 `detail.editable === true` 判, 缺省就是 false)。
+   */
+  editable?: boolean;
 }
 
 /** 列表响应 —— 后端 `PageResult<T>`。 */
@@ -136,7 +224,7 @@ export interface FreightOrderListQuery {
 }
 
 /**
- * 下单请求 —— 对应后端 `PortalFreightOrderRequest`。
+ * 下单请求 —— 对应后端 `PortalFreightOrderRequest` (19 个组件)。
  *
  * **没有 customerId** —— 客户归属由后端从 JWT 强制注入, 客户端不能指定。
  */
@@ -158,6 +246,14 @@ export interface FreightOrderCreateRequest {
   temperatureRange?: string | null;
   settlementCurrency?: string | null;
   remark?: string | null;
-  cargo: Array<Partial<FreightOrderCargo>>;
-  serviceItems: Array<Partial<FreightOrderServiceItem>>;
+  cargo: Array<Partial<FreightOrderCargoInput>>;
+  serviceItems: Array<Partial<FreightOrderServiceItemInput>>;
 }
+
+/**
+ * 编辑请求 —— 4.7 起与建单请求**同构** (门户端本来就没有 customerId)。
+ *
+ * <p>后端 `PUT /api/customer/freight-order/{id}` 收的也是
+ * `PortalFreightOrderRequest` —— 建单与编辑**同一个 DTO**, 字段逐个一致。
+ */
+export type FreightOrderUpdateRequest = FreightOrderCreateRequest;

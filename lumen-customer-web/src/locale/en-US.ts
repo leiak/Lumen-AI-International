@@ -33,6 +33,8 @@ export const enUS = {
     title: 'My Freight Orders',
     create: 'New Freight Order',
     createTitle: 'New Freight Order',
+    edit: 'Edit',
+    editTitle: 'Edit Freight Order',
     confirm: 'Confirm Order',
     cancel: 'Cancel Order',
     cancelTitle: 'Cancel Freight Order',

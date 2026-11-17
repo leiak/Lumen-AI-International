@@ -1,9 +1,10 @@
 /**
- * 4.6 — 门户端货运委托单详情页测试。
+ * 4.6 / 4.7 — 门户端货运委托单详情页测试。
  *
- * 重点守住两件事:
+ * 重点守住三件事:
  *   1. 按钮显隐由后端返回的 `allowedNextStates` 决定, 前端不自己判断状态机。
  *   2. 取消原因不足 5 个字时**不发请求** (后端 `OrderConstants.REASON_MIN_LENGTH` = 5)。
+ *   3. 4.7 起「编辑」按钮的显隐由后端返回的 `editable` 决定 (不是 `allowedNextStates`)。
  *
  * 用例超时统一放宽到 30s —— antd Modal / Table 在 jsdom 下渲染很重, 本机高负载时
  * 单条要跑 2~3s, 会撞上 vitest 默认的 5s 超时。
@@ -56,6 +57,21 @@ function renderDetail() {
         />
       </Routes>
     </MemoryRouter>
+  );
+}
+
+/**
+ * 按钮查找 —— 归一化掉所有空白。
+ *
+ * antd 的 `autoInsertSpaceInButton` 会给「两个汉字」的按钮文案中间插一个空格
+ * (「编辑」渲染成「编 辑」), 所以**两个字的按钮不能用文案全等去比** ——
+ * 与 `Create.test.tsx` / `List.test.tsx` 里的同名 helper 同口径。
+ */
+function buttonByText(text: string): HTMLElement | null {
+  return (
+    screen
+      .queryAllByRole('button')
+      .find((b) => (b.textContent ?? '').replace(/\s+/g, '') === text) ?? null
   );
 }
 
@@ -143,5 +159,34 @@ describe('FreightOrder 详情页', () => {
       expect(screen.getByText('取消原因至少 5 个字')).toBeInTheDocument();
     });
     expect(mockCancel).not.toHaveBeenCalled();
+  }, 30000);
+
+  /**
+   * 4.7 — 「编辑」按钮的显隐由**后端返回的 `editable`** 决定, 不是前端自己判状态。
+   *
+   * <p>管理端口径是 DRAFT / PENDING_CONFIRM 两态可编辑, 门户端被后端收窄成
+   * **只有 DRAFT**; 前端**不自己判状态机** —— 自己判就等于在前端复制一份状态口径,
+   * 漏改就会出现「亮着编辑按钮、点下去 409」。
+   */
+  it('editable=true 时渲染「编辑」按钮', async () => {
+    mockDetail.mockResolvedValue({ ...makeDetail(['CANCELLED']), editable: true });
+
+    renderDetail();
+
+    await waitFor(() => {
+      expect(screen.getByText('FO-2026-0001')).toBeInTheDocument();
+    });
+    expect(buttonByText('编辑')).not.toBeNull();
+  }, 30000);
+
+  it('editable 缺省 (老后端没给这个字段) 时不渲染「编辑」按钮', async () => {
+    mockDetail.mockResolvedValue(makeDetail(['CANCELLED']));
+
+    renderDetail();
+
+    await waitFor(() => {
+      expect(screen.getByText('FO-2026-0001')).toBeInTheDocument();
+    });
+    expect(buttonByText('编辑')).toBeNull();
   }, 30000);
 });

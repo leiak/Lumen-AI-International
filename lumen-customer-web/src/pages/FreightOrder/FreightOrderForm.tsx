@@ -1,0 +1,581 @@
+/**
+ * 4.7 — 门户端委托单表单页 (新建 / 编辑共用)。
+ *
+ * <p>**为什么是共用一个组件而不是两个页面** —— 4.7 之前只有「新建」; 4.7 加了「编辑」,
+ * 两页的字段完全一样 (门户端两边都没有 customerId)。复制一份必然漂移:
+ * 改了新建忘了改编辑, 客户在编辑页少一个字段, 后端按缺字段处理 → 400。
+ * 所以这里是**一个组件两个模式**: `mode="create"` 提交调 create, `mode="edit"` 提交调 update,
+ * 字段只有一份。
+ *
+ * <p>**编辑能不能做由后端说了算** —— `detail.editable` 是后端算好的 (门户端只有 DRAFT 为 true),
+ * 前端**不自己判状态**。点进编辑页发现不可编辑 → 直接回详情页。
+ *
+ * <p>**货物明细与服务项各至少一行** —— 后端 `OrderServiceImpl.requireCargo` /
+ * `requireServiceItems` 对空集合抛 CARGO_EMPTY (400_101) / SERVICE_ITEM_EMPTY
+ * (400_102), 前端在两个 `Form.List` 上各挂一条 rules 先挡住, 并把原因就地显示
+ * 在对应卡片下面 (而不是发出去再收一句「下单失败」)。
+ *
+ * <p>提交成功后: 新建 → 回新单的详情页; 编辑 → 回原单的详情页。
+ */
+
+import React, { useEffect, useState } from 'react';
+import {
+  Button,
+  Card,
+  DatePicker,
+  Form,
+  Input,
+  InputNumber,
+  Select,
+  Space,
+  Spin,
+  message,
+} from 'antd';
+import type { Dayjs } from 'dayjs';
+import dayjs from 'dayjs';
+import { useNavigate } from 'react-router-dom';
+import { portalFreightOrderService } from '../../services/portalFreightOrderService';
+import type {
+  FreightOrderCargo,
+  FreightOrderCargoInput,
+  FreightOrderServiceItem,
+  FreightOrderServiceItemInput,
+  FreightOrderUpdateRequest,
+} from '../../types/freightOrder';
+import { zhCN } from '../../locale/zh-CN';
+
+const { TextArea } = Input;
+
+/**
+ * 下拉选项 —— value 是后端受控词表里的 ASCII 码, label 是「中文 (CODE)」。
+ *
+ * <p>标签一律写成「中文 (CODE)」—— CODE 就是提交给后端的那个值, 中英文都看得懂。
+ * 与管理端 `lumen-admin-web/src/services/order/orderService.ts` 的同名选项
+ * **逐条一致** —— 两个前端服务同一套业务词表, 文案不能各写各的。
+ */
+export interface FreightOrderOption {
+  value: string;
+  label: string;
+}
+
+/**
+ * 业务类型 —— 取值与后端 `OrderConstants.BUSINESS_TYPES`
+ * (lumen-parent/lumen-order/src/main/java/com/lumen/order/OrderConstants.java)
+ * **逐个一致**, 一个不多一个不少。
+ *
+ * 本实现按后端词表**全集 8 个**实现 (计划书亦已是全集) —— 后端支持的
+ * EXPRESS (快递) / MULTIMODAL (多式联运) / WAREHOUSE (仓储) 都能在下单页选到,
+ * 客户不必提工单让客服代下单。
+ */
+export const BUSINESS_TYPE_OPTIONS: FreightOrderOption[] = [
+  { value: 'OCEAN_FCL', label: '海运整箱 (OCEAN_FCL)' },
+  { value: 'OCEAN_LCL', label: '海运拼箱 (OCEAN_LCL)' },
+  { value: 'AIR', label: '空运 (AIR)' },
+  { value: 'RAIL', label: '铁路 (RAIL)' },
+  { value: 'TRUCK', label: '陆运 (TRUCK)' },
+  { value: 'EXPRESS', label: '快递 (EXPRESS)' },
+  { value: 'MULTIMODAL', label: '多式联运 (MULTIMODAL)' },
+  { value: 'WAREHOUSE', label: '仓储 (WAREHOUSE)' },
+];
+
+/**
+ * 贸易方向 —— 取值与后端 `OrderConstants.TRADE_DIRECTIONS` 逐个一致 (4 个)。
+ *
+ * 本实现按后端词表**全集 4 个**实现 (计划书亦已是全集)。
+ */
+export const TRADE_DIRECTION_OPTIONS: FreightOrderOption[] = [
+  { value: 'EXPORT', label: '出口 (EXPORT)' },
+  { value: 'IMPORT', label: '进口 (IMPORT)' },
+  { value: 'TRANSIT', label: '过境 (TRANSIT)' },
+  { value: 'TRANSIT_OVERLAND', label: '过境陆运 (TRANSIT_OVERLAND)' },
+];
+
+/**
+ * 贸易条款 —— 取值与后端 `OrderConstants.INCOTERMS` 逐个一致 (10 个)。
+ *
+ * 本实现按后端词表**全集 10 个**实现 (计划书亦已是全集)。
+ */
+export const INCOTERMS_OPTIONS: FreightOrderOption[] = [
+  { value: 'EXW', label: '工厂交货 (EXW)' },
+  { value: 'FCA', label: '货交承运人 (FCA)' },
+  { value: 'FOB', label: '装运港船上交货 (FOB)' },
+  { value: 'CFR', label: '成本加运费 (CFR)' },
+  { value: 'CIF', label: '成本、保险费加运费 (CIF)' },
+  { value: 'CPT', label: '运费付至 (CPT)' },
+  { value: 'CIP', label: '运费和保险费付至 (CIP)' },
+  { value: 'DAP', label: '目的地交货 (DAP)' },
+  { value: 'DPU', label: '目的地卸货交货 (DPU)' },
+  { value: 'DDP', label: '完税后交货 (DDP)' },
+];
+
+/**
+ * 服务类型 —— 取值与后端 `OrderConstants.SERVICE_TYPES` 一致 (4 个, 计划里已经是全集)。
+ *
+ * DDP 是贸易条款 (Incoterm), 不在 SERVICE_TYPES 里 —— 放在这里后端必然
+ * 400_106 (受控词表校验失败)。
+ */
+export const SERVICE_TYPE_OPTIONS: FreightOrderOption[] = [
+  { value: 'D2D', label: '门到门 (D2D)' },
+  { value: 'P2P', label: '港到港 (P2P)' },
+  { value: 'D2P', label: '门到港 (D2P)' },
+  { value: 'P2D', label: '港到门 (P2D)' },
+];
+
+/** 费用类型 —— 取值与后端 `OrderConstants.FEE_TYPES` 一致。 */
+export const FEE_TYPE_OPTIONS: FreightOrderOption[] = [
+  { value: 'OCEAN_FREIGHT', label: '海运费 (OCEAN_FREIGHT)' },
+  { value: 'AIR_FREIGHT', label: '空运费 (AIR_FREIGHT)' },
+  { value: 'BAF', label: '燃油附加费 (BAF)' },
+  { value: 'THC', label: '港口操作费 (THC)' },
+  { value: 'DOC_FEE', label: '单证费 (DOC_FEE)' },
+  { value: 'CUSTOMS', label: '清关费 (CUSTOMS)' },
+  { value: 'DELIVERY', label: '派送费 (DELIVERY)' },
+  { value: 'OTHER', label: '其他 (OTHER)' },
+];
+
+/** 计费基准 —— 取值与后端 `OrderConstants.CALC_BASES` 一致。 */
+export const CALC_BASIS_OPTIONS: FreightOrderOption[] = [
+  { value: 'PER_SHIPMENT', label: '按票 (PER_SHIPMENT)' },
+  { value: 'PER_CONTAINER', label: '按箱 (PER_CONTAINER)' },
+  { value: 'PER_BOX', label: '按件 (PER_BOX)' },
+  { value: 'PER_KG', label: '按公斤 (PER_KG)' },
+  { value: 'PER_CBM', label: '按方 (PER_CBM)' },
+  { value: 'PER_CARGO', label: '按货物 (PER_CARGO)' },
+];
+
+/** 费用大类 —— 取值与后端 `OrderConstants.FEE_CATEGORIES` 一致。 */
+export const FEE_CATEGORY_OPTIONS: FreightOrderOption[] = [
+  { value: 'FREIGHT', label: '运费 (FREIGHT)' },
+  { value: 'SURCHARGE', label: '附加费 (SURCHARGE)' },
+  { value: 'CUSTOMS', label: '清关 (CUSTOMS)' },
+  { value: 'DELIVERY', label: '派送 (DELIVERY)' },
+  { value: 'WAREHOUSE', label: '仓储 (WAREHOUSE)' },
+  { value: 'OTHER', label: '其他 (OTHER)' },
+];
+
+interface FormValues {
+  businessType: string;
+  tradeDirection: string;
+  incoterms: string;
+  serviceType: string;
+  originAddress?: string;
+  destAddress?: string;
+  cargoReadyDate?: Dayjs;
+  etd?: Dayjs;
+  eta?: Dayjs;
+  containerQty?: number;
+  containerTypeCode?: string;
+  marksAndNos?: string;
+  cargoDescription?: string;
+  settlementCurrency?: string;
+  remark?: string;
+  cargo?: Array<Partial<FreightOrderCargoInput>>;
+  serviceItems?: Array<Partial<FreightOrderServiceItemInput>>;
+}
+
+/**
+ * 响应侧货物行 → 请求侧货物行。
+ *
+ * <p><b>为什么要整行带过去, 而不是只带表单暴露的那几项</b> ——
+ * 后端编辑是「**删旧行 + 插新行**」 (`OrderServiceImpl.replaceChildren`:
+ * `cargoMapper.delete(...)` 之后按请求重建), 所以**表单没暴露的字段不会被保留**,
+ * 提交就等于被抹掉。
+ *
+ * <p>而**管理端建的委托单客户也能在门户里编辑** —— 门户列表按 customerId 过滤,
+ * 不区分是谁建的。于是客户打开一张管理端填了 `cargoValue` / `model` / 尺寸三列 /
+ * `cargoNameEn` 的委托单, 提交一次编辑, 那些字段就全被清空了。
+ * 同型问题还有 `isStackable`: 表单不暴露它 → 提交 null → 后端
+ * `replaceChildren` 写 `r.isStackable() == null ? 1 : ...` → **被默默改成 1**。
+ *
+ * <p>所以这里**整行回传**, 表单暴露的字段覆盖在上面, 没暴露的原样带走。
+ *
+ * <p><b>布尔字段要从 Integer 转 Boolean</b> —— 响应侧是 `Integer` (0/1),
+ * 请求侧要 `Boolean`。
+ */
+function cargoToInput(c: FreightOrderCargo): FreightOrderCargoInput {
+  const { id: _id, ...rest } = c;
+  void _id;
+  return {
+    ...rest,
+    isStackable: toBool(c.isStackable),
+    isDangerous: toBool(c.isDangerous),
+  };
+}
+
+/**
+ * 服务项行 —— 同上 (整行带走, `isMandatory` 从 Integer 转 Boolean)。
+ *
+ * <p><b>`source` 要显式丢掉</b> —— 后端 `ServiceItemRequest` 里没有 `source`
+ * (它由后端写入时硬编码成 `OrderConstants.SRC_MANUAL`)。
+ */
+function serviceItemToInput(s: FreightOrderServiceItem): FreightOrderServiceItemInput {
+  const { id: _id, source: _source, ...rest } = s;
+  void _id;
+  void _source;
+  return {
+    ...rest,
+    isMandatory: toBool(s.isMandatory),
+  };
+}
+
+/**
+ * Integer (0/1) → Boolean | null。
+ *
+ * <p>只有 0 / 1 认; 别的值一律当「未知」(null) —— 别把 2 悄悄当成 true。
+ */
+function toBool(v: number | null | undefined): boolean | null {
+  if (v == null) return null;
+  if (v === 1) return true;
+  if (v === 0) return false;
+  return null;
+}
+
+export interface FreightOrderFormProps {
+  /** 建单 = 'create' (提交调 create); 改单 = 'edit' (提交调 update)。 */
+  mode: 'create' | 'edit';
+  /** mode = 'edit' 时的委托单 id。 */
+  orderId?: number;
+}
+
+const FreightOrderForm: React.FC<FreightOrderFormProps> = ({ mode, orderId }) => {
+  const navigate = useNavigate();
+  const [form] = Form.useForm<FormValues>();
+  const [loading, setLoading] = useState(mode === 'edit');
+  const [submitting, setSubmitting] = useState(false);
+  const editing = mode === 'edit';
+
+  /**
+   * 编辑模式: 拉明细回填。
+   *
+   * <p>**能不能编辑由后端说了算** —— `detail.editable` (门户端只有 DRAFT 为 true)。
+   * 不可编辑就直接回详情页, 不让客户在编辑页里白填一遍。
+   */
+  useEffect(() => {
+    if (!editing) return;
+    let alive = true;
+    (async () => {
+      try {
+        const d = await portalFreightOrderService.detail(orderId as number);
+        if (!alive) return;
+        if (d.editable !== true) {
+          navigate(`/freight-orders/${orderId}`);
+          return;
+        }
+        form.setFieldsValue({
+          businessType: d.businessType ?? undefined,
+          tradeDirection: d.tradeDirection ?? undefined,
+          incoterms: d.incoterms ?? undefined,
+          serviceType: d.serviceType ?? undefined,
+          originAddress: d.originAddress ?? undefined,
+          destAddress: d.destAddress ?? undefined,
+          cargoReadyDate: d.cargoReadyDate ? dayjs(d.cargoReadyDate) : undefined,
+          etd: d.etd ? dayjs(d.etd) : undefined,
+          eta: d.eta ? dayjs(d.eta) : undefined,
+          containerQty: d.containerQty ?? undefined,
+          containerTypeCode: d.containerTypeCode ?? undefined,
+          marksAndNos: d.marksAndNos ?? undefined,
+          cargoDescription: d.cargoDescription ?? undefined,
+          settlementCurrency: d.settlementCurrency ?? undefined,
+          remark: d.remark ?? undefined,
+          // 明细行**整行**回填 —— 不是只回填表单暴露的那几项 (见 cargoToInput 的注释:
+          // 后端编辑是「删旧行 + 插新行」, 没暴露的字段不带走就会被抹掉)。
+          cargo: (d.cargo ?? []).map(cargoToInput),
+          serviceItems: (d.serviceItems ?? []).map(serviceItemToInput),
+        });
+      } catch {
+        message.error('委托单详情加载失败');
+      } finally {
+        if (alive) setLoading(false);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [editing, orderId, form, navigate]);
+
+  const onSubmit = async () => {
+    let values: FormValues;
+    try {
+      values = await form.validateFields();
+    } catch {
+      return;
+    }
+    const payload: FreightOrderUpdateRequest = {
+      businessType: values.businessType,
+      tradeDirection: values.tradeDirection,
+      incoterms: values.incoterms,
+      serviceType: values.serviceType,
+      originAddress: values.originAddress ?? null,
+      destAddress: values.destAddress ?? null,
+      cargoReadyDate: values.cargoReadyDate
+        ? values.cargoReadyDate.format('YYYY-MM-DD')
+        : null,
+      etd: values.etd ? values.etd.format('YYYY-MM-DD') : null,
+      eta: values.eta ? values.eta.format('YYYY-MM-DD') : null,
+      containerQty: values.containerQty ?? null,
+      containerTypeCode: values.containerTypeCode ?? null,
+      marksAndNos: values.marksAndNos ?? null,
+      cargoDescription: values.cargoDescription ?? null,
+      settlementCurrency: values.settlementCurrency ?? null,
+      remark: values.remark ?? null,
+      // **整行提交** —— 表单暴露的字段是用户在页面上改过的, 没暴露的字段是
+      // 回填时带过来的原值, 一并提交 (后端 replaceChildren 是「删旧行 + 插新行」,
+      // 不提交 = 被抹掉)。请求侧类型里压根没有 id, 所以不用剔。
+      cargo: values.cargo ?? [],
+      serviceItems: values.serviceItems ?? [],
+    };
+    setSubmitting(true);
+    try {
+      if (editing) {
+        await portalFreightOrderService.update(orderId as number, payload);
+        message.success('委托单已更新');
+        navigate(`/freight-orders/${orderId}`);
+      } else {
+        const created = await portalFreightOrderService.create(payload);
+        message.success('委托单已提交');
+        navigate(`/freight-orders/${created.id}`);
+      }
+    } catch {
+      message.error(editing ? '更新失败, 请稍后重试' : '下单失败, 请稍后重试');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (loading) {
+    return <Spin />;
+  }
+
+  return (
+    <Card title={editing ? zhCN.freightOrder.editTitle : zhCN.freightOrder.createTitle}>
+      <Form<FormValues> form={form} layout="vertical">
+        <Form.Item
+          name="businessType"
+          label={zhCN.freightOrder.column.businessType}
+          rules={[{ required: true }]}
+        >
+          <Select options={BUSINESS_TYPE_OPTIONS} />
+        </Form.Item>
+        <Form.Item
+          name="tradeDirection"
+          label={zhCN.freightOrder.column.tradeDirection}
+          rules={[{ required: true }]}
+        >
+          <Select options={TRADE_DIRECTION_OPTIONS} />
+        </Form.Item>
+        <Form.Item
+          name="incoterms"
+          label={zhCN.freightOrder.column.incoterms}
+          rules={[{ required: true }]}
+        >
+          <Select options={INCOTERMS_OPTIONS} />
+        </Form.Item>
+        <Form.Item
+          name="serviceType"
+          label={zhCN.freightOrder.column.serviceType}
+          rules={[{ required: true }]}
+        >
+          <Select options={SERVICE_TYPE_OPTIONS} />
+        </Form.Item>
+        <Form.Item name="originAddress" label={zhCN.freightOrder.column.origin}>
+          <Input maxLength={255} />
+        </Form.Item>
+        <Form.Item name="destAddress" label={zhCN.freightOrder.column.destination}>
+          <Input maxLength={255} />
+        </Form.Item>
+        <Form.Item name="cargoReadyDate" label={zhCN.freightOrder.column.cargoReadyDate}>
+          <DatePicker />
+        </Form.Item>
+        <Form.Item name="etd" label={zhCN.freightOrder.column.etd}>
+          <DatePicker />
+        </Form.Item>
+        <Form.Item name="eta" label={zhCN.freightOrder.column.eta}>
+          <DatePicker />
+        </Form.Item>
+        <Form.Item name="containerQty" label={zhCN.freightOrder.column.containerQty}>
+          <InputNumber min={0} />
+        </Form.Item>
+        <Form.Item name="containerTypeCode" label={zhCN.freightOrder.column.containerType}>
+          <Input maxLength={16} />
+        </Form.Item>
+        <Form.Item name="marksAndNos" label={zhCN.freightOrder.column.marks}>
+          <Input maxLength={500} />
+        </Form.Item>
+        <Form.Item name="cargoDescription" label={zhCN.freightOrder.column.description}>
+          <TextArea rows={2} maxLength={500} />
+        </Form.Item>
+        <Form.Item name="settlementCurrency" label={zhCN.freightOrder.column.currency}>
+          {/* CHAR(3) —— maxLength 跟着列宽走 */}
+          <Input maxLength={3} placeholder="CNY" />
+        </Form.Item>
+        <Form.Item name="remark" label={zhCN.freightOrder.column.remark}>
+          <TextArea rows={3} maxLength={1000} />
+        </Form.Item>
+
+        <Form.List
+          name="cargo"
+          // 至少一行 —— 后端 `OrderServiceImpl.requireCargo` 对空集合抛
+          // CARGO_EMPTY (400_101), 前端先挡住, 别把必被拒的 payload 发出去。
+          rules={[
+            {
+              validator: async (_, value) => {
+                if (!value || value.length === 0) {
+                  throw new Error('请至少添加一行货物明细');
+                }
+              },
+            },
+          ]}
+        >
+          {(fields, { add, remove }, meta) => (
+            <Card size="small" title={zhCN.freightOrder.cargoTitle} style={{ marginBottom: 16 }}>
+              {fields.map(({ key, name, ...restField }) => (
+                <Space key={key} wrap align="start">
+                  <Form.Item
+                    {...restField}
+                    name={[name, 'cargoNameCn']}
+                    rules={[{ required: true, message: '请填写品名' }]}
+                  >
+                    {/* VARCHAR(128) —— maxLength 跟着列宽走 */}
+                    <Input placeholder="品名" style={{ width: 160 }} maxLength={128} />
+                  </Form.Item>
+                  <Form.Item
+                    {...restField}
+                    name={[name, 'pkgQty']}
+                    // 件数 ≥ 0 (不是 > 0) —— 0 或不传表示「件数未知」(散货拼箱 LCL 常见),
+                    // 与后端 @PositiveOrZero + DDL 的 NOT NULL DEFAULT 0 同口径
+                  >
+                    <InputNumber placeholder="件数" min={0} />
+                  </Form.Item>
+                  <Form.Item {...restField} name={[name, 'weightKg']}>
+                    <InputNumber placeholder="重量 kg" min={0} />
+                  </Form.Item>
+                  <Form.Item {...restField} name={[name, 'volumeCbm']}>
+                    <InputNumber placeholder="体积 m³" min={0} />
+                  </Form.Item>
+                  <Form.Item {...restField} name={[name, 'hsCode']}>
+                    {/* VARCHAR(16) */}
+                    <Input placeholder="HS 编码" style={{ width: 140 }} maxLength={16} />
+                  </Form.Item>
+                  <Button danger onClick={() => remove(name)}>
+                    删除
+                  </Button>
+                </Space>
+              ))}
+              <Button onClick={() => add({})}>{zhCN.freightOrder.addCargo}</Button>
+              {meta.errors.length > 0 && (
+                <div style={{ color: '#ff4d4f', marginTop: 8 }}>{meta.errors}</div>
+              )}
+            </Card>
+          )}
+        </Form.List>
+
+        <Form.List
+          name="serviceItems"
+          // 至少一行 —— 后端 `OrderServiceImpl.requireServiceItems` 对空集合抛
+          // SERVICE_ITEM_EMPTY (400_102), 前端先挡住。
+          rules={[
+            {
+              validator: async (_, value) => {
+                if (!value || value.length === 0) {
+                  throw new Error('请至少添加一行服务项');
+                }
+              },
+            },
+          ]}
+        >
+          {(fields, { add, remove }, meta) => (
+            <Card size="small" title={zhCN.freightOrder.serviceTitle} style={{ marginBottom: 16 }}>
+              {fields.map(({ key, name, ...restField }) => (
+                <Space key={key} wrap align="start">
+                  <Form.Item
+                    {...restField}
+                    name={[name, 'feeName']}
+                    label={zhCN.freightOrder.column.feeName}
+                    rules={[{ required: true, message: '请填写费用名称' }]}
+                  >
+                    {/* VARCHAR(128) —— maxLength 跟着列宽走 */}
+                    <Input placeholder="费用名称" style={{ width: 160 }} maxLength={128} />
+                  </Form.Item>
+                  <Form.Item
+                    {...restField}
+                    name={[name, 'feeType']}
+                    label={zhCN.freightOrder.column.feeType}
+                    rules={[{ required: true, message: '请选择费用类型' }]}
+                  >
+                    {/* feeType 是 @NotBlank + 受控词表 —— 自由输入必被后端 400_106 打回 */}
+                    <Select
+                      placeholder="费用类型"
+                      style={{ width: 140 }}
+                      options={FEE_TYPE_OPTIONS}
+                    />
+                  </Form.Item>
+                  <Form.Item
+                    {...restField}
+                    name={[name, 'calcBasis']}
+                    label={zhCN.freightOrder.column.calcBasis}
+                    rules={[{ required: true, message: '请选择计费基准' }]}
+                  >
+                    {/* calcBasis 是 @NotBlank (V42: calc_basis VARCHAR(16) NOT NULL)
+                        —— 不给这个字段 = undefined = JSON 里直接省略 = 后端必 400 */}
+                    <Select
+                      placeholder="计费基准"
+                      style={{ width: 140 }}
+                      options={CALC_BASIS_OPTIONS}
+                    />
+                  </Form.Item>
+                  <Form.Item
+                    {...restField}
+                    name={[name, 'feeCategory']}
+                    label={zhCN.freightOrder.column.feeCategory}
+                  >
+                    <Select
+                      placeholder="费用大类"
+                      style={{ width: 120 }}
+                      allowClear
+                      options={FEE_CATEGORY_OPTIONS}
+                    />
+                  </Form.Item>
+                  <Form.Item {...restField} name={[name, 'qty']}>
+                    <InputNumber placeholder="数量" min={0} />
+                  </Form.Item>
+                  <Form.Item {...restField} name={[name, 'unitPrice']}>
+                    <InputNumber placeholder="单价" min={0} />
+                  </Form.Item>
+                  <Form.Item {...restField} name={[name, 'amount']}>
+                    <InputNumber placeholder="金额" min={0} />
+                  </Form.Item>
+                  <Form.Item {...restField} name={[name, 'currencyCode']}>
+                    {/* CHAR(3) */}
+                    <Input placeholder="币种" style={{ width: 80 }} maxLength={3} />
+                  </Form.Item>
+                  <Button danger onClick={() => remove(name)}>
+                    删除
+                  </Button>
+                </Space>
+              ))}
+              <Button onClick={() => add({})}>{zhCN.freightOrder.addServiceItem}</Button>
+              {meta.errors.length > 0 && (
+                <div style={{ color: '#ff4d4f', marginTop: 8 }}>{meta.errors}</div>
+              )}
+            </Card>
+          )}
+        </Form.List>
+
+        <Space>
+          <Button type="primary" loading={submitting} onClick={onSubmit}>
+            {zhCN.common.submit}
+          </Button>
+          <Button
+            onClick={() =>
+              navigate(editing ? `/freight-orders/${orderId}` : '/freight-orders')
+            }
+          >
+            {zhCN.common.cancel}
+          </Button>
+        </Space>
+      </Form>
+    </Card>
+  );
+};
+
+export default FreightOrderForm;

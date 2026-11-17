@@ -1,9 +1,14 @@
 /**
- * 4.6 — 门户端货运委托单详情。
+ * 4.6 / 4.7 — 门户端货运委托单详情。
  *
- * 客户能做的动作只有两个: 确认 (PENDING_CONFIRM → CONFIRMED) 与
- * 取消 (DRAFT / PENDING_CONFIRM → CANCELLED)。按钮显隐由后端返回的
- * `allowedNextStates` 决定 —— 前端不自己判断状态机。
+ * 客户能做的动作有三个: 编辑 (4.7 起, 仅 DRAFT)、确认 (PENDING_CONFIRM → CONFIRMED)
+ * 与 取消 (DRAFT / PENDING_CONFIRM → CANCELLED)。
+ *
+ * <p>**按钮显隐由后端说了算, 前端不自己判断状态机** —— 确认 / 取消看后端返回的
+ * `allowedNextStates`; **编辑看后端返回的 `editable`** (门户端只有 DRAFT 为 true;
+ * 管理端口径是 DRAFT / PENDING_CONFIRM 两态, 门户端被后端收窄)。
+ * 前端自己判状态就等于在前端复制一份状态口径, 漏改就会出现
+ * 「亮着编辑按钮、点下去 409」。
  */
 
 import React, { useEffect, useState } from 'react';
@@ -109,6 +114,9 @@ const FreightOrderDetailPage: React.FC = () => {
 
   const canConfirm = detail.allowedNextStates.includes('CONFIRMED');
   const canCancel = detail.allowedNextStates.includes('CANCELLED');
+  // 4.7 — 「能不能编辑」由后端算好的 `editable` 决定 (门户端只有 DRAFT 为 true),
+  // 前端**不自己判状态**; 字段缺省 (老后端) 时按「不可编辑」处理。
+  const canEdit = detail.editable === true;
 
   return (
     <Card
@@ -133,6 +141,14 @@ const FreightOrderDetailPage: React.FC = () => {
               {zhCN.freightOrder.cancel}
             </Button>
           )}
+          {canEdit ? (
+            <Button
+              style={{ marginLeft: 8 }}
+              onClick={() => navigate(`/freight-orders/${orderId}/edit`)}
+            >
+              {zhCN.freightOrder.edit}
+            </Button>
+          ) : null}
           <Button style={{ marginLeft: 8 }} onClick={() => navigate('/freight-orders')}>
             {zhCN.freightOrder.backToList}
           </Button>

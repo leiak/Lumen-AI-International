@@ -195,6 +195,8 @@ export const zhCN = {
     title: '我的委托单',
     create: '委托下单',
     createTitle: '新建委托单',
+    edit: '编辑',
+    editTitle: '编辑委托单',
     confirm: '确认委托',
     cancel: '取消委托',
     cancelTitle: '确认取消委托单',
