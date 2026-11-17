@@ -674,7 +674,12 @@ class OrderServiceImplTest {
 
         // ---- 头部 UPDATE = 第 0 次 updateById ----
         ArgumentCaptor<Order> orderCaptor = ArgumentCaptor.forClass(Order.class);
-        verify(orderMapper, times(2)).updateById(orderCaptor.capture());
+        // 一次编辑发两条 UPDATE (头部 + replaceChildren 的聚合回写, 见本方法的 javadoc) ——
+        // 将来实现加第三条 UPDATE 或把聚合回写改异步, 这里会以 Mockito 的方式红。
+        // (Mockito 的 verify(...) 返回的是 mock 本身, 链上的 updateById(...) 返回 int ——
+        //  所以说明只能挂在 VerificationMode.description 上, 而不是 AssertJ 那种 .as(...)。)
+        verify(orderMapper, times(2).description("编辑路径发两条 UPDATE: 头部 + replaceChildren 的聚合回写"))
+                .updateById(orderCaptor.capture());
         Order header = orderCaptor.getAllValues().get(0);
 
         assertThat(header.getBusinessType()).isEqualTo("AIR");
@@ -695,7 +700,9 @@ class OrderServiceImplTest {
         // 这两个由 applyUpdateOverrides 写 —— 请求给了非 null 值, 所以不再是「保留原值」
         assertThat(header.getSettlementCurrency()).isEqualTo("EUR");
         assertThat(header.getIsOversized()).isZero();
-        // 归属不是可编辑字段 —— 库里原值 42 原地不动
+        // 归属不是可编辑字段 —— 库里原值 42 原地不动。
+        // 真正让它不变的是 applyHeader 压根不写 customerId (UpdateOrderRequest 里也没有这个字段);
+        // asCreate 里那个 order.getCustomerId() 在编辑路径上无人消费 —— 这条断言锁的就是前者。
         assertThat(header.getCustomerId()).isEqualTo(42L);
 
         // ---- cargo 集合 -> t_order_cargo 行 ----
