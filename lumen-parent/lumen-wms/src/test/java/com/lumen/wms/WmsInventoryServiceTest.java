@@ -69,6 +69,9 @@ class WmsInventoryServiceTest {
             .withUsername("lumen")
             .withPassword("lumen")
             .withCommand("--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci")
+            // 连接 collation 显式对齐建表 collation —— 与 lumen-bootstrap 的
+            // IntegrationBase 同口径, 否则「列 vs 表达式」比较报 1267
+            .withUrlParam("connectionCollation", "utf8mb4_unicode_ci")
             .withStartupCheckStrategy(new MinimumDurationRunningStartupCheckStrategy(Duration.ofSeconds(1)));
 
     static {
