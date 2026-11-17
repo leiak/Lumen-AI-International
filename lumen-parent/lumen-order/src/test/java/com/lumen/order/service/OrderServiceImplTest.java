@@ -677,9 +677,12 @@ class OrderServiceImplTest {
         // 一次编辑发两条 UPDATE (头部 + replaceChildren 的聚合回写, 见本方法的 javadoc) ——
         // 将来实现加第三条 UPDATE 或把聚合回写改异步, 这里会以 Mockito 的方式红。
         // 真红的时候, Mockito 的失败信息会把实际发生的调用点逐个列出来
-        // (这里是 OrderServiceImpl.update 与 OrderServiceImpl.replaceChildren) ——
-        // 那才是可读的失败原因; 这段注释是给读代码的人看的。
-        verify(orderMapper, times(2)).updateById(orderCaptor.capture());
+        // (这里是 OrderServiceImpl.update 与 OrderServiceImpl.replaceChildren);
+        // description(...) 的这段说明会出现在 MockitoAssertionError 消息的**第一行**
+        // (实测: 把 times(2) 改成 times(3) 后, surefire 报告的 .txt 第一行就是它 ——
+        //  要 grep 报告文件, 别在 GBK 控制台上 grep 中文, 那是假阴性)。
+        verify(orderMapper, times(2).description("编辑路径发两条 UPDATE: 头部 + replaceChildren 的聚合回写"))
+                .updateById(orderCaptor.capture());
         Order header = orderCaptor.getAllValues().get(0);
 
         assertThat(header.getBusinessType()).isEqualTo("AIR");
