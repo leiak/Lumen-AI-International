@@ -85,12 +85,15 @@ class OrderDtoValidationTest {
      * {@link UpdateOrderRequest} 的同名断言 —— 4.7 拆出的编辑请求类型。
      *
      * <p>它身上的 jakarta 约束 ({@code @NotBlank} / {@code @Size} / {@code @Valid})
-     * 是从 {@code CreateOrderRequest} 抄来的 —— 抄错一条 (比如把 {@code businessType} 的
-     * {@code @Size(max = 32)} 抄成 {@code @Size(max = 64)}) 在运行时是超长/超短字符串
-     * 一路走到 MySQL 报 1406 → <b>500 而不是 400</b>。
+     * 是从 {@code CreateOrderRequest} 抄来的 —— 抄错一条的话, 两个方向的运行时表现是<b>相反</b>的:
+     * 上限被<b>抄大</b> (比如把 {@code businessType} 的 {@code @Size(max = 32)} 抄成
+     * {@code @Size(max = 64)}) → 33~64 字的字符串越过了 jakarta, 一路走到 MySQL 的
+     * {@code t_order.business_type VARCHAR(32)} 报 1406 → <b>500 而不是 400</b>;
+     * 上限被<b>抄小</b> (比如抄成 {@code @Size(max = 10)}) → 本该合法的 20 字字符串
+     * 被 jakarta 提前挡下 → <b>400</b> (比该有的严)。
      *
      * <p>本文件下面几组用例就是这些约束的防线:
-     * {@code sizeBoundary_bothDirections} 逐个守住 12 个 {@code @Size} 的上限 (双向),
+     * {@code updateSizeBoundary_bothDirections} 逐个守住 12 个 {@code @Size} 的上限 (双向),
      * {@code updateBlankTradeDirection_fails} / {@code updateBlankIncoterms_fails} /
      * {@code updateBlankServiceType_fails} / {@code updateBlankBusinessType_fails} 守住 4 个
      * {@code @NotBlank}, {@code updateNestedBlankFeeType_fails} /

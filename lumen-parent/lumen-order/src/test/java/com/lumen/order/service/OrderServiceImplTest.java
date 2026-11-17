@@ -676,10 +676,10 @@ class OrderServiceImplTest {
         ArgumentCaptor<Order> orderCaptor = ArgumentCaptor.forClass(Order.class);
         // 一次编辑发两条 UPDATE (头部 + replaceChildren 的聚合回写, 见本方法的 javadoc) ——
         // 将来实现加第三条 UPDATE 或把聚合回写改异步, 这里会以 Mockito 的方式红。
-        // (Mockito 的 verify(...) 返回的是 mock 本身, 链上的 updateById(...) 返回 int ——
-        //  所以说明只能挂在 VerificationMode.description 上, 而不是 AssertJ 那种 .as(...)。)
-        verify(orderMapper, times(2).description("编辑路径发两条 UPDATE: 头部 + replaceChildren 的聚合回写"))
-                .updateById(orderCaptor.capture());
+        // 真红的时候, Mockito 的失败信息会把实际发生的调用点逐个列出来
+        // (这里是 OrderServiceImpl.update 与 OrderServiceImpl.replaceChildren) ——
+        // 那才是可读的失败原因; 这段注释是给读代码的人看的。
+        verify(orderMapper, times(2)).updateById(orderCaptor.capture());
         Order header = orderCaptor.getAllValues().get(0);
 
         assertThat(header.getBusinessType()).isEqualTo("AIR");
