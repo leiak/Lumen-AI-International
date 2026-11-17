@@ -38,7 +38,9 @@ import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.lang.reflect.RecordComponent;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -573,8 +575,8 @@ class OrderServiceImplTest {
     @Test
     @DisplayName("update: 编辑请求的类型里没有 customerId —— 客户归属不是可编辑字段")
     void update_requestTypeCarriesNoCustomerId() {
-        assertThat(java.util.Arrays.stream(UpdateOrderRequest.class.getRecordComponents())
-                .map(java.lang.reflect.RecordComponent::getName))
+        assertThat(Arrays.stream(UpdateOrderRequest.class.getRecordComponents())
+                .map(RecordComponent::getName))
                 .as("客户归属是服务的属性, 编辑请求的类型层面就不该有 customerId")
                 .doesNotContain("customerId");
     }
@@ -598,6 +600,149 @@ class OrderServiceImplTest {
         ArgumentCaptor<Order> captor = ArgumentCaptor.forClass(Order.class);
         verify(orderMapper, times(2)).updateById(captor.capture());
         assertThat(captor.getAllValues().get(0).getCustomerId()).isEqualTo(42L);
+    }
+
+    /**
+     * 19 个字段的**位置式**转换必须有测试守住。
+     *
+     * <p>{@code OrderServiceImpl.update} 把 {@code UpdateOrderRequest} 的 19 个组件
+     * 按位置塞进 {@code CreateOrderRequest} 的构造器 —— 任一 record 的组件顺序被调整,
+     * 编译照过、行为静默改变 (写错列)。这条用例给 19 个字段各一个**可区分**的值,
+     * 再逐字段断言写库结果: 任何位置错位都会红。
+     *
+     * <p><b>字段最终落到哪里 (读 applyHeader / applyUpdateOverrides / replaceChildren 得到的事实)</b>:
+     * <ul>
+     *   <li>进 {@code Order} 头的 15 个: businessType / tradeDirection / incoterms /
+     *       serviceType / originAddress / destAddress / cargoReadyDate / etd / eta /
+     *       containerQty / containerTypeCode / marksAndNos / cargoDescription /
+     *       temperatureRange / remark —— 由 {@code applyHeader} 逐个 setter;</li>
+     *   <li>进 {@code Order} 头的另 2 个: settlementCurrency / isOversized ——
+     *       由 {@code applyUpdateOverrides} 处理, 且是「null 不写、保留库中原值」的口径
+     *       (所以这条用例给的是非 null 值, 不去踩「保留原值」那条分支);</li>
+     *   <li>进 {@code t_order_cargo} 行的: {@code cargo} 列表整个 -&gt;
+     *       {@code cargoMapper.insert};</li>
+     *   <li>进 {@code t_order_service_item} 行的: {@code serviceItems} 列表整个 -&gt;
+     *       {@code serviceItemMapper.insert}。</li>
+     * </ul>
+     *
+     * <p><b>断言必须落在第 0 次 {@code updateById} 上</b> —— 一次编辑发两条 UPDATE:
+     * 第 0 次是头部 UPDATE (带全部头部字段), 第 1 次是 {@code replaceChildren} 里的
+     * 聚合回写 (那个实体只带 id + 4 个聚合列 + version, 头部字段全是 null)。
+     */
+    @Test
+    @DisplayName("update: 19 个字段逐个落位 —— 位置式转换错一位就红")
+    void update_allNineteenFieldsLandOnRightColumns() {
+        // 库里的原值刻意与请求值不同 —— 这样「压根没写进去」与「写成了别的字段的值」
+        // 都能被断言抓到。库里: settlementCurrency=USD / isOversized=1;
+        // 请求: settlementCurrency=EUR / isOversized=false (落 0)。
+        Order o = editableOrder("USD", 1);
+        when(orderMapper.selectById(100L)).thenReturn(o);
+        when(cargoMapper.insert(any(OrderCargo.class))).thenReturn(1);
+        when(serviceItemMapper.insert(any(OrderServiceItem.class))).thenReturn(1);
+
+        // cargo 行: 21 个组件各给一个可区分的值 (数量/尺寸/金额列按 DECIMAL 的 scale 落库)
+        CargoRequest cargoRow = new CargoRequest(
+                "货物中文名", "CARGO-EN", "HS-001", "PKG-TYPE", 11d, "UNIT-A",
+                12d, 13d, 14d, 15d, 16d, 17d, true,
+                18d, "CNY", "BRAND-X", "MODEL-Y", true, "UN-1", "DC-2", "货物备注");
+        // serviceItem 行: 12 个组件各给一个可区分的值
+        ServiceItemRequest itemRow = new ServiceItemRequest(
+                "AIR_FREIGHT", "费用名称", "FREIGHT", "PER_KG",
+                21d, 22d, 23d, "USD", 99L, 24d, true, "服务项备注");
+
+        UpdateOrderRequest req = new UpdateOrderRequest(
+                "AIR",                        // businessType
+                "IMPORT",                     // tradeDirection
+                "CIF",                        // incoterms
+                "P2P",                        // serviceType
+                "起运地址-11",                 // originAddress
+                "目的地址-22",                 // destAddress
+                LocalDate.of(2026, 1, 1),     // cargoReadyDate
+                LocalDate.of(2026, 2, 2),     // etd
+                LocalDate.of(2026, 3, 3),     // eta
+                7,                            // containerQty
+                "20GP",                       // containerTypeCode
+                "唛头-44",                     // marksAndNos
+                "货物描述-55",                 // cargoDescription
+                false,                        // isOversized (库里是 1, 这里落 0)
+                "TEMP-66",                    // temperatureRange
+                "EUR",                        // settlementCurrency (库里是 USD)
+                "备注-77",                     // remark
+                List.of(cargoRow), List.of(itemRow));
+
+        service.update(100L, req);
+
+        // ---- 头部 UPDATE = 第 0 次 updateById ----
+        ArgumentCaptor<Order> orderCaptor = ArgumentCaptor.forClass(Order.class);
+        verify(orderMapper, times(2)).updateById(orderCaptor.capture());
+        Order header = orderCaptor.getAllValues().get(0);
+
+        assertThat(header.getBusinessType()).isEqualTo("AIR");
+        assertThat(header.getTradeDirection()).isEqualTo("IMPORT");
+        assertThat(header.getIncoterms()).isEqualTo("CIF");
+        assertThat(header.getServiceType()).isEqualTo("P2P");
+        assertThat(header.getOriginAddress()).isEqualTo("起运地址-11");
+        assertThat(header.getDestAddress()).isEqualTo("目的地址-22");
+        assertThat(header.getCargoReadyDate()).isEqualTo(LocalDate.of(2026, 1, 1));
+        assertThat(header.getEtd()).isEqualTo(LocalDate.of(2026, 2, 2));
+        assertThat(header.getEta()).isEqualTo(LocalDate.of(2026, 3, 3));
+        assertThat(header.getContainerQty()).isEqualTo(7);
+        assertThat(header.getContainerTypeCode()).isEqualTo("20GP");
+        assertThat(header.getMarksAndNos()).isEqualTo("唛头-44");
+        assertThat(header.getCargoDescription()).isEqualTo("货物描述-55");
+        assertThat(header.getTemperatureRange()).isEqualTo("TEMP-66");
+        assertThat(header.getRemark()).isEqualTo("备注-77");
+        // 这两个由 applyUpdateOverrides 写 —— 请求给了非 null 值, 所以不再是「保留原值」
+        assertThat(header.getSettlementCurrency()).isEqualTo("EUR");
+        assertThat(header.getIsOversized()).isZero();
+        // 归属不是可编辑字段 —— 库里原值 42 原地不动
+        assertThat(header.getCustomerId()).isEqualTo(42L);
+
+        // ---- cargo 集合 -> t_order_cargo 行 ----
+        ArgumentCaptor<OrderCargo> cargoCaptor = ArgumentCaptor.forClass(OrderCargo.class);
+        verify(cargoMapper, times(1)).insert(cargoCaptor.capture());
+        OrderCargo cargo = cargoCaptor.getValue();
+        assertThat(cargo.getOrderId()).isEqualTo(100L);
+        assertThat(cargo.getCargoNameCn()).isEqualTo("货物中文名");
+        assertThat(cargo.getCargoNameEn()).isEqualTo("CARGO-EN");
+        assertThat(cargo.getHsCode()).isEqualTo("HS-001");
+        assertThat(cargo.getPkgType()).isEqualTo("PKG-TYPE");
+        assertThat(cargo.getPkgQty()).isEqualByComparingTo("11.000");
+        assertThat(cargo.getUnit()).isEqualTo("UNIT-A");
+        assertThat(cargo.getWeightKg()).isEqualByComparingTo("12.000");
+        assertThat(cargo.getNetWeightKg()).isEqualByComparingTo("13.000");
+        assertThat(cargo.getVolumeCbm()).isEqualByComparingTo("14.000");
+        assertThat(cargo.getLengthCm()).isEqualByComparingTo("15.000");
+        assertThat(cargo.getWidthCm()).isEqualByComparingTo("16.000");
+        assertThat(cargo.getHeightCm()).isEqualByComparingTo("17.000");
+        assertThat(cargo.getIsStackable()).isEqualTo(1);
+        assertThat(cargo.getCargoValue()).isEqualByComparingTo("18.00");
+        assertThat(cargo.getCurrencyCode()).isEqualTo("CNY");
+        assertThat(cargo.getBrandName()).isEqualTo("BRAND-X");
+        assertThat(cargo.getModel()).isEqualTo("MODEL-Y");
+        assertThat(cargo.getIsDangerous()).isEqualTo(1);
+        assertThat(cargo.getUnNo()).isEqualTo("UN-1");
+        assertThat(cargo.getDangerClass()).isEqualTo("DC-2");
+        assertThat(cargo.getRemark()).isEqualTo("货物备注");
+
+        // ---- serviceItems 集合 -> t_order_service_item 行 ----
+        ArgumentCaptor<OrderServiceItem> itemCaptor = ArgumentCaptor.forClass(OrderServiceItem.class);
+        verify(serviceItemMapper, times(1)).insert(itemCaptor.capture());
+        OrderServiceItem item = itemCaptor.getValue();
+        assertThat(item.getOrderId()).isEqualTo(100L);
+        assertThat(item.getFeeType()).isEqualTo("AIR_FREIGHT");
+        assertThat(item.getFeeName()).isEqualTo("费用名称");
+        assertThat(item.getFeeCategory()).isEqualTo("FREIGHT");
+        assertThat(item.getCalcBasis()).isEqualTo("PER_KG");
+        assertThat(item.getQty()).isEqualByComparingTo("21.000");
+        assertThat(item.getUnitPrice()).isEqualByComparingTo("22.0000");
+        assertThat(item.getAmount()).isEqualByComparingTo("23.00");
+        assertThat(item.getCurrencyCode()).isEqualTo("USD");
+        assertThat(item.getSupplierId()).isEqualTo(99L);
+        assertThat(item.getCostAmount()).isEqualByComparingTo("24.00");
+        assertThat(item.getIsMandatory()).isEqualTo(1);
+        assertThat(item.getSource()).isEqualTo(OrderConstants.SRC_MANUAL);
+        assertThat(item.getRemark()).isEqualTo("服务项备注");
     }
 
     @Test

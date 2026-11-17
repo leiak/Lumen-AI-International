@@ -73,6 +73,23 @@ class OrderDtoValidationTest {
 
     /** 断言某条约束确实报错了 —— 按属性路径定位, 避免「随便哪个约束报错就算过」。 */
     private void assertViolation(CreateOrderRequest req, String propertyPath) {
+        assertViolation((Object) req, propertyPath);
+    }
+
+    /**
+     * {@link UpdateOrderRequest} 的同名断言 —— 4.7 拆出的编辑请求类型。
+     *
+     * <p>它身上的 jakarta 约束 ({@code @NotBlank} / {@code @Size} / {@code @Valid})
+     * 是从 {@code CreateOrderRequest} 抄来的, 但抄错一条
+     * (比如把 {@code businessType} 的 {@code @Size(max = 32)} 抄成 {@code @Size(max = 3)})
+     * 不会让任何测试变红 —— 运行时表现是超长字符串一路走到 MySQL 报 1406 → <b>500 而不是 400</b>。
+     */
+    private void assertViolation(UpdateOrderRequest req, String propertyPath) {
+        assertViolation((Object) req, propertyPath);
+    }
+
+    /** 校验任意被校验对象 —— 按属性路径定位违规。 */
+    private void assertViolation(Object req, String propertyPath) {
         assertThat(validator.validate(req))
                 .as("属性路径 %s 上应有一条违规", propertyPath)
                 .anyMatch(v -> v.getPropertyPath().toString().startsWith(propertyPath));
@@ -169,6 +186,91 @@ class OrderDtoValidationTest {
     @DisplayName("全部合法的请求 → 无违规")
     void validRequest_passes() {
         assertThat(validator.validate(request())).isEmpty();
+    }
+
+    // ------------------------------------------------------------ UpdateOrderRequest (4.7)
+
+    /**
+     * 造一个「全部合法」的**编辑**请求 (含一货一服务项)。
+     *
+     * <p>{@code UpdateOrderRequest} 没有 {@code customerId} —— 客户归属不是可编辑字段。
+     * 所以「customerId 为 null → 校验失败」那条**只对 {@code CreateOrderRequest} 成立**,
+     * 不适用于这个类型 (这里压根没有那个属性路径可校验)。
+     */
+    private UpdateOrderRequest updateRequest() {
+        return new UpdateOrderRequest(
+                "OCEAN_FCL", "EXPORT", "FOB", "D2D",
+                "上海洋山港", "洛杉矶港",
+                null, null, null,
+                1, "40HQ",
+                "MSKU1234567", "五金配件",
+                false, null,
+                "CNY", "测试委托单",
+                List.of(cargo()), List.of(serviceItem()));
+    }
+
+    @Test
+    @DisplayName("UpdateOrderRequest: businessType 空串 → 校验失败 (@NotBlank 生效)")
+    void updateBlankBusinessType_fails() {
+        UpdateOrderRequest req = new UpdateOrderRequest(
+                "", "EXPORT", "FOB", "D2D",
+                null, null,                     // originAddress / destAddress
+                null, null, null,               // cargoReadyDate / etd / eta
+                null,                           // containerQty
+                null, null, null,               // containerTypeCode / marksAndNos / cargoDescription
+                null,                           // isOversized
+                null,                           // temperatureRange
+                "CNY",                          // settlementCurrency
+                null,                           // remark
+                List.of(cargo()), List.of(serviceItem()));
+
+        assertViolation(req, "businessType");
+    }
+
+    @Test
+    @DisplayName("UpdateOrderRequest: settlementCurrency 超 3 (列是 CHAR(3)) → 校验失败 (@Size 生效)")
+    void updateSettlementCurrencyTooLong_fails() {
+        UpdateOrderRequest req = new UpdateOrderRequest(
+                "OCEAN_FCL", "EXPORT", "FOB", "D2D",
+                null, null,                     // originAddress / destAddress
+                null, null, null,               // cargoReadyDate / etd / eta
+                null,                           // containerQty
+                null, null, null,               // containerTypeCode / marksAndNos / cargoDescription
+                null,                           // isOversized
+                null,                           // temperatureRange
+                "CNYX",                         // settlementCurrency —— 超 3 字符
+                null,                           // remark
+                List.of(cargo()), List.of(serviceItem()));
+
+        assertViolation(req, "settlementCurrency");
+    }
+
+    @Test
+    @DisplayName("UpdateOrderRequest: 级联 cargo 里的 cargoNameCn 超 128 → 校验失败 (@Valid 生效)")
+    void updateNestedCargoNameTooLong_fails() {
+        CargoRequest tooLong = new CargoRequest("钢".repeat(129), null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+        UpdateOrderRequest req = new UpdateOrderRequest(
+                "OCEAN_FCL", "EXPORT", "FOB", "D2D",
+                null, null,                     // originAddress / destAddress
+                null, null, null,               // cargoReadyDate / etd / eta
+                null,                           // containerQty
+                null, null, null,               // containerTypeCode / marksAndNos / cargoDescription
+                null,                           // isOversized
+                null,                           // temperatureRange
+                "CNY",                          // settlementCurrency
+                null,                           // remark
+                List.of(tooLong), List.of(serviceItem()));
+
+        // 证明 UpdateOrderRequest 上的 @Valid 也传到了嵌套 ——
+        // 不标的话嵌套 record 的约束完全不生效, 超长字符串会一路走到 MySQL 报 1406 → 500。
+        assertViolation(req, "cargo[0].cargoNameCn");
+    }
+
+    @Test
+    @DisplayName("UpdateOrderRequest: 全部合法 → 无违规")
+    void validUpdateRequest_passes() {
+        assertThat(validator.validate(updateRequest())).isEmpty();
     }
 
     // ------------------------------------------------------------ CargoRequest

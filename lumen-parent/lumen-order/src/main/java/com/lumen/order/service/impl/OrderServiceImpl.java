@@ -157,10 +157,12 @@ public class OrderServiceImpl implements OrderService {
             throw new OrderException(OrderErrorCode.ORDER_NOT_EDITABLE,
                     "当前状态 " + order.getOrderStatus() + " 不可编辑");
         }
-        // 本类里形参是 CreateOrderRequest 的私有方法共 7 个 (requireCargo /
+        // 本类里**以 CreateOrderRequest 作为请求入参**的私有 helper 共 7 个 (requireCargo /
         // requireServiceItems / requireEnums / requireNumerics / applyHeader /
         // applyCreateDefaults / applyUpdateOverrides) —— 这里转一次, 不改它们的签名
         // (改签名会牵动 create / createInternal / createForCustomer 三条建单路径)。
+        // createInternal 同样收 CreateOrderRequest, 但它另有两个入参 (customerIdOverride /
+        // status), 所以不在这 7 个之列。
         // customerId 填**库里原值**: 客户归属不是可编辑字段。
         CreateOrderRequest asCreate = new CreateOrderRequest(
                 order.getCustomerId(),

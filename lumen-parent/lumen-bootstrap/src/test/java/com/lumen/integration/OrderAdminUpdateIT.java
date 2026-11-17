@@ -17,11 +17,15 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       4.7 拆出了 {@code com.lumen.order.dto.UpdateOrderRequest} (编辑请求里
  *       <b>没有</b> {@code customerId}), 客户归属以库里原值为准。</li>
  *   <li><b>body 里还带着 {@code customerId} (老前端) → 200, 不改归属</b> ——
- *       {@code UpdateOrderRequest} 上显式写了
- *       {@code @JsonIgnoreProperties(ignoreUnknown = true)}: 未知字段的处理
- *       **不能**靠 {@code DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES} 的
- *       框架默认值 (Spring Boot 默认关) 兜底 —— 哪天某个模块改了全局配置,
- *       现网版本的老前端编辑就会直接 400。这条 IT 把兼容承诺钉进测试。</li>
+ *       未知字段的处理**不能**只靠 {@code DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES}
+ *       的框架默认值 (Spring Boot 默认关) —— 哪天某个模块把全局配置翻成 fail-on-unknown,
+ *       现网版本的老前端编辑就会直接 400。
+ *       <b>但这条 IT 守的是「行为」, 不是「注解本身」</b> —— 本应用没有自定义
+ *       {@code ObjectMapper} bean、也没开 {@code FAIL_ON_UNKNOWN_PROPERTIES}, 所以 mapper
+ *       默认就忽略未知字段: 今天把 {@code @JsonIgnoreProperties(ignoreUnknown = true)}
+ *       删掉, 这两条 IT **仍然全绿**。它拦住的是「哪天全局配置被翻成 fail-on-unknown」;
+ *       而 {@code @JsonIgnoreProperties} 的价值在于把这个兼容承诺从「靠框架默认值碰运气」
+ *       变成「写死在类型上」 —— 它是承诺的**载体**, 不是这条 IT 的断言对象。</li>
  * </ol>
  *
  * <p>body 构造复用基类的 {@code createOrderBody()} —— 它第一段就是
