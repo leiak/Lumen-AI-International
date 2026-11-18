@@ -60,7 +60,9 @@ function makeDetail(editable: boolean, stackable: number | null = 1): FreightOrd
         // 表单**没有暴露**的字段 —— 后端 replaceChildren 是「删旧行 + 插新行」,
         // 不带回就会在编辑时被抹掉。这条字段就是用来守这个的。
         cargoValue: 50000,
-        // 响应侧是 Integer (0/1), 请求侧要 Boolean —— 转换错了后端就收 400。
+        // 响应侧是 Integer (0/1), 请求侧要 Boolean —— 但**不能指望后端兜底**:
+        // Jackson 对「数字→布尔」走的是 `!=0` 的隐式强转 (实测 2 → true, **不抛异常**),
+        // 类型不符只会被**静默**按 `!=0` 处理。所以前端必须自己转成真 Boolean / null。
         isStackable: stackable,
       },
     ],
@@ -197,6 +199,12 @@ describe('FreightOrder 编辑页', () => {
     expect(screen.queryByText('编辑委托单')).toBeNull();
     // 最关键: 没提交过任何东西
     expect(mockUpdate).not.toHaveBeenCalled();
+
+    // 失败态里必须有一个**真能点**的「返回列表」入口 —— 文案说「请返回列表重试」,
+    // 界面上就得真有这个按钮 (不能只让客户按浏览器后退键)。
+    fireEvent.click(buttonByText('返回列表'));
+    // 点完确实跳到了列表页 (renderEdit 配了 /freight-orders 占位路由)
+    expect(await screen.findByText('委托单列表')).toBeInTheDocument();
   }, 90000);
 
   it('路由参数不是数字 → 回列表, 不能拿 NaN 去请求后端', async () => {

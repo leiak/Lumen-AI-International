@@ -202,7 +202,9 @@ interface FormValues {
  * <p>所以这里**整行回传**, 表单暴露的字段覆盖在上面, 没暴露的原样带走。
  *
  * <p><b>布尔字段要从 Integer 转 Boolean</b> —— 响应侧是 `Integer` (0/1),
- * 请求侧要 `Boolean`。
+ * 请求侧要 `Boolean`。**不能指望后端兜底**: Jackson 对「数字→布尔」走的是
+ * `!=0` 的隐式强转 (实测 2 → true, **不抛异常**), 类型不符只会被**静默**按
+ * `!=0` 处理 —— 所以前端必须自己转成真 `Boolean` / `null`。
  */
 function cargoToInput(c: FreightOrderCargo): FreightOrderCargoInput {
   const { id: _id, ...rest } = c;
@@ -223,9 +225,11 @@ function cargoToInput(c: FreightOrderCargo): FreightOrderCargoInput {
  * <p><b>但内部成本字段带不回来</b> —— `supplierId` (我方供应商) / `costAmount`
  * (我方成本额) **不在整行回传的范围里**: 读出侧已被后端 `withoutInternalCost()`
  * 裁掉 (客户读不到), 写入侧又被 `stripInternalCost` 强制置 null (客户写不进去)。
- * 所以**客户自助编辑一次, 我方的供应商与成本额就永久丢失** —— 这是后端 Task 5a
- * 登记的已知风险 (「管理端建的委托单客户也能编辑」), 前端**没法**绕开:
+ * 所以**管理端建的**委托单 (管理端填过内部成本的那些) 被客户自助编辑一次后,
+ * 我方的供应商与成本额就**永久丢失** —— 这是后端 Task 5a 登记的已知风险
+ * (「管理端建的委托单客户也能编辑」), 前端**没法**绕开:
  * 客户手上根本没有这两个值, 回传不了。
+ * (门户自己建的委托单这两个字段本来就是 null —— 不存在「丢失」。)
  */
 function serviceItemToInput(s: FreightOrderServiceItem): FreightOrderServiceItemInput {
   const { id: _id, source: _source, ...rest } = s;
@@ -241,6 +245,11 @@ function serviceItemToInput(s: FreightOrderServiceItem): FreightOrderServiceItem
  * Integer (0/1) → Boolean | null。
  *
  * <p>只有 0 / 1 认; 别的值一律当「未知」(null) —— 别把 2 悄悄当成 true。
+ *
+ * <p><b>为什么必须前端自己转, 不能指望后端兜底</b> —— Jackson 对「数字→布尔」
+ * 走的是 `!=0` 的隐式强转 (实测: 1 → true, 0 → false, 2 → true, -1 → true,
+ * null → null), 类型不符**不抛异常**, 只会**静默**按 `!=0` 处理。所以前端
+ * 必须自己转: 只认 0/1, 其余值交 null (把 2 猜成 true 就是替客户做主)。
  */
 function toBool(v: number | null | undefined): boolean | null {
   if (v == null) return null;
@@ -401,6 +410,13 @@ const FreightOrderForm: React.FC<FreightOrderFormProps> = (props) => {
           type="error"
           message="委托单详情加载失败"
           description="请返回列表重试"
+          // 文案说「请返回列表重试」, 界面上就得**真有**这个入口 ——
+          // 只留一句文案而不给按钮, 客户只能靠浏览器后退键, 那不叫「返回列表」。
+          action={
+            <Button size="small" onClick={() => navigate('/freight-orders')}>
+              返回列表
+            </Button>
+          }
         />
       </Card>
     );

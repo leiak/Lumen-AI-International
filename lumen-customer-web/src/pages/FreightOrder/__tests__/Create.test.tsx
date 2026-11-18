@@ -1,13 +1,15 @@
 /**
  * 4.6 — 门户端委托下单页测试。
  *
- * 重点守住三件事:
+ * 重点守住四件事:
  *   1. 提交给后端的 payload **不含 customerId** —— 客户归属由后端从 JWT 注入。
  *   2. 服务项的 feeType / calcBasis 走**受控词表** (下拉), 不是自由输入 ——
  *      自由输入必然被后端 400_106 打回。
  *   3. **货物明细与服务项各至少一行** —— 后端 `OrderServiceImpl.requireCargo` /
  *      `requireServiceItems` 对空集合抛 400_101 / 400_102, 前端必须先挡住,
  *      不能把一个必被后端拒绝的 payload 发出去 (更不能只弹一句「下单失败」)。
+ *   4. 提交失败时显示**后端给的真实原因** (例如 400_106 的枚举取值非法),
+ *      而不是一句笼统的「下单失败, 请稍后重试」。
  *
  * <p><b>各用例的超时统一写成 90000</b> —— antd 的 Select 在 jsdom 下开关很慢,
  * 单条用例本机要 10~30s。这个数字**必须写在 `it()` 的第三个参数上**:
@@ -139,13 +141,35 @@ describe('FreightOrder 下单页', () => {
       expect(mockCreate).toHaveBeenCalledTimes(1);
     });
     const payload = mockCreate.mock.calls[0][0];
+    // 用 `Object.keys` 断言: 要证明的是**这个键根本不存在**于 payload 里,
+    // 而不是「它的值是 undefined」—— 后者 `toHaveProperty` 也算「有」, 挡不住
+    // `{customerId: undefined}` 这种写法 (JSON 序列化时虽然会被丢掉, 但键确实在)。
     expect(Object.keys(payload)).not.toContain('customerId');
-    expect(payload).not.toHaveProperty('customerId');
     // 4 个必填受控下拉的取值确实传上去了。
     expect(payload.businessType).toBe('OCEAN_FCL');
     expect(payload.tradeDirection).toBe('EXPORT');
     expect(payload.incoterms).toBe('FOB');
     expect(payload.serviceType).toBe('D2D');
+  }, 90000);
+
+  it('提交失败时显示后端给的真实原因, 而不是一句「下单失败」', async () => {
+    // 后端 400_106 (受控词表校验失败) —— 兜底文案「下单失败, 请稍后重试」
+    // 对客户毫无用处, 得把后端真正说的原因显示出来。
+    mockCreate.mockRejectedValue({
+      response: {
+        data: { code: 400106, message: '枚举取值非法: xxx' },
+      },
+    });
+
+    renderCreate();
+    await fillRequiredSelects();
+    await addCargoRow();
+    await addServiceRow();
+
+    fireEvent.click(buttonByText('提交'));
+
+    // 后端的话要原样显示 —— 客户才知道是自己填的哪一项不对。
+    expect(await screen.findByText('枚举取值非法: xxx')).toBeInTheDocument();
   }, 90000);
 
   it('一行货物明细都不加就提交 → 不发请求, 并提示至少加一行货物明细', async () => {
