@@ -495,6 +495,26 @@ class OrderDtoValidationTest {
                 .anyMatch(v -> v.getPropertyPath().toString().equals("cargoNameCn"));
     }
 
+    @Test
+    @DisplayName("cargoNameCn 为空白串 → 校验失败 (4.7: 品名必填)")
+    void cargoNameCn_blank_fails() {
+        CargoRequest req = new CargoRequest("  ", null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+
+        assertThat(validator.validate(req))
+                .anyMatch(v -> v.getPropertyPath().toString().equals("cargoNameCn"));
+    }
+
+    @Test
+    @DisplayName("cargoNameCn 为 null → 校验失败 (4.7: 与 DDL 改 NOT NULL 同口径)")
+    void cargoNameCn_null_fails() {
+        CargoRequest req = new CargoRequest(null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+
+        assertThat(validator.validate(req))
+                .anyMatch(v -> v.getPropertyPath().toString().equals("cargoNameCn"));
+    }
+
     // ------------------------------------------------------------ ServiceItemRequest
 
     @Test

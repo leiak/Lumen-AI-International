@@ -1,5 +1,6 @@
 package com.lumen.order.dto;
 
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 
@@ -7,10 +8,14 @@ import jakarta.validation.constraints.Size;
  * 货物明细请求行 (Iteration 4.6).
  *
  * <p>管理端 {@code CreateOrderRequest} 与门户端 {@code PortalFreightOrderRequest}
- * (Task 7 新建, {@code com.lumen.customer.dto}) 共用这一个 record。
+ * (4.6 Task 7 新建, {@code com.lumen.customer.dto}) 共用这一个 record。
  *
  * <p>字段级约束 (长度/正数) 由 jakarta bean validation 兜住 → HTTP 400 + PARAM_INVALID (4001);
  * 本 record 不做集合级校验 (「明细不能为空」是 service 的事, 抛 400_101)。
+ *
+ * <p><b>{@code cargoNameCn} 必填</b> (4.7) —— 委托单没有品名没法作业。两个前端
+ * 一直要求必填, 而后端只标了 {@code @Size} —— 前端比后端加严, 且没有单一口径。
+ * 现在后端补 {@code @NotBlank}, 与前端同口径; DDL 侧见 {@code V44}。
  *
  * <p><b>约束宽度逐列对齐 {@code t_order_cargo} 的真实列宽</b> (V42 迁移) —— 宽度比列宽小的约束
  * 会把合法数据挡在门外, 宽度比列宽大的约束则形同虚设 (MySQL 直接截断或报 1406)。
@@ -26,7 +31,8 @@ import jakarta.validation.constraints.Size;
  * {@code NUMERIC_OUT_OF_RANGE} (400_105), 否则会变成 500。
  */
 public record CargoRequest(
-        @Size(max = 128) String cargoNameCn,
+        /** 货物中文品名 —— 4.7 起必填 (与两个前端的 required 规则同口径)。 */
+        @NotBlank @Size(max = 128) String cargoNameCn,
         @Size(max = 128) String cargoNameEn,
         @Size(max = 16) String hsCode,
         @Size(max = 32) String pkgType,
