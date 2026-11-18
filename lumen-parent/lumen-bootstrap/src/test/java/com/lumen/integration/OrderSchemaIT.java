@@ -16,13 +16,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 迭代 4.6 — V42 迁移落地断言。
+ * 迭代 4.6 / 4.7 — V42 / V44 迁移落地断言。
  *
- * <p>八件事必须成立:
+ * <p>十件事必须成立:
  * <ol>
  *   <li>flyway_schema_history 里有 V42 且 success=1 —— 证明 lumen-order 的
  *       src/main/resources/db/migration 被 bootstrap 扫到了 (locations: classpath:db/migration
@@ -39,6 +40,12 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       28 行角色权限绑定, 集合与 V42 + V43 完全一致
  *       (SUPER_ADMIN 必须显式绑到 10 个 order:* 权限 —— 不绑 admin 登录后拿不到 order:*)。</li>
  *   <li>三张表的**真实列集** (information_schema) 与**实体推导列集**相等 —— 闭环。</li>
+ *   <li>flyway_schema_history 里有 V44 且 success=1 —— 证明 4.7 的品名 NOT NULL 迁移
+ *       确实被执行过 (而不是「文件在, 但没跑」)。</li>
+ *   <li>t_order_cargo.cargo_name_cn 这一列在 information_schema 里 IS_NULLABLE='NO'、
+ *       DATA_TYPE='varchar'、CHARACTER_MAXIMUM_LENGTH=128 —— 证明 V44 的
+ *       {@code MODIFY COLUMN cargo_name_cn VARCHAR(128) NOT NULL} 真的落到了 DDL 上,
+ *       且类型/长度没被改坏 (V42 建表时它是 {@code VARCHAR(128) DEFAULT NULL})。</li>
  * </ol>
  *
  * <p>断言方式说明: 计数 + GROUP_CONCAT 精确集合比对, **不用 LIKE 前缀计数** ——
@@ -87,6 +94,70 @@ class OrderSchemaIT extends IntegrationBase {
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '42' AND success = 1",
                 Integer.class);
         assertThat(cnt).isEqualTo(1);
+    }
+
+    /**
+     * V44 已应用: flyway_schema_history 有 success 记录。
+     *
+     * <p><b>为什么需要这道断言。</b> 4.7 的 {@code CargoRequest.cargoNameCn} 加了
+     * {@code @NotBlank}, 但那只挡住 API 层; 真正把「品名不能为空」写进 DB 的是迁移
+     * {@code V44__order_cargo_name_not_null.sql}。迁移文件在, 但没被执行 (locations 配错、
+     * 文件名不是 {@code V<版本>__<描述>.sql}、被 skip) —— 没有任何测试会红, 直到线上
+     * 出现一条品名为空的委托单。
+     *
+     * <p><b>关于「本地能不能跑」。</b> 本机 lumen 库的 flyway_schema_history 最大版本
+     * 只到 V33 (实测), {@code t_order_cargo} 压根不存在, 所以本地环境**跑不到** V44。
+     * 这道断言是在 testcontainers 的**全新库**上跑的 —— IT 每次重建库, Flyway 从零开始
+     * 一路跑到 V42 → V43 → V44, 因此这里的 {@code version='44' AND success=1} 命中的是
+     * 本次运行真正执行过的 V44, 与本机那个只到 V33 的库无关。
+     */
+    @Test
+    @DisplayName("V44 已应用: flyway_schema_history 有 success 记录")
+    void v44_appliedSuccessfully() {
+        Integer cnt = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '44' AND success = 1",
+                Integer.class);
+        assertThat(cnt).isEqualTo(1);
+    }
+
+    /**
+     * {@code t_order_cargo.cargo_name_cn} 这一列确实是 NOT NULL, 且类型/长度没被改坏。
+     *
+     * <p><b>为什么一道 SQL 查三个字段, 而不是三条独立的 COUNT。</b> 三条独立的
+     * {@code SELECT COUNT(*) ... WHERE <某个条件>} 各自为 1 时, 只要列名写对就都绿;
+     * 但如果某一条查的是**别的列** (比如把 {@code IS_NULLABLE} 那条的条件误写成
+     * {@code COLUMN_NAME='cargo_name_en'}), 它照样返回 1 —— 假绿。一条 SQL 取
+     * <b>这一列的这一行</b>, 再对三个字段分别断言, 任何一处错位都会红。
+     *
+     * <p>断言同样跑在 testcontainers 的全新库上 (IT 每次重建库, Flyway 从零开始跑
+     * V42 → V44), 所以查到的就是 V44 落地后的真实 DDL 形态 —— 本机那个只到 V33 的
+     * 库连 {@code t_order_cargo} 表都没有, 谈不上验证过 V44。
+     */
+    @Test
+    @DisplayName("t_order_cargo.cargo_name_cn 是 NOT NULL 的 VARCHAR(128)")
+    void cargoNameCnIsNotNullVarchar128() {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT IS_NULLABLE, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH FROM information_schema.COLUMNS "
+                        + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_order_cargo' "
+                        + "AND COLUMN_NAME = 'cargo_name_cn'");
+
+        assertThat(rows)
+                .as("information_schema 里 t_order_cargo.cargo_name_cn 必须恰好命中一行 —— "
+                        + "0 行说明 V44 没建出这列, 2 行以上说明 WHERE 条件写错了")
+                .hasSize(1);
+
+        Map<String, Object> col = rows.get(0);
+        assertThat(col.get("IS_NULLABLE"))
+                .as("cargo_name_cn 必须是 NOT NULL (V44 把它从 DEFAULT NULL 改成 NOT NULL)")
+                .isEqualTo("NO");
+        assertThat(col.get("DATA_TYPE"))
+                .as("cargo_name_cn 的类型不能被改坏")
+                .isEqualTo("varchar");
+        // information_schema 的长度列在不同驱动下可能是 Long / BigInteger / Integer,
+        // 统一转成字符串再比, 免得因为装箱类型不同而假红。
+        assertThat(String.valueOf(col.get("CHARACTER_MAXIMUM_LENGTH")))
+                .as("cargo_name_cn 的长度不能被改坏")
+                .isEqualTo("128");
     }
 
     @Test
