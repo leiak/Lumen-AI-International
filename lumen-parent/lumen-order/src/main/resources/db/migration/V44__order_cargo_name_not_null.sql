@@ -6,14 +6,62 @@
 --
 -- ⚠️ V42 的 checksum 已冻结, 改 V42 会让已应用过它的环境启动失败 —— 所以新开 V44。
 --
--- 前置检查(落到目标环境前必须先跑):
---   SELECT COUNT(*) FROM t_order_cargo WHERE cargo_name_cn IS NULL;
--- 结果必须为 0 —— 否则 ALTER 会失败。
+-- =============================================================
+-- 失败长什么样 / 查出来 > 0 怎么办  (运维可执行)
+-- =============================================================
 --
--- ⚠️ 本条检查**未能在本地执行**: 本机 lumen 库的 flyway_schema_history 最大版本
--- 是 V33 (实测), t_order_cargo 尚未创建 —— 表是 V42 才建的, 而 V42 之后
--- 4.6 才产生委托单数据。所以「NULL 行数 = 0」这件事**必须在目标环境上实测**,
--- 不能在这里替它下结论。
+-- 【1】前置自检 —— 落到目标环境前**先跑**这条, 结果必须是 0:
+--
+--       SELECT COUNT(*) FROM t_order_cargo WHERE cargo_name_cn IS NULL;
+--
+-- 【2】失败特征 —— 上面查出来 > 0 时, 直接跑本迁移会失败:
+--
+--       ERROR 1138 (22004) Invalid use of NULL value
+--
+--     Flyway 把 V44 判成失败 → **整个应用启动失败** (Flyway 迁移失败会中止 Spring
+--     启动), 服务根本起不来 —— 不是「品名为空被拒」, 是连服务都跑不起来。
+--
+-- 【3】处置 —— 上面查出来 > 0 时, 先按 cargo_name_en 回填:
+--
+--       -- 3a. 先看有多少行 cargo_name_en 也是空的 (这些行必须人工确认)
+--       SELECT COUNT(*) FROM t_order_cargo
+--        WHERE cargo_name_cn IS NULL
+--          AND (cargo_name_en IS NULL OR TRIM(cargo_name_en) = '');
+--
+--       -- 3b. 能用英文品名回填的行, 直接回填
+--       UPDATE t_order_cargo
+--          SET cargo_name_cn = cargo_name_en
+--        WHERE cargo_name_cn IS NULL
+--          AND cargo_name_en IS NOT NULL
+--          AND TRIM(cargo_name_en) <> '';
+--
+--     3a 查出来 > 0 的行**先人工确认再改**, 绝不要填 '未填写' 之类的假品名 ——
+--     假品名会污染后续报关/开票口径, 比空值更难查: 空值一看就知道缺, 假品名看起来
+--     像真数据, 会一路流到报关单和发票上, 事后根本查不出当初是哪条委托单。
+--
+-- 【4】⚠️ NOT NULL **拦不住空字符串** —— 「品名必填」这件事**只由 @NotBlank 保证**。
+--     DDL 的 NOT NULL 只排除 NULL, 不排除 ''。改完 NOT NULL 之后该列的
+--     COLUMN_DEFAULT 是 NULL, 于是 INSERT 省略该列时:
+--       - 严格模式 (sql_mode 含 STRICT_TRANS_TABLES) → 报
+--         ERROR 1364 (HY000) Field 'cargo_name_cn' doesn't have a default value;
+--       - 非严格模式 → 塞**空字符串** ''。
+--     所以别以为「DDL 已经 NOT NULL 了 = 品名必填兜住了」—— 空串这条路上
+--     DDL 是漏的, 只有后端 DTO 的 @NotBlank (trim 后长度 > 0) 拦得住。
+--
+-- 【5】V44 里不写 CHARSET / COLLATE / COMMENT 是**故意的**: MODIFY COLUMN 会把
+--     **未显式指定的列属性重置成表默认** (实测: 一个 latin1 列被改成 utf8mb4、
+--     DEFAULT 'x' 被清掉、COMMENT 被清掉)。V42 建表时 cargo_name_cn 是
+--     VARCHAR(128) DEFAULT NULL, **没有列级 COMMENT、也没有列级 COLLATE**;
+--     而 t_order_cargo 的表默认正好是 utf8mb4 / utf8mb4_unicode_ci ——
+--     所以这次重置**不丢东西**。
+--     (OrderSchemaIT 把 CHARACTER_SET_NAME / COLLATION_NAME / COLUMN_DEFAULT
+--      钉住了: 将来谁改了 DDL 或改了表默认字符集, 那道断言会立刻变红,
+--      而不是等到数据乱码了才发现。)
+--
+-- 【6】⚠️ 本条检查**本机无法预检**: 截至 2026-11-18, 本机 lumen 库的
+--     flyway_schema_history 最大版本仍是 V33 (实测), t_order_cargo 尚未建表 ——
+--     表是 V42 才建的 (V42 是 4.6 的迁移), 而本机没跑过 V42。所以
+--     「NULL 行数 = 0」这件事**必须在目标环境上实测**, 不能在这里替它下结论。
 
 ALTER TABLE t_order_cargo
     MODIFY COLUMN cargo_name_cn VARCHAR(128) NOT NULL;

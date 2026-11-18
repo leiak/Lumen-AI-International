@@ -13,9 +13,15 @@ import jakarta.validation.constraints.Size;
  * <p>字段级约束 (长度/正数) 由 jakarta bean validation 兜住 → HTTP 400 + PARAM_INVALID (4001);
  * 本 record 不做集合级校验 (「明细不能为空」是 service 的事, 抛 400_101)。
  *
- * <p><b>{@code cargoNameCn} 必填</b> (4.7) —— 委托单没有品名没法作业。两个前端
- * 一直要求必填, 而后端只标了 {@code @Size} —— 前端比后端加严, 且没有单一口径。
- * 现在后端补 {@code @NotBlank}, 与前端同口径; DDL 侧见 {@code V44}。
+ * <p><b>{@code cargoNameCn} 必填</b> (4.7) —— 委托单没有品名没法作业。4.7 之前两个前端
+ * 一直要求必填, 而后端只标了 {@code @Size} —— 口径不统一 (前端比后端加严)。
+ * 现在后端补 {@code @NotBlank}, **后端已强制**, 不再依赖前端兜底; DDL 侧见 {@code V44}。
+ *
+ * <p><b>与前端的细微差异 —— 两侧对「空」的判定有一处 trim 差异。</b>
+ * 前端 antd 的 {@code required} 走 {@code @rc-component/async-validator} 的
+ * {@code isEmptyValue(value, 'string')}, **只把 {@code ''} 当空、不 trim**;
+ * 后端 {@code @NotBlank} 是 **trim 后长度 > 0**。所以**纯空格品名 {@code "  "}
+ * 前端放行、后端 400 挡下** —— 纯空格由后端挡下, 行为上不落库。
  *
  * <p><b>约束宽度逐列对齐 {@code t_order_cargo} 的真实列宽</b> (V42 迁移) —— 宽度比列宽小的约束
  * 会把合法数据挡在门外, 宽度比列宽大的约束则形同虚设 (MySQL 直接截断或报 1406)。
@@ -31,7 +37,16 @@ import jakarta.validation.constraints.Size;
  * {@code NUMERIC_OUT_OF_RANGE} (400_105), 否则会变成 500。
  */
 public record CargoRequest(
-        /** 货物中文品名 —— 4.7 起必填 (与两个前端的 required 规则同口径)。 */
+        /**
+         * 货物中文品名 —— 4.7 起必填。
+         *
+         * <p>后端已强制: {@code @NotBlank} 拦空白 (trim 后长度必须 &gt; 0),
+         * DDL 的 {@code NOT NULL} 拦 NULL —— 不再依赖前端兜底。
+         *
+         * <p>注意与前端的细微差异: 前端 antd {@code required} 只把 {@code ''} 当空、
+         * 不 trim, 而 {@code @NotBlank} 会 trim —— **纯空格品名前端放行、后端 400 挡下**
+         * (不会落库)。
+         */
         @NotBlank @Size(max = 128) String cargoNameCn,
         @Size(max = 128) String cargoNameEn,
         @Size(max = 16) String hsCode,

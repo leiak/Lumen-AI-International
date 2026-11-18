@@ -390,6 +390,28 @@ MySQL container is not running. Check `docker compose -f lumen-parent/lumen-boot
 
 You've modified a migration script. Migrations are immutable once applied. Create a new `V14__fix_xxx.sql` instead, or drop the dev DB volume (`docker compose ... down -v`) to start fresh.
 
+### Backend starts but Flyway fails: `Invalid use of NULL value` at V44
+
+V44 changes `t_order_cargo.cargo_name_cn` to `NOT NULL`, so the migration fails if the table already contains rows where that column is NULL. Run the pre-check first:
+
+```sql
+SELECT COUNT(*) FROM t_order_cargo WHERE cargo_name_cn IS NULL;
+```
+
+If the count is > 0, backfill from `cargo_name_en` (rows where `cargo_name_en` is also empty need manual review — do **not** fill in a placeholder name such as `'未填写'`; a fake name pollutes the downstream customs/invoicing data and is much harder to trace than a blank value):
+
+```sql
+UPDATE t_order_cargo
+   SET cargo_name_cn = cargo_name_en
+ WHERE cargo_name_cn IS NULL
+   AND cargo_name_en IS NOT NULL
+   AND TRIM(cargo_name_en) <> '';
+```
+
+Then restart the backend. The full runbook (failure signature, disposal rules, why `NOT NULL` alone is not enough) is in the header comment of `lumen-parent/lumen-order/src/main/resources/db/migration/V44__order_cargo_name_not_null.sql`.
+
+Note: `NOT NULL` does not reject an empty string — "cargo name is mandatory" is enforced by the backend's `@NotBlank` validation, not by this DDL.
+
 ### Frontend can't reach backend: `Network Error` on login
 
 1. Is backend running on `:8080`? `curl http://localhost:8080/actuator/health`

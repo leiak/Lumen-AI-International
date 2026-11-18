@@ -293,7 +293,7 @@ abstract class OrderAdminFixtureBase extends IntegrationBase {
      * <p><b>载荷必须满足 DTO 的 jakarta 约束</b> —— 否则 IT 会 400 而不是走通流程,
      * 会被误判成「状态机没生效」。逐条对照 {@code CreateOrderRequest} /
      * {@code CargoRequest} / {@code ServiceItemRequest} 上的注解:
-     * {@code cargo[].cargoNameCn} "钢材" (@Size max=128) /
+     * {@code cargo[].cargoNameCn} "钢材" (@NotBlank + @Size max=128) /
      * {@code cargo[].hsCode} "7208" (max=16) / {@code cargo[].pkgQty} 10 (@PositiveOrZero) /
      * {@code cargo[].weightKg} 100 / {@code cargo[].volumeCbm} 12.5 (@PositiveOrZero) /
      * {@code cargo[].currencyCode} "CNY" (max=3) /

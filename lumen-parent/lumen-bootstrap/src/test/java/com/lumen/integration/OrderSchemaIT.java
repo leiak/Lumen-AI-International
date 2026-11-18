@@ -43,9 +43,12 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   <li>flyway_schema_history 里有 V44 且 success=1 —— 证明 4.7 的品名 NOT NULL 迁移
  *       确实被执行过 (而不是「文件在, 但没跑」)。</li>
  *   <li>t_order_cargo.cargo_name_cn 这一列在 information_schema 里 IS_NULLABLE='NO'、
- *       DATA_TYPE='varchar'、CHARACTER_MAXIMUM_LENGTH=128 —— 证明 V44 的
+ *       DATA_TYPE='varchar'、CHARACTER_MAXIMUM_LENGTH=128、
+ *       CHARACTER_SET_NAME='utf8mb4'、COLLATION_NAME='utf8mb4_unicode_ci'、
+ *       COLUMN_DEFAULT 为 NULL —— 证明 V44 的
  *       {@code MODIFY COLUMN cargo_name_cn VARCHAR(128) NOT NULL} 真的落到了 DDL 上,
- *       且类型/长度没被改坏 (V42 建表时它是 {@code VARCHAR(128) DEFAULT NULL})。</li>
+ *       且类型/长度/字符集都没被改坏 (V42 建表时它是 {@code VARCHAR(128) DEFAULT NULL},
+ *       没有列级 COMMENT、没有列级 COLLATE)。</li>
  * </ol>
  *
  * <p>断言方式说明: 计数 + GROUP_CONCAT 精确集合比对, **不用 LIKE 前缀计数** ——
@@ -121,13 +124,24 @@ class OrderSchemaIT extends IntegrationBase {
     }
 
     /**
-     * {@code t_order_cargo.cargo_name_cn} 这一列确实是 NOT NULL, 且类型/长度没被改坏。
+     * {@code t_order_cargo.cargo_name_cn} 这一列确实是 NOT NULL, 且类型/长度/字符集没被改坏。
      *
-     * <p><b>为什么一道 SQL 查三个字段, 而不是三条独立的 COUNT。</b> 三条独立的
-     * {@code SELECT COUNT(*) ... WHERE <某个条件>} 各自为 1 时, 只要列名写对就都绿;
-     * 但如果某一条查的是**别的列** (比如把 {@code IS_NULLABLE} 那条的条件误写成
-     * {@code COLUMN_NAME='cargo_name_en'}), 它照样返回 1 —— 假绿。一条 SQL 取
-     * <b>这一列的这一行</b>, 再对三个字段分别断言, 任何一处错位都会红。
+     * <p><b>为什么一道 SQL 查多个字段, 而不是多条独立的 COUNT。</b>
+     * {@code IS_NULLABLE} / {@code DATA_TYPE} / {@code CHARACTER_MAXIMUM_LENGTH} 这些
+     * 属性在 {@code information_schema} 里是**同一行上的不同列** —— 一次
+     * {@code queryForList} 把这一行取出来, 几个断言打在**同一个 map** 上, 天然保证
+     * 「查的就是同一列」; 而多条独立的 COUNT 要靠多次查询 + 多次行数判定, 表达上更绕
+     * —— 只能分别断言「某处存在一列 cargo_name_cn 且它 NOT NULL」「某处存在一列
+     * cargo_name_cn 且它是 varchar」, 没法直接断言这几个属性落在同一行上。
+     *
+     * <p><b>为什么还要钉住 charset / collation / default。</b>
+     * {@code MODIFY COLUMN} 会把**未显式指定的列属性重置成表默认** (实测: 一个 latin1
+     * 列被改成 utf8mb4、{@code DEFAULT 'x'} 被清掉、COMMENT 被清掉)。V42 建表时
+     * {@code cargo_name_cn} 是 {@code VARCHAR(128) DEFAULT NULL}, 没有列级 COMMENT、
+     * 也没有列级 COLLATE; 而 {@code t_order_cargo} 的表默认恰好是 {@code utf8mb4} /
+     * {@code utf8mb4_unicode_ci} —— 所以这次重置不丢东西。「重置后仍等于原始属性」
+     * 是**当前这两份 DDL 的事实**, 不是 MySQL 的承诺: 将来谁改了 V44 的 DDL 或改了
+     * 表的默认字符集, 这几条断言会立刻变红, 而不是等数据乱码了才发现。
      *
      * <p>断言同样跑在 testcontainers 的全新库上 (IT 每次重建库, Flyway 从零开始跑
      * V42 → V44), 所以查到的就是 V44 落地后的真实 DDL 形态 —— 本机那个只到 V33 的
@@ -137,13 +151,15 @@ class OrderSchemaIT extends IntegrationBase {
     @DisplayName("t_order_cargo.cargo_name_cn 是 NOT NULL 的 VARCHAR(128)")
     void cargoNameCnIsNotNullVarchar128() {
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT IS_NULLABLE, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH FROM information_schema.COLUMNS "
+                "SELECT IS_NULLABLE, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH, "
+                        + "CHARACTER_SET_NAME, COLLATION_NAME, COLUMN_DEFAULT "
+                        + "FROM information_schema.COLUMNS "
                         + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_order_cargo' "
                         + "AND COLUMN_NAME = 'cargo_name_cn'");
 
         assertThat(rows)
                 .as("information_schema 里 t_order_cargo.cargo_name_cn 必须恰好命中一行 —— "
-                        + "0 行说明 V44 没建出这列, 2 行以上说明 WHERE 条件写错了")
+                        + "0 行说明 V44 没建出这列")
                 .hasSize(1);
 
         Map<String, Object> col = rows.get(0);
@@ -158,6 +174,17 @@ class OrderSchemaIT extends IntegrationBase {
         assertThat(String.valueOf(col.get("CHARACTER_MAXIMUM_LENGTH")))
                 .as("cargo_name_cn 的长度不能被改坏")
                 .isEqualTo("128");
+        assertThat(col.get("CHARACTER_SET_NAME"))
+                .as("cargo_name_cn 的字符集不能被改坏 —— MODIFY COLUMN 会把未显式指定的"
+                        + " 列属性重置成表默认, V44 没写 CHARSET, 靠的就是表默认 utf8mb4")
+                .isEqualTo("utf8mb4");
+        assertThat(col.get("COLLATION_NAME"))
+                .as("cargo_name_cn 的排序规则不能被改坏 (表默认 utf8mb4_unicode_ci)")
+                .isEqualTo("utf8mb4_unicode_ci");
+        assertThat(col.get("COLUMN_DEFAULT"))
+                .as("cargo_name_cn 不该有列级默认值 —— V42 建表时是 DEFAULT NULL,"
+                        + " V44 改成 NOT NULL 后默认值仍是 NULL")
+                .isNull();
     }
 
     @Test
