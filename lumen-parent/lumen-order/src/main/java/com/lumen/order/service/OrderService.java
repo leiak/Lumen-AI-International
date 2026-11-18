@@ -40,8 +40,13 @@ public interface OrderService {
 
     // ------------------------------------------------------------ 门户端 (客户归属边界)
 
-    /** 列当前客户的委托单。 */
-    PageResult<OrderView> pageByCustomer(Long customerId, long current, long size, String status);
+    /**
+     * 列当前客户的委托单。
+     *
+     * @param orderNo 单号模糊匹配 (可空) —— 4.7 起门户端支持按单号检索
+     */
+    PageResult<OrderView> pageByCustomer(Long customerId, long current, long size,
+                                         String status, String orderNo);
 
     /** 取详情。**归属不符 → ORDER_NOT_FOUND (404)**, 不是 403 —— 不能泄露「存在但不属于你」。 */
     OrderDetailView getOwned(Long id, Long customerId);

@@ -403,11 +403,29 @@ class PortalFreightOrderControllerTest {
     @Test
     void list_usesCustomerIdFromPortalContext() {
         PageResult<OrderView> page = PageResult.of(List.of(), 0L, 1L, 20L);
-        when(orderService.pageByCustomer(CUSTOMER_ID, 1L, 20L, null)).thenReturn(page);
+        when(orderService.pageByCustomer(CUSTOMER_ID, 1L, 20L, null, null)).thenReturn(page);
 
-        controller.list(1L, 20L, null);
+        controller.list(1L, 20L, null, null);
 
-        verify(orderService).pageByCustomer(CUSTOMER_ID, 1L, 20L, null);
+        verify(orderService).pageByCustomer(CUSTOMER_ID, 1L, 20L, null, null);
+    }
+
+    /**
+     * 4.7 — 门户端支持按单号检索。
+     *
+     * <p>{@code orderNo} 必须**原样透传**给 service —— 后端拿它做 LIKE 模糊匹配。
+     * 4.6 时这个参数压根不在端点签名里, 客户端传了会被 Spring **静默忽略**
+     * (前端因此把单号搜索框关掉了)。
+     */
+    @Test
+    @DisplayName("list: orderNo 透传给 service (按单号检索)")
+    void list_passesOrderNoToService() {
+        PageResult<OrderView> page = PageResult.of(List.of(), 0L, 1L, 20L);
+        when(orderService.pageByCustomer(CUSTOMER_ID, 1L, 20L, null, "ORD-1")).thenReturn(page);
+
+        controller.list(1L, 20L, null, "ORD-1");
+
+        verify(orderService).pageByCustomer(CUSTOMER_ID, 1L, 20L, null, "ORD-1");
     }
 
     // ------------------------------------------------------------ 门户自助编辑 (4.7)

@@ -39,6 +39,8 @@ export const enUS = {
     cancel: 'Cancel Order',
     cancelTitle: 'Cancel Freight Order',
     cancelReasonPlaceholder: 'Please provide a cancellation reason (at least 5 characters)',
+    /** 4.7 — 单号检索框的 placeholder。后端走的是 LIKE (模糊匹配), 不能写「精确查找」。 */
+    orderNoPlaceholder: 'Search by order no.',
     backToList: 'Back to List',
     cargoTitle: 'Cargo Items',
     serviceTitle: 'Service Items / Charges',

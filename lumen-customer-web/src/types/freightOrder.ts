@@ -230,6 +230,8 @@ export interface FreightOrderListQuery {
   current?: number;
   size?: number;
   status?: string;
+  /** 4.7 — 按单号模糊检索 (后端 `orderNo` 走 `LIKE`)。 */
+  orderNo?: string;
 }
 
 /**

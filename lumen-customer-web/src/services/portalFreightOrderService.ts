@@ -31,7 +31,7 @@ import type {
 const BASE = '/customer/freight-order';
 
 export const portalFreightOrderService = {
-  /** 1. 我的委托单列表 (后端按 JWT 里的客户过滤)。 */
+  /** 1. 我的委托单列表 (后端按 JWT 里的客户过滤; 支持 status / orderNo 过滤)。 */
   async list(query: FreightOrderListQuery): Promise<FreightOrderPageData> {
     const r = await http.get<ApiResponse<FreightOrderPageData>>(BASE, {
       params: query,

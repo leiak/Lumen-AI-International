@@ -857,11 +857,37 @@ class OrderServiceImplTest {
     @Test
     @DisplayName("pageByCustomer: customerId 为空 → CUSTOMER_NOT_FOUND (不能静默返回空页)")
     void pageByCustomer_nullCustomerId_throwsCustomerNotFound() {
-        assertThatThrownBy(() -> service.pageByCustomer(null, 1, 20, null))
+        assertThatThrownBy(() -> service.pageByCustomer(null, 1, 20, null, null))
                 .isInstanceOf(OrderException.class)
                 .extracting(e -> ((OrderException) e).getErrorCode())
                 .isEqualTo(OrderErrorCode.CUSTOMER_NOT_FOUND);
         verify(orderMapper, never()).selectPage(any(), any());
+    }
+
+    /**
+     * 4.7 — 门户端按单号检索: {@code orderNo} 走的是 **LIKE 模糊匹配**, 不是等值。
+     *
+     * <p>写法抄 {@code page_filtersAppliedToWrapper} —— mock {@code selectPage} 时
+     * 用 {@code getTargetSql()} 把拼好的 SQL 片段取出来断言。
+     */
+    @Test
+    @DisplayName("pageByCustomer: 传了 orderNo → 进 wrapper 的是 LIKE 不是 =")
+    void pageByCustomer_orderNo_usesLike() {
+        AtomicReference<String> sqlRef = new AtomicReference<>();
+        when(orderMapper.selectPage(ArgumentMatchers.<Page<Order>>any(), any())).thenAnswer(inv -> {
+            Wrapper<Order> w = inv.getArgument(1);
+            sqlRef.set(w.getTargetSql());
+            Page<Order> p = inv.getArgument(0);
+            p.setRecords(List.of());
+            p.setTotal(0);
+            return p;
+        });
+
+        service.pageByCustomer(42L, 1, 20, null, "ORD-2026");
+
+        String sql = sqlRef.get();
+        assertThat(sql).contains("order_no LIKE ?");
+        assertThat(sql).doesNotContain("order_no = ?");
     }
 
     @Test

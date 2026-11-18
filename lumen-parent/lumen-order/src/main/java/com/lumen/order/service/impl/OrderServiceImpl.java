@@ -229,13 +229,14 @@ public class OrderServiceImpl implements OrderService {
     // ------------------------------------------------------------ 门户端
 
     @Override
-    public PageResult<OrderView> pageByCustomer(Long customerId, long current, long size, String status) {
+    public PageResult<OrderView> pageByCustomer(Long customerId, long current, long size,
+                                                 String status, String orderNo) {
         // customerId 为 null 时 MP 会拼出 `customer_id = null` → 恒空页、且不报错 ——
         // 与 getOwned 显式挡 null 的口径不一致, 这里同样显式挡成业务异常。
         if (customerId == null) {
             throw new OrderException(OrderErrorCode.CUSTOMER_NOT_FOUND, "缺少客户身份");
         }
-        return page(current, size, status, customerId, null, null);
+        return page(current, size, status, customerId, orderNo, null);
     }
 
     @Override

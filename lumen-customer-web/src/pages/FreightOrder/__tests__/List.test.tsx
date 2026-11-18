@@ -175,6 +175,39 @@ describe('FreightOrder 列表页', () => {
   }, 90000);
 
   /**
+   * 4.7 — 门户端支持按单号检索 (后端 `orderNo` 走 **LIKE 模糊匹配**)。
+   *
+   * <p>4.6 时后端 list 端点的入参里压根没有 `orderNo` —— 前端传了会被 Spring
+   * 静默忽略, 所以那时把单号搜索框关掉了。现在后端支持了, 页面就得把单号
+   * 真正带到请求里。
+   */
+  it('输入单号后查询 → 请求带上 orderNo', async () => {
+    mockList.mockResolvedValue({
+      records: ROWS,
+      total: ROWS.length,
+      pageNum: 1,
+      pageSize: 20,
+    });
+
+    renderList();
+    await waitFor(() => expect(mockList).toHaveBeenCalledTimes(1));
+
+    fireEvent.change(screen.getByPlaceholderText('按单号查找'), {
+      target: { value: 'FO-2026-0001' },
+    });
+    fireEvent.click(buttonByText('查询'));
+
+    await waitFor(() => {
+      expect(mockList).toHaveBeenCalledWith({
+        status: undefined,
+        orderNo: 'FO-2026-0001',
+        current: 1,
+        size: 20,
+      });
+    });
+  }, 90000);
+
+  /**
    * 筛选变了 → 必须回到第 1 页。
    *
    * `useServerPage` 的 deps 变化**不会**重置页码 (它的 effect 只是用当前页码

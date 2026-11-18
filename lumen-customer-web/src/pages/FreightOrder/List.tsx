@@ -12,13 +12,14 @@
  * (见 `hooks/useServerPage.ts` 的头注释): 失败时页面顶部挂红色「加载失败」+
  * 「重试」按钮, 表格的空态显示「加载失败, 请点击上方重试」而不是「暂无数据」。
  *
- * <p>状态筛选是自己实现的 —— 后端门户列表**只支持 status 过滤**
- * (`PortalFreightOrderController.list` 的入参只有 current / size / status),
- * 没有 orderNo 检索, 所以这里只给一个状态下拉 + 一个「查询」按钮。
+ * <p>筛选是自己实现的 —— 后端门户列表支持两个过滤条件:
+ * `status` (等值) 与 `orderNo` (**LIKE 模糊匹配**, 4.7 起才支持),
+ * 见 `PortalFreightOrderController.list` 的入参。这里给一个状态下拉 +
+ * 一个单号输入框 + 一个「查询」按钮。
  */
 
 import React, { useState } from 'react';
-import { Alert, Button, Card, Form, Select, Table } from 'antd';
+import { Alert, Button, Card, Form, Input, Select, Table } from 'antd';
 import { useNavigate } from 'react-router-dom';
 import { portalFreightOrderService } from '../../services/portalFreightOrderService';
 import type { FreightOrderRow } from '../../types/freightOrder';
@@ -42,11 +43,13 @@ const FreightOrderList: React.FC = () => {
    * 请求, 与 ProTable 时代「点查询才提交」的交互不一致。
    */
   const [status, setStatus] = useState<string | undefined>(undefined);
+  // 4.7 — 按单号检索 (后端 orderNo 走 LIKE)
+  const [orderNo, setOrderNo] = useState<string | undefined>(undefined);
 
   const { rows, loading, error, pagination, reload, tableLocale } = useServerPage<FreightOrderRow>(
     (page, size) =>
       portalFreightOrderService
-        .list({ status, current: page, size })
+        .list({ status, orderNo, current: page, size })
         /**
          * 后端返的是 `PageResult` (records / total / pageNum / pageSize),
          * hook 要的是 `MerchantPage` (records / total / page / size) —— 这里换名。
@@ -60,13 +63,14 @@ const FreightOrderList: React.FC = () => {
     /**
      * 筛选条件必须进 `deps` —— hook 的 fetcher 存在 ref 里, 变了不会自动重取。
      *
-     * <p>`deps` 的**长度**在组件生命周期内必须恒定 —— 这里恒为 1。
+     * <p>`deps` 的**长度**在组件生命周期内必须恒定 —— 这里恒为 2 (status / orderNo)。
      */
-    [status],
+    [status, orderNo],
   );
 
-  const onSearch = (values: { status?: string }) => {
+  const onSearch = (values: { status?: string; orderNo?: string }) => {
     setStatus(values.status);
+    setOrderNo(values.orderNo?.trim() || undefined);
     /**
      * 筛选变了 → 回到第 1 页。
      *
@@ -96,6 +100,9 @@ const FreightOrderList: React.FC = () => {
             style={{ width: 160 }}
             options={STATUS_OPTIONS}
           />
+        </Form.Item>
+        <Form.Item label={zhCN.freightOrder.column.orderNo} name="orderNo">
+          <Input allowClear placeholder={zhCN.freightOrder.orderNoPlaceholder} />
         </Form.Item>
         <Form.Item>
           {/* 「查询」两个字没有对应的 locale 键 (`zhCN.common` 里只有

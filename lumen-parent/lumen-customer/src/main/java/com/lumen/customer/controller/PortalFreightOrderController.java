@@ -38,7 +38,7 @@ import java.util.List;
  *
  * <p>6 个端点:
  * <ol>
- *   <li>GET  {@code /}                — {@code customer:freight_order:view}   — 我的委托单列表</li>
+ *   <li>GET  {@code /}                — {@code customer:freight_order:view}   — 我的委托单列表 (可按 status / orderNo 过滤)</li>
  *   <li>GET  {@code /{id}}            — {@code customer:freight_order:view}   — 详情 (跨客户 404)</li>
  *   <li>POST {@code /}                — {@code customer:freight_order:create} — 建单 (落 DRAFT)</li>
  *   <li>POST {@code /{id}/confirm}    — {@code customer:freight_order:confirm} — PENDING_CONFIRM → CONFIRMED</li>
@@ -100,9 +100,10 @@ public class PortalFreightOrderController {
     public R<PageResult<OrderView>> list(
             @RequestParam(defaultValue = "1") long current,
             @RequestParam(defaultValue = "20") long size,
-            @RequestParam(required = false) String status) {
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String orderNo) {
         Long customerId = PortalIdentity.requireCounterpartyId();
-        return R.ok(orderService.pageByCustomer(customerId, current, size, status));
+        return R.ok(orderService.pageByCustomer(customerId, current, size, status, orderNo));
     }
 
     // ================================================================

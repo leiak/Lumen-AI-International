@@ -201,6 +201,8 @@ export const zhCN = {
     cancel: '取消委托',
     cancelTitle: '确认取消委托单',
     cancelReasonPlaceholder: '请填写取消原因（至少 5 个字）',
+    /** 4.7 — 单号检索框的 placeholder。后端走的是 LIKE (模糊匹配), 不能写「精确查找」。 */
+    orderNoPlaceholder: '按单号查找',
     backToList: '返回列表',
     cargoTitle: '货物明细',
     serviceTitle: '服务项 / 费用',
