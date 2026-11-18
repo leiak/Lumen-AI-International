@@ -40,7 +40,7 @@
 
 ## 🧱 已落地的实现（本仓代码）
 
-> 上面的「文档清单」是**设计**进度；这里是**代码实现**进度（截至迭代 4.6）。
+> 上面的「文档清单」是**设计**进度；这里是**代码实现**进度（截至迭代 4.7）。
 > 表名一律以 `lumen-parent/*/src/main/resources/db/migration/*.sql` 里实际的
 > `CREATE TABLE` 为准 —— 设计文档里的表名与落库表名**不总是同一个**（见下表备注）。
 
@@ -50,6 +50,7 @@
 | 4.2 | 客服 SLA + 业务日历 | `11` | `t_sla_config` / `t_sla_event` / `t_business_calendar` / `t_holiday` |
 | 4.3–4.5 | 财务全链路（应收应付 / 计费 / 调账 / 汇率税率 / 收款 / 月结 / 对账） | `10` | `t_billing_rule` / `t_billing_rule_item` / `t_billing_rule_audit` / `t_billing_event_log` / `t_billing_accrual` / `t_billing_invoice` / `t_billing_adjustment` / `t_exchange_rate` / `t_tax_rate` / `t_customer_rate_override` / `t_payment_record` / `t_reconciliation` / `t_monthly_closing` |
 | **4.6** | **货运委托单主干**（9 态 / 15 转换 / 管理端 13 端点 / 门户端 5 端点 / 交付即计费） | **`05`** | **`t_order` / `t_order_cargo` / `t_order_service_item`（`V42`）** |
+| **4.7** | **技术债清理 + 门户补全**（admin-web 路径修复 / IT collation 统一 / fixture 守卫 / 门户编辑 + 单号检索 + 危险品申报） | `05` | 无新表（`V43` 权限 seed / `V44` `cargo_name_cn` NOT NULL） |
 
 **表名口径提醒**（**别把设计文档的表名直接当成建表语句**）：
 

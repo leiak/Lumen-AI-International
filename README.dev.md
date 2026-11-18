@@ -454,7 +454,14 @@ The seeded `admin` user has the `SUPER_ADMIN` role with all 27 permissions. If y
 
 ## 10. Next steps
 
-- Run `mvn verify -pl lumen-bootstrap -am` to confirm all 26 integration tests pass (10 MVP scenarios + 4 outbox + 2 state + 4 approval = 20 listed; rest are parameterized variants within each IT class).
+- Run the integration tests and read the **actual** result — this file deliberately does **not** hard-code a test count:
+
+  ```bash
+  cd lumen-parent && mvn -pl lumen-bootstrap verify
+  cat lumen-parent/lumen-bootstrap/target/failsafe-reports/failsafe-summary.xml
+  ```
+
+  The four numbers in that summary — `<completed>` / `<errors>` / `<failures>` / `<skipped>` — are the source of truth. Note that `failsafe-summary.xml` is rewritten by **every** `mvn verify`, so read it right after the run; don't quote a stale copy.
 - Browse the 7 pages and exercise CRUD on Users / Roles / Dict / Notification.
 - Read `docs/13-第二轮深化设计-总览与扩展性框架-v4.0.md` for the broader platform vision.
 - Read `docs/superpowers/specs/2026-09-18-platform-skeleton-design.md` for the MVP design rationale.
@@ -634,6 +641,12 @@ public class ThresholdEvaluator {
 | Maven 集成测试 | **41/41 pass** (排除 1 条 OutboxRetryIT 已知 flake) |
 | Vitest 前端 | **81/81 pass** (12 test files) |
 | FE build / tsc | clean |
+
+> ⚠️ **上表是迭代 3.0a 时期的历史快照，不是当前仓库的测试总数** —— 这三个数是 3.0a 收尾时实测的值，
+> 此后仓库又迭代了 4.1 ~ 4.7，测试数量早已变化。**当前的准数请现测**：
+> 后端单测跑 `mvn test` 后看 surefire 的汇总；集成测试跑 `mvn -pl lumen-bootstrap verify`
+> 后读 `lumen-parent/lumen-bootstrap/target/failsafe-reports/failsafe-summary.xml`
+> 的 `<completed>` / `<errors>` / `<failures>` / `<skipped>` 四个数（见 §10）。
 
 ---
 
