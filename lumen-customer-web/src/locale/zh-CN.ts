@@ -247,6 +247,17 @@ export const zhCN = {
       CANCELLED: '已取消',
       VOID: '已作废',
     },
+    /**
+     * 4.7 Task 7 —— 危险品申报文案 (下单表单 + 详情页货物明细表共用)。
+     *
+     * <p>键集必须与 `en-US.ts` 的 `freightOrder.cargo` **完全一致** ——
+     * 少一个键, 切到英文时那个字段就是 `undefined`。
+     */
+    cargo: {
+      isDangerous: '危险品',
+      unNo: 'UN 编号',
+      dangerClass: '危险品类别',
+    },
   },
   login: {
     title: 'Lumen 客户门户',

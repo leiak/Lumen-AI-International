@@ -141,9 +141,11 @@ describe('FreightOrder 下单页', () => {
       expect(mockCreate).toHaveBeenCalledTimes(1);
     });
     const payload = mockCreate.mock.calls[0][0];
-    // 用 `Object.keys` 断言: 要证明的是**这个键根本不存在**于 payload 里,
-    // 而不是「它的值是 undefined」—— 后者 `toHaveProperty` 也算「有」, 挡不住
-    // `{customerId: undefined}` 这种写法 (JSON 序列化时虽然会被丢掉, 但键确实在)。
+    // 用 `Object.keys` 断言: 直接证明**这个键根本不存在**于 payload 的自有可枚举属性里
+    // (`Object.keys` 会把值为 undefined 的键也算进去) —— `toHaveProperty` 内部用
+    // `hasOwnProperty` 判存在性, 对 `{customerId: undefined}` 同样算「有」,
+    // 所以两种写法**行为等价**, 都能挡住这种写法; 换成 `Object.keys` 只是让
+    // 「这个键根本不存在」这个意图更直白, **没有**增加严谨度。
     expect(Object.keys(payload)).not.toContain('customerId');
     // 4 个必填受控下拉的取值确实传上去了。
     expect(payload.businessType).toBe('OCEAN_FCL');
@@ -153,11 +155,17 @@ describe('FreightOrder 下单页', () => {
   }, 90000);
 
   it('提交失败时显示后端给的真实原因, 而不是一句「下单失败」', async () => {
-    // 后端 400_106 (受控词表校验失败) —— 兜底文案「下单失败, 请稍后重试」
+    // 后端 400_106 (ENUM_VALUE_INVALID) —— 兜底文案「下单失败, 请稍后重试」
     // 对客户毫无用处, 得把后端真正说的原因显示出来。
+    // 报文按后端 `OrderServiceImpl.requireEnum` 的真实格式:
+    // `<field> 取值非法: <value> (合法取值: <a> / <b> / ...)`。
     mockCreate.mockRejectedValue({
       response: {
-        data: { code: 400106, message: '枚举取值非法: xxx' },
+        data: {
+          code: 400106,
+          message:
+            'feeType 取值非法: FREIGHT_X (合法取值: OCEAN_FREIGHT / AIR_FREIGHT / BAF / THC / DOC_FEE / CUSTOMS / DELIVERY / OTHER)',
+        },
       },
     });
 
@@ -169,7 +177,11 @@ describe('FreightOrder 下单页', () => {
     fireEvent.click(buttonByText('提交'));
 
     // 后端的话要原样显示 —— 客户才知道是自己填的哪一项不对。
-    expect(await screen.findByText('枚举取值非法: xxx')).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        'feeType 取值非法: FREIGHT_X (合法取值: OCEAN_FREIGHT / AIR_FREIGHT / BAF / THC / DOC_FEE / CUSTOMS / DELIVERY / OTHER)'
+      )
+    ).toBeInTheDocument();
   }, 90000);
 
   it('一行货物明细都不加就提交 → 不发请求, 并提示至少加一行货物明细', async () => {
@@ -216,6 +228,56 @@ describe('FreightOrder 下单页', () => {
     expect(payload.cargo[0].cargoNameCn).toBe('锂电池');
     expect(payload.serviceItems).toHaveLength(1);
     expect(payload.serviceItems[0].feeName).toBe('海运费');
+  }, 90000);
+
+  it('勾了危险品但没填 UN 编号 → 不发请求, 并提示「危险品必须填 UN 编号」', async () => {
+    renderCreate();
+    await fillRequiredSelects();
+    await addCargoRow('锂电池');
+    await addServiceRow('海运费');
+
+    // antd 的 Switch 渲染成 role="switch" 的 button
+    fireEvent.click(screen.getByRole('switch'));
+
+    fireEvent.click(buttonByText('提交'));
+
+    await waitFor(() => {
+      expect(screen.getByText('危险品必须填 UN 编号')).toBeInTheDocument();
+    }, { timeout: 30000 });
+    expect(mockCreate).not.toHaveBeenCalled();
+  }, 90000);
+
+  it('勾了危险品并填了 UN 编号与类别 → payload 带 isDangerous / unNo / dangerClass', async () => {
+    renderCreate();
+    await fillRequiredSelects();
+    await addCargoRow('锂电池');
+    await addServiceRow('海运费');
+
+    fireEvent.click(screen.getByRole('switch'));
+
+    const unNo = await waitFor(() => {
+      const el = screen.getByPlaceholderText('UN1234') as HTMLInputElement;
+      expect(el).toBeTruthy();
+      return el;
+    });
+    fireEvent.change(unNo, { target: { value: 'UN3480' } });
+
+    const dangerClass = screen.getByPlaceholderText('3 / 4.1 / 8') as HTMLInputElement;
+    fireEvent.change(dangerClass, { target: { value: '9' } });
+
+    fireEvent.click(buttonByText('提交'));
+
+    await waitFor(() => {
+      expect(mockCreate).toHaveBeenCalledTimes(1);
+    }, { timeout: 30000 });
+    const payload = mockCreate.mock.calls[0][0];
+    expect(payload.cargo).toHaveLength(1);
+    // `isDangerous` 提交的是**真 boolean** (不是 1/0) —— 请求侧类型
+    // `FreightOrderCargoInput.isDangerous` 就是 `boolean | null`。
+    expect(payload.cargo[0].isDangerous).toBe(true);
+    // `unNo` 原样提交 —— 值**自带 `UN` 前缀**, 前后端都不再补前缀。
+    expect(payload.cargo[0].unNo).toBe('UN3480');
+    expect(payload.cargo[0].dangerClass).toBe('9');
   }, 90000);
 
   it('服务项的 feeType / calcBasis 取自受控词表并随 payload 提交', async () => {

@@ -212,6 +212,18 @@ const FreightOrderDetailPage: React.FC = () => {
             { title: '件数', dataIndex: 'pkgQty' },
             { title: '重量 (kg)', dataIndex: 'weightKg' },
             { title: '体积 (m³)', dataIndex: 'volumeCbm' },
+            {
+              // 4.7 Task 7 —— 危险品申报。`isDangerous` 是响应侧的 Integer (0/1),
+              // 非 0 即「是危险品」。`unNo` 存的值**自带 `UN` 前缀** (表单 placeholder
+              // 就是 `UN1234`), 所以这里直接拼, 不要再补一个 `UN ` 前缀 ——
+              // 补了会渲染成 `UN UN3480`。
+              title: zhCN.freightOrder.cargo.isDangerous,
+              render: (_: unknown, cargo: FreightOrderCargo) =>
+                cargo.isDangerous
+                  ? [cargo.unNo, cargo.dangerClass].filter(Boolean).join(' · ') ||
+                    '已申报危险品'
+                  : '-',
+            },
           ]}
         />
       </Card>

@@ -41,6 +41,7 @@ import {
   Select,
   Space,
   Spin,
+  Switch,
   message,
 } from 'antd';
 import type { Dayjs } from 'dayjs';
@@ -284,6 +285,22 @@ const FreightOrderForm: React.FC<FreightOrderFormProps> = (props) => {
   const editing = props.mode === 'edit';
 
   /**
+   * 实时监听货物明细行 —— 决定该行的 UN 编号 / 类别是否必填。
+   *
+   * <p>⚠️ **别用闭包里的旧 values** —— 校验器触发时拿到的可能是上一轮的表单值
+   * (antd 的 `validateFields` 与规则闭包之间存在时序差), 所以这里用
+   * `Form.useWatch` 订阅**当前**表单值, 而不是从 `onValuesChange` 里存一份 state。
+   *
+   * <p>⚠️ **这个 hook 必须排在下面两个提前 `return` 之前** (`loadFailed` /
+   * `loading`) —— 否则 hook 数量会随加载状态变化, 违反 hook 顺序规则。
+   */
+  const cargoRows = Form.useWatch('cargo', form) as
+    | Array<{ isDangerous?: boolean }>
+    | undefined;
+  const isDangerousRow = (index: number): boolean =>
+    cargoRows?.[index]?.isDangerous === true;
+
+  /**
    * 编辑模式: 拉明细回填。
    *
    * <p>**能不能编辑由后端说了算** —— `detail.editable` (门户端只有 DRAFT 为 true)。
@@ -412,8 +429,14 @@ const FreightOrderForm: React.FC<FreightOrderFormProps> = (props) => {
           description="请返回列表重试"
           // 文案说「请返回列表重试」, 界面上就得**真有**这个入口 ——
           // 只留一句文案而不给按钮, 客户只能靠浏览器后退键, 那不叫「返回列表」。
+          // `replace: true` —— 与 `Edit.tsx` 里那条兜底跳转 (`<Navigate replace>`)
+          // 同一口径: 客户点完「返回列表」再按浏览器后退, 不该回到这条**加载失败**
+          // 的编辑 URL 上再失败一次。
           action={
-            <Button size="small" onClick={() => navigate('/freight-orders')}>
+            <Button
+              size="small"
+              onClick={() => navigate('/freight-orders', { replace: true })}
+            >
               返回列表
             </Button>
           }
@@ -537,6 +560,51 @@ const FreightOrderForm: React.FC<FreightOrderFormProps> = (props) => {
                   <Form.Item {...restField} name={[name, 'hsCode']}>
                     {/* VARCHAR(16) */}
                     <Input placeholder="HS 编码" style={{ width: 140 }} maxLength={16} />
+                  </Form.Item>
+                  {/*
+                    4.7 Task 7 —— **危险品申报**。
+
+                    后端 `CargoRequest` / `t_order_cargo` 本来就有
+                    `isDangerous` / `unNo` / `dangerClass` 三列, 但门户表单一直
+                    只暴露 5 项 → 客户报不出危险品, 只能提工单让客服代填。
+
+                    `isDangerous` 提交的是**真 boolean** (不是 1/0) ——
+                    请求侧类型 `FreightOrderCargoInput.isDangerous` 就是
+                    `boolean | null` (响应侧 `FreightOrderCargo.isDangerous` 是
+                    `number | null`, 由 `cargoToInput` 的 `toBool` 转)。
+                  */}
+                  <Form.Item
+                    {...restField}
+                    name={[name, 'isDangerous']}
+                    label={zhCN.freightOrder.cargo.isDangerous}
+                    valuePropName="checked"
+                  >
+                    <Switch />
+                  </Form.Item>
+                  <Form.Item
+                    {...restField}
+                    name={[name, 'unNo']}
+                    label={zhCN.freightOrder.cargo.unNo}
+                    rules={[
+                      {
+                        validator: (_rule, value: string | undefined) =>
+                          !isDangerousRow(name) || (value && value.trim().length > 0)
+                            ? Promise.resolve()
+                            : Promise.reject(new Error('危险品必须填 UN 编号')),
+                      },
+                    ]}
+                  >
+                    {/* VARCHAR(16) —— 后端 `CargoRequest.unNo` 是 @Size(max = 16) */}
+                    <Input placeholder="UN1234" maxLength={16} />
+                  </Form.Item>
+                  <Form.Item
+                    {...restField}
+                    name={[name, 'dangerClass']}
+                    label={zhCN.freightOrder.cargo.dangerClass}
+                  >
+                    {/* VARCHAR(16) —— 后端 `CargoRequest.dangerClass` 只有 @Size,
+                        **不强制** (选填), 所以这里不加 required 规则。 */}
+                    <Input placeholder="3 / 4.1 / 8" maxLength={16} />
                   </Form.Item>
                   <Button danger onClick={() => remove(name)}>
                     删除
