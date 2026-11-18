@@ -390,9 +390,18 @@ MySQL container is not running. Check `docker compose -f lumen-parent/lumen-boot
 
 You've modified a migration script. Migrations are immutable once applied. Create a new `V14__fix_xxx.sql` instead, or drop the dev DB volume (`docker compose ... down -v`) to start fresh.
 
-### Backend starts but Flyway fails: `Invalid use of NULL value` at V44
+### Backend starts but Flyway fails: `Data truncation: Invalid use of NULL value` at V44
 
-V44 changes `t_order_cargo.cargo_name_cn` to `NOT NULL`, so the migration fails if the table already contains rows where that column is NULL. Run the pre-check first:
+V44 changes `t_order_cargo.cargo_name_cn` to `NOT NULL`, so the migration fails if the table already contains rows where that column is NULL. Two strings to grep for in the log:
+
+```
+com.mysql.cj.jdbc.exceptions.MysqlDataTruncation: Data truncation: Invalid use of NULL value
+Migration of schema `lumen` to version "44 - order cargo name not null" failed! Please restore backups and roll back database and code!
+```
+
+(the underlying MySQL error is `ERROR 1138 (22004) Invalid use of NULL value`; Flyway reports it as `SQL State: 22001 / Error Code: 1138 / Message: Data truncation: Invalid use of NULL value`).
+
+Run the pre-check first:
 
 ```sql
 SELECT COUNT(*) FROM t_order_cargo WHERE cargo_name_cn IS NULL;
@@ -408,7 +417,15 @@ UPDATE t_order_cargo
    AND TRIM(cargo_name_en) <> '';
 ```
 
-Then restart the backend. The full runbook (failure signature, disposal rules, why `NOT NULL` alone is not enough) is in the header comment of `lumen-parent/lumen-order/src/main/resources/db/migration/V44__order_cargo_name_not_null.sql`.
+**If the migration already failed once**, backfilling alone is not enough: Flyway has recorded a failed row (`version=44, success=0`) in `flyway_schema_history` and will refuse to run again — the next start fails with `FlywayValidateException: Validate failed: Migrations have failed validation / Detected failed migration to version 44 (order cargo name not null).` Clear that failed row before restarting:
+
+```sql
+DELETE FROM flyway_schema_history WHERE version = '44' AND success = 0;
+```
+
+(This is what Flyway's `repair` command does; there is no Flyway CLI in this stack, so run the SQL directly. After the row is gone the next start really re-runs V44 and succeeds.) V44 contains a single `ALTER` statement, so nothing was half-applied — the failed `ALTER` leaves the column exactly as it was (`IS_NULLABLE='YES'`) and there is no DDL to clean up.
+
+The full runbook (failure signature, disposal rules, why `NOT NULL` alone is not enough) is in the header comment of `lumen-parent/lumen-order/src/main/resources/db/migration/V44__order_cargo_name_not_null.sql`.
 
 Note: `NOT NULL` does not reject an empty string — "cargo name is mandatory" is enforced by the backend's `@NotBlank` validation, not by this DDL.
 

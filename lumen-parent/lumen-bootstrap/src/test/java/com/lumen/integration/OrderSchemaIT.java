@@ -181,6 +181,14 @@ class OrderSchemaIT extends IntegrationBase {
         assertThat(col.get("COLLATION_NAME"))
                 .as("cargo_name_cn 的排序规则不能被改坏 (表默认 utf8mb4_unicode_ci)")
                 .isEqualTo("utf8mb4_unicode_ci");
+        // ⚠️ containsKey 不能省: 键缺失时 col.get(...) 同样返回 null, 下面的
+        // isNull() 会**恒绿** —— 把 COLUMN_DEFAULT 从 SELECT 里删掉, 这道断言照样过。
+        // Spring 的 ColumnMapRowMapper 返回 LinkedCaseInsensitiveMap: 键存在但
+        // 值为 null 时 containsKey 仍是 true —— 正好能区分「键缺失」与「值为 null」。
+        assertThat(col)
+                .as("SELECT 必须真的取到 COLUMN_DEFAULT 这一列 —— 键缺失时 get() 也返回 null,"
+                        + " 会让下面的 isNull() 恒绿")
+                .containsKey("COLUMN_DEFAULT");
         assertThat(col.get("COLUMN_DEFAULT"))
                 .as("cargo_name_cn 不该有列级默认值 —— V42 建表时是 DEFAULT NULL,"
                         + " V44 改成 NOT NULL 后默认值仍是 NULL")

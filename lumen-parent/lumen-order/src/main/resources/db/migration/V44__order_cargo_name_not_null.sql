@@ -1,7 +1,7 @@
 -- 4.7 — 委托单货物明细的「品名」改 NOT NULL
 --
--- 背景: 两个前端的货物明细表单一直要求品名必填, 而后端 CargoRequest 只标了
--- @Size(max=128)、没有 @NotBlank, V42 的 cargo_name_cn 又是 DEFAULT NULL ——
+-- 背景: 4.7 之前, 两个前端的货物明细表单一直要求品名必填, 而后端 CargoRequest
+-- 只标了 @Size(max=128)、没有 @NotBlank, V42 的 cargo_name_cn 又是 DEFAULT NULL ——
 -- 前端比后端加严, 且没有单一口径。4.7 定口径: 委托单必须有品名。
 --
 -- ⚠️ V42 的 checksum 已冻结, 改 V42 会让已应用过它的环境启动失败 —— 所以新开 V44。
@@ -17,6 +17,16 @@
 -- 【2】失败特征 —— 上面查出来 > 0 时, 直接跑本迁移会失败:
 --
 --       ERROR 1138 (22004) Invalid use of NULL value
+--
+--     这条是 MySQL 服务端的原样报错 (mysql 客户端 / SQL 客户端看到的)。
+--     经 Connector/J 进到 Flyway / 应用日志里, 长这样 —— **照这两个串去 grep**:
+--
+--       com.mysql.cj.jdbc.exceptions.MysqlDataTruncation: Data truncation: Invalid use of NULL value
+--
+--       Migration of schema `lumen` to version "44 - order cargo name not null" failed! Please restore backups and roll back database and code!
+--
+--     (Flyway 的失败报告里是 SQL State : 22001 / Error Code : 1138 /
+--      Message : Data truncation: Invalid use of NULL value。)
 --
 --     Flyway 把 V44 判成失败 → **整个应用启动失败** (Flyway 迁移失败会中止 Spring
 --     启动), 服务根本起不来 —— 不是「品名为空被拒」, 是连服务都跑不起来。
@@ -38,6 +48,30 @@
 --     3a 查出来 > 0 的行**先人工确认再改**, 绝不要填 '未填写' 之类的假品名 ——
 --     假品名会污染后续报关/开票口径, 比空值更难查: 空值一看就知道缺, 假品名看起来
 --     像真数据, 会一路流到报关单和发票上, 事后根本查不出当初是哪条委托单。
+--
+-- 【3c】⚠️ 如果 V44 **已经跑过、并且失败过一次** —— 光回填数据**没用**:
+--     Flyway 已经在 flyway_schema_history 里落了一条失败行
+--     (实测形态: rank=45 version=44 description=order cargo name not null
+--      type=SQL script=V44__order_cargo_name_not_null.sql success=false),
+--     之后每次启动都会在 validate 阶段直接抛:
+--
+--       org.flywaydb.core.api.exception.FlywayValidateException: Validate failed: Migrations have failed validation
+--       Detected failed migration to version 44 (order cargo name not null).
+--       Please remove any half-completed changes then run repair to fix the schema history.
+--
+--     → **服务依然起不来**, 而且报错跟【2】写的完全不一样 (不是 1138, 是
+--       validate 失败) —— 运维很容易以为「回填没生效」, 越查越乱。
+--
+--     处置: 修好数据后, **先清掉那条失败行**, 再重启:
+--
+--       DELETE FROM flyway_schema_history WHERE version = '44' AND success = 0;
+--
+--     (等价于 Flyway 的 `repair` 命令; 本仓没有 Flyway CLI, 所以直接跑这条 SQL。
+--      实测: 删掉失败行后重启, Flyway 会真的重跑 V44 并成功。)
+--
+--     V44 只有一条 ALTER 语句, **没有半应用的 DDL**: 实测失败之后该列仍是
+--     IS_NULLABLE='YES' (类型/长度/字符集都没动), 那行 NULL 数据也还在 ——
+--     没有 DDL 要清理, 只要清掉这条失败行, V44 下次就能重跑成功。
 --
 -- 【4】⚠️ NOT NULL **拦不住空字符串** —— 「品名必填」这件事**只由 @NotBlank 保证**。
 --     DDL 的 NOT NULL 只排除 NULL, 不排除 ''。改完 NOT NULL 之后该列的
