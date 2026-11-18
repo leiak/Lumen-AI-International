@@ -256,9 +256,18 @@ function serviceItemToInput(s: FreightOrderServiceItem): FreightOrderServiceItem
  * 但它是**本轮新引入的组合**: 本轮之前门户没有这个开关, `unNo` 与
  * `isDangerous` 永远一致, 不可能出现这种行。
  *
- * <p><b>前端替用户决定「没勾就不算危险品」</b> —— 与后端口径一致 (后端只看
- * `isDangerous`; `unNo` / `dangerClass` 是危险品申报的附带信息, 没有危险品
- * 就没有申报)。清掉它们不是「丢数据」, 是把行**恢复成自洽**。
+ * <p><b>清掉就真的清掉了 —— 不存在「null 被忽略、老库残留 UN 编号」的坑</b>:
+ * 货物明细是**删旧行 + 插新行** (`OrderServiceImpl.replaceChildren` 里只有
+ * `cargoMapper.delete(...)` 与 `cargoMapper.insert(row)`; 全仓 `cargoMapper.`
+ * 只有 delete / insert / selectCount / selectList, **没有任何 `updateById`** ——
+ * 复核于 2026-11-18, delete 在 768 行、insert 在 796 行) → 传 null 就是插一行
+ * null 进去, 与 MyBatis-Plus 默认的 `updateStrategy = NOT_NULL` **无关**
+ * (那条规则只管**单头**列的 UPDATE, 明细行根本不走 UPDATE)。
+ *
+ * <p><b>前端替用户决定「没勾就不算危险品」</b> —— 与后端**单头聚合**的口径
+ * 一致 (`t_order.is_dangerous` 只看 `isDangerous`: `summary.anyDangerous()`;
+ * **明细行本身后端并不强制**「不是危险品就必须没有 UN 编号」—— 它只是无条件
+ * `setUnNo(r.unNo())` 落库)。清掉它们不是「丢数据」, 是把行**恢复成自洽**。
  */
 function normalizeCargoInput(
   c: Partial<FreightOrderCargoInput>
@@ -562,14 +571,39 @@ const FreightOrderForm: React.FC<FreightOrderFormProps> = (props) => {
             <Card size="small" title={zhCN.freightOrder.cargoTitle} style={{ marginBottom: 16 }}>
               {fields.map(({ key, name, ...restField }) => (
                 /*
-                 * <Space align="start"> = `align-items: flex-start` —— 同一行里
-                 * 每个 flex 子项的**顶部**对齐。而带 `label` 的 `Form.Item`
-                 * (layout="vertical") 在控件**上方**多一行 label → 控件比没有
-                 * label 的邻居**矮一截**(准确说是: 控件的顶部不在一条线上)。
+                 * **为什么这一行 8 个字段全都恒显 label** —— 要让 9 个控件的
+                 * **顶部**对齐 (这一行的控件必须齐平, 不然一排框参差不齐)。
                  *
-                 * 所以这一行的 **8 个字段全都恒显 label** —— 不能一半有 label
-                 * 一半只有 placeholder (placeholder 一输入就消失, 客户根本分不清
-                 * 哪个框是哪个)。label 恒显之后, 8 个控件的顶部自然在同一条线上。
+                 * 机制 (antd 静态源码, `CargoRowLayout.test.tsx` 把这些前提
+                 * 锁成了守卫测试 —— 靠人工/肉眼确认会过期):
+                 *   - `layout="vertical"` → `ant-form-item-vertical` →
+                 *     `.ant-form-item-vertical .ant-form-item-row
+                 *     { flex-direction: column }` → **label 在上、control 在下**;
+                 *   - `.ant-form-item-label { white-space: nowrap; overflow: hidden }`
+                 *     → label 块**永远单行** (文案再长也不换行、不增高), 且
+                 *     `verticalLabelPadding` 对所有项一致 → 9 个 label 块**等高**;
+                 *   - `<Space align="start">` → `ant-space-align-start` →
+                 *     `align-items: flex-start` → 9 个 flex 子项**顶部**对齐。
+                 * ⇒ label 块等高 + 顶部对齐 ⇒ 9 个控件的顶部**精确**落在同一条
+                 * 线上。
+                 *
+                 * (注: `> label { height: labelHeight }` (labelHeight =
+                 * `controlHeight` = 32px) 是**横向**布局的规则, vertical 下被
+                 * 覆盖成 `height: auto` —— 但 `nowrap` 单行已经保证等高。)
+                 *
+                 * 反过来: **一半有 label、一半只有 placeholder 时, 没有 label 的
+                 * 那个控件顶部会偏高** (它顶到了 label 行那一层), 控件就错位了 ——
+                 * 所以不能一半有 label 一半没有。
+                 *
+                 * ⚠️ **别用「给 Switch 包一层 32px 高的 div 把它撑齐」的办法修** ——
+                 * rc-field-form 的 `getControlled` 是把 `value` / `checked` /
+                 * `onChange` 克隆到 `Form.Item` 的**第一个子元素**上; 子元素一旦
+                 * 换成 `<div>`, `checked` 就落到 div 上, `<Switch>` 变成**不受控**
+                 * → 点开关表单值不变 (极难 debug)。
+                 *
+                 * 顺带说明: antd 的 `Switch` 高 ≈ 22px (`fontSize × lineHeight`),
+                 * `Input` 高 = `controlHeight` = 32px —— 开关**顶部**与输入框顶部
+                 * 齐平、**底部**短 10px (中心差 5px), 这是 antd 的常态, 不修。
                  */
                 <Space key={key} wrap align="start">
                   <Form.Item
@@ -624,7 +658,11 @@ const FreightOrderForm: React.FC<FreightOrderFormProps> = (props) => {
 
                     后端 `CargoRequest` / `t_order_cargo` 本来就有
                     `isDangerous` / `unNo` / `dangerClass` 三列, 但门户表单一直
-                    只暴露 5 项 → 客户报不出危险品, 只能提工单让客服代填。
+                    只暴露 5 项 → 客户**报不出**危险品, 只能提工单; 客服**能**代勾
+                    「危险品 = 是」(admin-web `Order/Form.tsx` 有 `isDangerous`
+                    的下拉), 但 **UN 编号与危险品类别任何界面都填不了**
+                    (admin 端没有对应的输入项) —— 这三项一起开放, 客户才能
+                    一次把申报填全。
 
                     `isDangerous` 提交的是**真 boolean** (不是 1/0) ——
                     请求侧类型 `FreightOrderCargoInput.isDangerous` 就是
@@ -677,6 +715,10 @@ const FreightOrderForm: React.FC<FreightOrderFormProps> = (props) => {
                     `visibility: hidden` 的**占位** —— 占位**保留高度**, 于是按钮
                     落在与另外 8 个控件严丝合缝的位置; 占位文字本身用
                     `aria-hidden` 藏掉 (DOM 里不会凭空多出一段可见文字)。
+                    *
+                    * (已知项: 这个 Form.Item 的 `marginBottom: 0` 与其余 8 个的
+                    * 默认 24px 不一致 —— 纯观感问题, `Space` 开了 `wrap`,
+                    * 换行时行间距会不齐; 复审定性「可不改」, 本轮不改。)
                   */}
                   <Form.Item
                     label={

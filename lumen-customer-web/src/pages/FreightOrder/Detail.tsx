@@ -221,11 +221,12 @@ const FreightOrderDetailPage: React.FC = () => {
               // `v === 1 ? '是' : '否'` 同源。别写「非 0 即是危险品」——
               // 非法值 (例如 2) 不该被猜成「是」。
               //
-              // `unNo` **原样展示库里存的值**, 不补 `UN ` 前缀 —— 表单 placeholder
-              // 写的是 `UN1234`, 客户多半会带前缀, 但后端不校验格式
-              // (`CargoRequest.unNo` 只有 `@Size(max = 16)`), 管理端表单又根本没
-              // 暴露这个字段, 所以库里完全可能是 '3480' (不带前缀)。**这里不猜** ——
-              // 猜错了就是把客户填的值改掉; 补前缀还会渲染成 `UN UN3480`。
+              // `unNo` **原样展示库里存的值**, 不补 `UN ` 前缀 —— 门户的这个
+              // Input **不校验格式**, 后端也只管长度 (`CargoRequest.unNo` 只有
+              // `@Size(max = 16)`), 客户完全可以不带前缀 (填 '3480' 也照样提交),
+              // 所以库里就可能是 '3480'。**这里不猜** —— 猜错了就是把客户填的值
+              // 改掉; 补前缀还会渲染成 `UN UN3480`。
+              // (表单 placeholder 写的是 'UN1234', 那只是**示例**, 不是约定。)
               title: zhCN.freightOrder.cargo.isDangerous,
               render: (_: unknown, cargo: FreightOrderCargo) =>
                 cargo.isDangerous === 1
