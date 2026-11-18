@@ -314,8 +314,15 @@ class CsEscalationIT extends IntegrationBase {
             .eq(SlaEvent::getEventType, "ESCALATED"));
         assertThat(events).hasSize(1);
 
-        // 重要: outbox 也只应该有 1 行 — 否则会在 lumen-dispatch 触发重复 handler 更新
-        // (OutboxDispatcher 不按 eventId 去重).
+        // 重要: outbox 也只应该有 1 行 —— 因为 OutboxDispatcher 不按 eventId 去重,
+        // 多写一行就会多派发一次。
+        //
+        // 但**别把这行断言读成「handler 只会被更新一次」** —— 4.7 收尾实测:
+        // 即使只有 1 行 outbox, handler 也会被写 **2** 次
+        // (DefaultEventBus.publish 写完 outbox 行就直发一次, OutboxDispatcher
+        //  随后把同一行捞出来再发一次) ⇒ 事件被消费两次。
+        // 那是**产品级既有缺陷**, 本轮只登记不修 (见 4.7 spec §九·(b));
+        // 本 IT 之所以能绿, 是因为它压根不断言 handler 被写了几次。
         List<EventOutbox> outboxes = outboxMapper.selectList(new LambdaQueryWrapper<EventOutbox>()
             .eq(EventOutbox::getEventType, "exception.escalated")
             .eq(EventOutbox::getAggregateId, String.valueOf(exId)));
