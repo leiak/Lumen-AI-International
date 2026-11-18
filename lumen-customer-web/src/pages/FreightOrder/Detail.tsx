@@ -213,15 +213,24 @@ const FreightOrderDetailPage: React.FC = () => {
             { title: '重量 (kg)', dataIndex: 'weightKg' },
             { title: '体积 (m³)', dataIndex: 'volumeCbm' },
             {
-              // 4.7 Task 7 —— 危险品申报。`isDangerous` 是响应侧的 Integer (0/1),
-              // 非 0 即「是危险品」。`unNo` 存的值**自带 `UN` 前缀** (表单 placeholder
-              // 就是 `UN1234`), 所以这里直接拼, 不要再补一个 `UN ` 前缀 ——
-              // 补了会渲染成 `UN UN3480`。
+              // 4.7 Task 7 —— 危险品申报。
+              //
+              // `isDangerous` 是响应侧的 Integer (0/1), **只认 1** —— 与
+              // `FreightOrderForm.tsx` 的 `toBool` (只认 0/1, 非法值交 null)、
+              // 管理端 `lumen-admin-web/src/pages/Order/Detail.tsx` 的
+              // `v === 1 ? '是' : '否'` 同源。别写「非 0 即是危险品」——
+              // 非法值 (例如 2) 不该被猜成「是」。
+              //
+              // `unNo` **原样展示库里存的值**, 不补 `UN ` 前缀 —— 表单 placeholder
+              // 写的是 `UN1234`, 客户多半会带前缀, 但后端不校验格式
+              // (`CargoRequest.unNo` 只有 `@Size(max = 16)`), 管理端表单又根本没
+              // 暴露这个字段, 所以库里完全可能是 '3480' (不带前缀)。**这里不猜** ——
+              // 猜错了就是把客户填的值改掉; 补前缀还会渲染成 `UN UN3480`。
               title: zhCN.freightOrder.cargo.isDangerous,
               render: (_: unknown, cargo: FreightOrderCargo) =>
-                cargo.isDangerous
+                cargo.isDangerous === 1
                   ? [cargo.unNo, cargo.dangerClass].filter(Boolean).join(' · ') ||
-                    '已申报危险品'
+                    zhCN.freightOrder.cargo.declared
                   : '-',
             },
           ]}

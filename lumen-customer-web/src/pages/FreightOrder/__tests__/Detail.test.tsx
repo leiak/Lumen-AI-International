@@ -1,10 +1,12 @@
 /**
  * 4.6 / 4.7 — 门户端货运委托单详情页测试。
  *
- * 重点守住三件事:
+ * 重点守住四件事:
  *   1. 按钮显隐由后端返回的 `allowedNextStates` 决定, 前端不自己判断状态机。
  *   2. 取消原因不足 5 个字时**不发请求** (后端 `OrderConstants.REASON_MIN_LENGTH` = 5)。
  *   3. 4.7 起「编辑」按钮的显隐由后端返回的 `editable` 决定 (不是 `allowedNextStates`)。
+ *   4. 4.7 Task 7 —— 货物明细表的**危险品列**: 非危险品渲染 `-`; 是危险品但
+ *      UN 编号与类别都空时渲染兜底文案; `isDangerous` **只认 1**。
  *
  * 用例超时统一放宽到 30s —— antd Modal / Table 在 jsdom 下渲染很重, 本机高负载时
  * 单条要跑 2~3s, 会撞上 vitest 默认的 5s 超时。
@@ -15,14 +17,17 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import FreightOrderDetailPage from '../Detail';
 import { portalFreightOrderService } from '../../../services/portalFreightOrderService';
-import type { FreightOrderDetail } from '../../../types/freightOrder';
+import type { FreightOrderCargo, FreightOrderDetail } from '../../../types/freightOrder';
 
 vi.mock('../../../services/portalFreightOrderService');
 const mockDetail = vi.mocked(portalFreightOrderService.detail);
 const mockConfirm = vi.mocked(portalFreightOrderService.confirm);
 const mockCancel = vi.mocked(portalFreightOrderService.cancel);
 
-function makeDetail(allowedNextStates: string[]): FreightOrderDetail {
+function makeDetail(
+  allowedNextStates: string[],
+  cargo: FreightOrderCargo[] = []
+): FreightOrderDetail {
   return {
     id: 123,
     orderNo: 'FO-2026-0001',
@@ -41,7 +46,7 @@ function makeDetail(allowedNextStates: string[]): FreightOrderDetail {
     etd: '2026-12-01',
     eta: '2026-12-20',
     createdAt: '2026-11-01T08:00:00',
-    cargo: [],
+    cargo,
     serviceItems: [],
     allowedNextStates,
   };
@@ -188,5 +193,100 @@ describe('FreightOrder 详情页', () => {
       expect(screen.getByText('FO-2026-0001')).toBeInTheDocument();
     });
     expect(buttonByText('编辑')).toBeNull();
+  }, 30000);
+
+  /**
+   * 4.7 Task 7 —— 货物明细表的**危险品列**。
+   *
+   * <p>`isDangerous` 是响应侧的 Integer (0/1) —— 详情页**只认 1** (与
+   * `FreightOrderForm.tsx` 的 `toBool`、管理端口径同源)。非法值 (例如 2)
+   * **不**当成「是危险品」。
+   */
+  it('货物明细里不是危险品行 → 危险品列渲染 "-"', async () => {
+    mockDetail.mockResolvedValue(
+      makeDetail(['CANCELLED'], [
+        {
+          id: 1,
+          cargoNameCn: '陶瓷杯',
+          isDangerous: 0,
+          unNo: null,
+          dangerClass: null,
+        },
+      ])
+    );
+
+    renderDetail();
+
+    await waitFor(() => {
+      expect(screen.getByText('FO-2026-0001')).toBeInTheDocument();
+    });
+    expect(screen.getByText('-')).toBeInTheDocument();
+    expect(screen.queryByText('已申报危险品')).toBeNull();
+  }, 30000);
+
+  it('货物明细里是危险品但 UN 编号与类别都空 → 渲染兜底文案「已申报危险品」', async () => {
+    mockDetail.mockResolvedValue(
+      makeDetail(['CANCELLED'], [
+        {
+          id: 1,
+          cargoNameCn: '陶瓷杯',
+          isDangerous: 1,
+          unNo: null,
+          dangerClass: null,
+        },
+      ])
+    );
+
+    renderDetail();
+
+    await waitFor(() => {
+      expect(screen.getByText('FO-2026-0001')).toBeInTheDocument();
+    });
+    expect(screen.getByText('已申报危险品')).toBeInTheDocument();
+  }, 30000);
+
+  it('货物明细里是危险品且填了 UN 编号与类别 → 原样展示, 不补 "UN " 前缀', async () => {
+    mockDetail.mockResolvedValue(
+      makeDetail(['CANCELLED'], [
+        {
+          id: 1,
+          cargoNameCn: '陶瓷杯',
+          isDangerous: 1,
+          unNo: 'UN3480',
+          dangerClass: '9',
+        },
+      ])
+    );
+
+    renderDetail();
+
+    await waitFor(() => {
+      expect(screen.getByText('FO-2026-0001')).toBeInTheDocument();
+    });
+    // 原样展示 —— 补前缀会渲染成 `UN UN3480`
+    expect(screen.getByText('UN3480 · 9')).toBeInTheDocument();
+  }, 30000);
+
+  it('危险品列只认 1 —— isDangerous 是非法值 2 时不当成「是危险品」', async () => {
+    mockDetail.mockResolvedValue(
+      makeDetail(['CANCELLED'], [
+        {
+          id: 1,
+          cargoNameCn: '陶瓷杯',
+          isDangerous: 2,
+          unNo: 'UN3480',
+          dangerClass: '9',
+        },
+      ])
+    );
+
+    renderDetail();
+
+    await waitFor(() => {
+      expect(screen.getByText('FO-2026-0001')).toBeInTheDocument();
+    });
+    // 2 不是 1 → 不是危险品 → 渲染 '-', 不能把 UN 编号露出来
+    expect(screen.getByText('-')).toBeInTheDocument();
+    expect(screen.queryByText('UN3480 · 9')).toBeNull();
   }, 30000);
 });

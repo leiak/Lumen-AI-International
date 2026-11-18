@@ -18,12 +18,10 @@
  * 详情页读回来的就是 Integer; 下单请求用的是 `Partial<FreightOrderCargoInput>`
  * (4.7 起拆出来的, 布尔字段本来就是 boolean)。
  *
- * <p><b>门户下单表单暴露的货物项</b> —— **目前**只有品名 / 件数 / 重量 / 体积 /
- * HS 编码这 5 项。
- *
- * <p>4.7 的 **Task 7 落地后**还会再加 **危险品申报** (`isDangerous` / `unNo` /
- * `dangerClass`; 届时勾了危险品则 UN 编号必填 —— 请求侧的类型本轮已经拆好,
- * `FreightOrderCargoInput.isDangerous` 就是 boolean, 不用再改类型)。
+ * <p><b>门户下单表单暴露的货物项</b> —— 共 **8** 项: 品名 / 件数 / 重量 / 体积 /
+ * HS 编码, 加上 **危险品申报**三件套 (`isDangerous` / `unNo` / `dangerClass`)。
+ * 危险品那三项是 4.7 的 Task 7 加的 —— **在它落地之前**表单只暴露前 5 项,
+ * 客户报不出危险品, 只能提工单让客服代填。
  *
  * <p>`isStackable` / `model` / 尺寸三列 (`lengthCm` / `widthCm` / `heightCm`)
  * **至今仍未开放** (门户表单不暴露 → 编辑时靠整行回传保住原值)。
@@ -87,10 +85,12 @@ export interface FreightOrderCargoInput {
   /** 危险品申报 —— 请求侧是 Boolean。 */
   isDangerous?: boolean | null;
   /**
-   * UN 编号 —— **4.7 的 Task 7 落地后**: 勾了危险品时**必填** (前端表单规则)。
+   * UN 编号 —— **勾了危险品时必填** (前端表单规则, 见
+   * `FreightOrderForm.tsx` 里 `unNo` 那个 validator)。
    *
-   * <p>⚠️ 现在门户表单**还没暴露**危险品字段 —— 这条约束要到 Task 7 才成立。
-   * 列本身是 VARCHAR(16), 后端 `CargoRequest.unNo` 不强制。
+   * <p>列本身是 VARCHAR(16); 后端 `CargoRequest.unNo` 只有 `@Size(max = 16)` ——
+   * **不强制必填, 也不校验格式** (门户端 `@Valid` 链上会校验长度:
+   * `PortalFreightOrderRequest.cargo` 上有 `@Valid`, 级联到 `CargoRequest`)。
    */
   unNo?: string | null;
   /** 危险品类别 —— 危险品时**选填** (VARCHAR(16); 后端 `CargoRequest.dangerClass` 只有 `@Size`, 不强制)。 */

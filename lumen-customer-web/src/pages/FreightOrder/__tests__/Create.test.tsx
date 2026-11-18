@@ -79,15 +79,22 @@ async function fillRequiredSelects() {
 }
 
 /**
- * 加一行货物明细 —— 品名在**前端**必填。
+ * 加一行货物明细 —— 品名必填。
  *
- * ⚠️ 后端 `CargoRequest.cargoNameCn` 只有 `@Size(max = 128)`, **没有 `@NotBlank`**,
- * V42 的 `t_order_cargo.cargo_name_cn VARCHAR(128) DEFAULT NULL` 也可空 ——
- * 所以这条 `required: true` 是**门户侧自己加严**的规则 (避免客户提交无名货物行),
- * 不是后端的要求。
+ * 4.7 起**后端也强制**: `CargoRequest.cargoNameCn` 有 `@NotBlank`, DDL 里
+ * `t_order_cargo.cargo_name_cn` 已 `NOT NULL` (V44) —— 所以前端这条
+ * `required: true` **不再是单边加严**, 两边都有约束。
  *
- * 品名那个 Form.Item **没有 label** (只有一个 placeholder), 所以用
- * getByPlaceholderText 找, 不能用 getByLabelText。
+ * ⚠️ 但**不是完全同口径**, 差在 trim 上: antd 的 `required` 走
+ * `@rc-component/async-validator` 的 `isEmptyValue(value, 'string')` ——
+ * **只把 `''` 当空, 不 trim**; 而后端 `@NotBlank` 是 **trim 后长度 > 0**。
+ * 所以纯空格品名 `"  "` **前端放行、后端 400** (PARAM_INVALID) —— 由后端挡下,
+ * 不会落库。前端补 `whitespace: true` 要同时动 admin-web 与 customer-web 两个
+ * 表单, 不在本轮范围内。
+ *
+ * 品名那个 Form.Item 现在**有 label** (4.7 Task 7 的代码质量收尾给这一行的
+ * 8 个控件统一补了恒显 label, 免得控件不在一条水平线上); 这里仍然用
+ * `getByPlaceholderText` 找 —— placeholder 在整页里唯一。
  */
 async function addCargoRow(cargoName = '锂电池') {
   fireEvent.click(buttonByText('添加货物明细'));
@@ -275,9 +282,47 @@ describe('FreightOrder 下单页', () => {
     // `isDangerous` 提交的是**真 boolean** (不是 1/0) —— 请求侧类型
     // `FreightOrderCargoInput.isDangerous` 就是 `boolean | null`。
     expect(payload.cargo[0].isDangerous).toBe(true);
-    // `unNo` 原样提交 —— 值**自带 `UN` 前缀**, 前后端都不再补前缀。
+    // `unNo` 原样提交 —— 前端**不补** `UN ` 前缀 (客户填什么就发什么;
+    // 后端 `CargoRequest.unNo` 只有 `@Size(max = 16)`, 不校验格式)。
     expect(payload.cargo[0].unNo).toBe('UN3480');
     expect(payload.cargo[0].dangerClass).toBe('9');
+  }, 90000);
+
+  it('勾了危险品填了 UN 编号 → 又取消勾选 → payload 不带 UN 编号 / 类别', async () => {
+    renderCreate();
+    await fillRequiredSelects();
+    await addCargoRow('锂电池');
+    await addServiceRow('海运费');
+
+    // 先勾上危险品, 把 UN 编号与类别都填上
+    fireEvent.click(screen.getByRole('switch'));
+
+    const unNo = await waitFor(() => {
+      const el = screen.getByPlaceholderText('UN1234') as HTMLInputElement;
+      expect(el).toBeTruthy();
+      return el;
+    });
+    fireEvent.change(unNo, { target: { value: 'UN3480' } });
+
+    const dangerClass = screen.getByPlaceholderText('3 / 4.1 / 8') as HTMLInputElement;
+    fireEvent.change(dangerClass, { target: { value: '9' } });
+
+    // **再取消勾选** —— 取消勾选**不会**自动清空那两个输入框, 它们的值还在表单里
+    fireEvent.click(screen.getByRole('switch'));
+
+    fireEvent.click(buttonByText('提交'));
+
+    await waitFor(() => {
+      expect(mockCreate).toHaveBeenCalledTimes(1);
+    }, { timeout: 30000 });
+    const payload = mockCreate.mock.calls[0][0];
+    expect(payload.cargo).toHaveLength(1);
+    expect(payload.cargo[0].isDangerous).toBe(false);
+    // **不能把 UN 编号 / 类别一起发出去** —— 后端 `OrderServiceImpl.replaceChildren`
+    // 是无条件 `row.setUnNo(r.unNo())`, 原样发过去就落库成
+    // 「`is_dangerous = 0` 但 `un_no = 'UN3480'`」的自相矛盾的行。
+    expect(payload.cargo[0].unNo).toBeNull();
+    expect(payload.cargo[0].dangerClass).toBeNull();
   }, 90000);
 
   it('服务项的 feeType / calcBasis 取自受控词表并随 payload 提交', async () => {

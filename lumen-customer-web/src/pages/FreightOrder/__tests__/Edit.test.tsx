@@ -1,7 +1,7 @@
 /**
  * 4.7 — 门户端委托单「自助编辑」页测试。
  *
- * 重点守住八件事:
+ * 重点守住九件事:
  *   1. 进编辑页会把明细回填进表单 —— 不然客户看到的是一张空表, 改完把原来的货抹了。
  *   2. 提交调的是 update(id, payload) —— **不是** create。
  *   3. 后端说 editable=false 时不渲染编辑表单 —— 「能不能编辑」由后端说了算。
@@ -10,6 +10,7 @@
  *   6. 响应侧的 Integer 布尔字段 → 请求侧的 Boolean (1 → true / 0 → false / 非法值 → null)。
  *   7. 提交失败时显示**后端给的真实原因** (例如 409_102), 不是一句「更新失败」。
  *   8. 路由参数不是数字 → 回列表, 不拿 NaN 去请求后端。
+ *   9. 危险品申报的回填不能丢 —— 回填坏了 = 客户编辑一次就把申报悄悄抹掉。
  *
  * <p><b>超时统一 90000</b> —— antd 的 Select / Form 在 jsdom 下很慢, 理由同
  * `Create.test.tsx` 的文件头注释 (那个数字**必须**写在 `it()` 的第三个参数上)。
@@ -28,9 +29,14 @@ const mockUpdate = vi.mocked(portalFreightOrderService.update);
 
 /**
  * 造一份详情 —— `editable` 由参数给 (后端算好的标志);
- * `stackable` 给响应侧 `CargoView.isStackable` 的 Integer 原值 (0/1/其它)。
+ * `stackable` 给响应侧 `CargoView.isStackable` 的 Integer 原值 (0/1/其它);
+ * `dangerous` 给危险品申报 (响应侧 `CargoView.isDangerous` = 1 + unNo + dangerClass)。
  */
-function makeDetail(editable: boolean, stackable: number | null = 1): FreightOrderDetail {
+function makeDetail(
+  editable: boolean,
+  stackable: number | null = 1,
+  dangerous = false
+): FreightOrderDetail {
   return {
     id: 123,
     orderNo: 'FO-2026-0001',
@@ -64,6 +70,10 @@ function makeDetail(editable: boolean, stackable: number | null = 1): FreightOrd
         // Jackson 对「数字→布尔」走的是 `!=0` 的隐式强转 (实测 2 → true, **不抛异常**),
         // 类型不符只会被**静默**按 `!=0` 处理。所以前端必须自己转成真 Boolean / null。
         isStackable: stackable,
+        // 4.7 Task 7 —— 危险品申报 (响应侧是 Integer 1 + 两个字符串)。
+        ...(dangerous
+          ? { isDangerous: 1, unNo: 'UN3480', dangerClass: '9' }
+          : {}),
       },
     ],
     serviceItems: [
@@ -279,6 +289,40 @@ describe('FreightOrder 编辑页', () => {
     // (猜错就是替客户改了货)。后端 replaceChildren 写库时会把 null 归一成 1
     // (`OrderServiceImpl`: `r.isStackable() == null ? 1 : ...`)。
     expect(payload.cargo[0].isStackable).toBeNull();
+  }, 90000);
+
+  /**
+   * 4.7 Task 7 —— **危险品申报的回填路径**。
+   *
+   * <p>编辑回填是本轮新代码里**最容易静默丢数据**的一环: 回填坏了 = 客户编辑
+   * 一次就把危险品申报**悄悄抹掉** (而且界面上看不出来 —— 开关回到默认的关)。
+   * 所以这里给它一条回归守卫。
+   */
+  it('回填含危险品的委托单 → 开关是开的、UN 编号有值, 提交后 payload 仍带 isDangerous / unNo', async () => {
+    mockDetail.mockResolvedValue(makeDetail(true, 1, true));
+    mockUpdate.mockResolvedValue(makeDetail(true, 1, true));
+
+    renderEdit();
+    await waitFor(() => {
+      expect(screen.getByDisplayValue('陶瓷杯')).toBeInTheDocument();
+    });
+
+    // 危险品开关是**开**的 (响应侧 isDangerous = 1 → 请求侧 boolean true)
+    const sw = screen.getByRole('switch');
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    // UN 编号框回填了值
+    expect(screen.getByDisplayValue('UN3480')).toBeInTheDocument();
+
+    fireEvent.click(buttonByText('提交'));
+
+    await waitFor(() => {
+      expect(mockUpdate).toHaveBeenCalled();
+    });
+    const payload = mockUpdate.mock.calls[0][1];
+    // 提交后**仍然带**危险品申报 —— 没被回填路径吃掉
+    expect(payload.cargo[0].isDangerous).toBe(true);
+    expect(payload.cargo[0].unNo).toBe('UN3480');
+    expect(payload.cargo[0].dangerClass).toBe('9');
   }, 90000);
 
   it('提交失败时显示后端给的真实原因, 而不是一句「更新失败」', async () => {

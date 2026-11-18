@@ -252,11 +252,22 @@ export const zhCN = {
      *
      * <p>键集必须与 `en-US.ts` 的 `freightOrder.cargo` **完全一致** ——
      * 少一个键, 切到英文时那个字段就是 `undefined`。
+     *
+     * <p>前 5 个键是**货物明细行 8 个控件的 label** —— 4.7 Task 7 的代码质量
+     * 收尾把这一行原来「5 个字段只有 placeholder / 3 个新字段有 label」的
+     * 参差补齐成**全都恒显 label** (只有一半有 label 时, 控件不在一条水平线上)。
      */
     cargo: {
+      cargoName: '品名',
+      pkgQty: '件数',
+      weight: '重量 (kg)',
+      volume: '体积 (m³)',
+      hsCode: 'HS 编码',
       isDangerous: '危险品',
       unNo: 'UN 编号',
       dangerClass: '危险品类别',
+      /** 详情页货物明细表 —— 是危险品但 UN 编号与类别都为空时的兜底文案。 */
+      declared: '已申报危险品',
     },
   },
   login: {

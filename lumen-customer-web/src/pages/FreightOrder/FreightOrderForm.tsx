@@ -243,6 +243,31 @@ function serviceItemToInput(s: FreightOrderServiceItem): FreightOrderServiceItem
 }
 
 /**
+ * 提交前的货物行归一化 —— **不是危险品就把 UN 编号 / 类别一并清掉**。
+ *
+ * <p>**为什么**: 危险品开关被取消勾选后, 表单里 `unNo` / `dangerClass` 的值
+ * **还在** (取消勾选不会自动清空那两个输入框 —— 它们此时只是「不再必填」),
+ * 原样提交就会落库成 `is_dangerous = 0` 但 `un_no = 'UN3480'` 的
+ * **自相矛盾的行**: 后端 `OrderServiceImpl.replaceChildren` 是**无条件**
+ * `row.setUnNo(r.unNo())` / `row.setDangerClass(r.dangerClass())`。
+ *
+ * <p><b>影响确实轻</b> —— 两个界面上都看不见这种行 (门户对假值渲染 `'-'`,
+ * 管理端根本不显示 `unNo`), 单头 `t_order.is_dangerous` 由明细派生也仍然正确。
+ * 但它是**本轮新引入的组合**: 本轮之前门户没有这个开关, `unNo` 与
+ * `isDangerous` 永远一致, 不可能出现这种行。
+ *
+ * <p><b>前端替用户决定「没勾就不算危险品」</b> —— 与后端口径一致 (后端只看
+ * `isDangerous`; `unNo` / `dangerClass` 是危险品申报的附带信息, 没有危险品
+ * 就没有申报)。清掉它们不是「丢数据」, 是把行**恢复成自洽**。
+ */
+function normalizeCargoInput(
+  c: Partial<FreightOrderCargoInput>
+): Partial<FreightOrderCargoInput> {
+  if (c.isDangerous === true) return c;
+  return { ...c, unNo: null, dangerClass: null };
+}
+
+/**
  * Integer (0/1) → Boolean | null。
  *
  * <p>只有 0 / 1 认; 别的值一律当「未知」(null) —— 别把 2 悄悄当成 true。
@@ -384,7 +409,9 @@ const FreightOrderForm: React.FC<FreightOrderFormProps> = (props) => {
       // **整行提交** —— 表单暴露的字段是用户在页面上改过的, 没暴露的字段是
       // 回填时带过来的原值, 一并提交 (后端 replaceChildren 是「删旧行 + 插新行」,
       // 不提交 = 被抹掉)。请求侧类型里压根没有 id, 所以不用剔。
-      cargo: values.cargo ?? [],
+      //
+      // 归一化: 不是危险品就把 UN 编号 / 类别一并清掉 (见 normalizeCargoInput)。
+      cargo: (values.cargo ?? []).map(normalizeCargoInput),
       serviceItems: values.serviceItems ?? [],
     };
     setSubmitting(true);
@@ -534,10 +561,28 @@ const FreightOrderForm: React.FC<FreightOrderFormProps> = (props) => {
           {(fields, { add, remove }, meta) => (
             <Card size="small" title={zhCN.freightOrder.cargoTitle} style={{ marginBottom: 16 }}>
               {fields.map(({ key, name, ...restField }) => (
+                /*
+                 * <Space align="start"> = `align-items: flex-start` —— 同一行里
+                 * 每个 flex 子项的**顶部**对齐。而带 `label` 的 `Form.Item`
+                 * (layout="vertical") 在控件**上方**多一行 label → 控件比没有
+                 * label 的邻居**矮一截**(准确说是: 控件的顶部不在一条线上)。
+                 *
+                 * 所以这一行的 **8 个字段全都恒显 label** —— 不能一半有 label
+                 * 一半只有 placeholder (placeholder 一输入就消失, 客户根本分不清
+                 * 哪个框是哪个)。label 恒显之后, 8 个控件的顶部自然在同一条线上。
+                 */
                 <Space key={key} wrap align="start">
                   <Form.Item
                     {...restField}
                     name={[name, 'cargoNameCn']}
+                    label={zhCN.freightOrder.cargo.cargoName}
+                    // 品名必填 —— 4.7 起**后端也强制** (`CargoRequest.cargoNameCn`
+                    // 有 `@NotBlank`, V44 把列改成 NOT NULL), 所以这条 `required`
+                    // **不再是单边加严**。
+                    // ⚠️ 但两边**不是完全同口径**: antd 的 `required` 走
+                    // async-validator 的 `isEmptyValue(value, 'string')` ——
+                    // **只把 `''` 当空, 不 trim**; 后端 `@NotBlank` 是 trim 后
+                    // 长度 > 0 → 纯空格品名前端放行、后端 400 (PARAM_INVALID) 挡下。
                     rules={[{ required: true, message: '请填写品名' }]}
                   >
                     {/* VARCHAR(128) —— maxLength 跟着列宽走 */}
@@ -546,18 +591,31 @@ const FreightOrderForm: React.FC<FreightOrderFormProps> = (props) => {
                   <Form.Item
                     {...restField}
                     name={[name, 'pkgQty']}
+                    label={zhCN.freightOrder.cargo.pkgQty}
                     // 件数 ≥ 0 (不是 > 0) —— 0 或不传表示「件数未知」(散货拼箱 LCL 常见),
                     // 与后端 @PositiveOrZero + DDL 的 NOT NULL DEFAULT 0 同口径
                   >
                     <InputNumber placeholder="件数" min={0} />
                   </Form.Item>
-                  <Form.Item {...restField} name={[name, 'weightKg']}>
+                  <Form.Item
+                    {...restField}
+                    name={[name, 'weightKg']}
+                    label={zhCN.freightOrder.cargo.weight}
+                  >
                     <InputNumber placeholder="重量 kg" min={0} />
                   </Form.Item>
-                  <Form.Item {...restField} name={[name, 'volumeCbm']}>
+                  <Form.Item
+                    {...restField}
+                    name={[name, 'volumeCbm']}
+                    label={zhCN.freightOrder.cargo.volume}
+                  >
                     <InputNumber placeholder="体积 m³" min={0} />
                   </Form.Item>
-                  <Form.Item {...restField} name={[name, 'hsCode']}>
+                  <Form.Item
+                    {...restField}
+                    name={[name, 'hsCode']}
+                    label={zhCN.freightOrder.cargo.hsCode}
+                  >
                     {/* VARCHAR(16) */}
                     <Input placeholder="HS 编码" style={{ width: 140 }} maxLength={16} />
                   </Form.Item>
@@ -595,7 +653,7 @@ const FreightOrderForm: React.FC<FreightOrderFormProps> = (props) => {
                     ]}
                   >
                     {/* VARCHAR(16) —— 后端 `CargoRequest.unNo` 是 @Size(max = 16) */}
-                    <Input placeholder="UN1234" maxLength={16} />
+                    <Input placeholder="UN1234" style={{ width: 140 }} maxLength={16} />
                   </Form.Item>
                   <Form.Item
                     {...restField}
@@ -604,11 +662,34 @@ const FreightOrderForm: React.FC<FreightOrderFormProps> = (props) => {
                   >
                     {/* VARCHAR(16) —— 后端 `CargoRequest.dangerClass` 只有 @Size,
                         **不强制** (选填), 所以这里不加 required 规则。 */}
-                    <Input placeholder="3 / 4.1 / 8" maxLength={16} />
+                    <Input
+                      placeholder="3 / 4.1 / 8"
+                      style={{ width: 120 }}
+                      maxLength={16}
+                    />
                   </Form.Item>
-                  <Button danger onClick={() => remove(name)}>
-                    删除
-                  </Button>
+                  {/*
+                    「删除」按钮也得跟 8 个输入框**在同一条线上** —— 它是
+                    `<Space align="start">` 的一个 flex 子项, 直接放进去的话它会
+                    顶到**标签行**那一层 (比输入框高出一截)。
+
+                    所以把它也包进一个 `Form.Item`, label 用一个
+                    `visibility: hidden` 的**占位** —— 占位**保留高度**, 于是按钮
+                    落在与另外 8 个控件严丝合缝的位置; 占位文字本身用
+                    `aria-hidden` 藏掉 (DOM 里不会凭空多出一段可见文字)。
+                  */}
+                  <Form.Item
+                    label={
+                      <span aria-hidden style={{ visibility: 'hidden' }}>
+                        &nbsp;
+                      </span>
+                    }
+                    style={{ marginBottom: 0 }}
+                  >
+                    <Button danger onClick={() => remove(name)}>
+                      删除
+                    </Button>
+                  </Form.Item>
                 </Space>
               ))}
               <Button onClick={() => add({})}>{zhCN.freightOrder.addCargo}</Button>
