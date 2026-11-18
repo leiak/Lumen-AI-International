@@ -1,5 +1,5 @@
 /**
- * 4.6 — 门户端货运委托单列表。
+ * 4.6 / 4.7 — 门户端货运委托单列表。
  *
  * <p><b>走 `useServerPage` + antd `Table`</b> —— 与商家门户另外 4 个列表页
  * (`pages/Billing/` 下的 ReconList / InvoiceList / PaymentList / AdjustmentList)
@@ -44,6 +44,9 @@ const FreightOrderList: React.FC = () => {
    */
   const [status, setStatus] = useState<string | undefined>(undefined);
   // 4.7 — 按单号检索 (后端 orderNo 走 LIKE)
+  // ⚠️ 这个名字 = 后端 `PortalFreightOrderController.list` 的
+  // `@RequestParam(name = "orderNo", ...)` —— 两端必须一致, 改一边就要改另一边
+  // (对不上时 Spring 会**静默忽略**这个参数, 前端表现为「填了没反应」)。
   const [orderNo, setOrderNo] = useState<string | undefined>(undefined);
 
   const { rows, loading, error, pagination, reload, tableLocale } = useServerPage<FreightOrderRow>(
@@ -102,7 +105,10 @@ const FreightOrderList: React.FC = () => {
           />
         </Form.Item>
         <Form.Item label={zhCN.freightOrder.column.orderNo} name="orderNo">
-          <Input allowClear placeholder={zhCN.freightOrder.orderNoPlaceholder} />
+          {/* 显式宽度 —— 与上面 status 的 Select (160) 同一口径;
+              antd 的 Input 默认 width: 100%, 在 layout="inline" 里与 Select 表现不一致。
+              单号比状态下拉长, 这里给 200。 */}
+          <Input allowClear placeholder={zhCN.freightOrder.orderNoPlaceholder} style={{ width: 200 }} />
         </Form.Item>
         <Form.Item>
           {/* 「查询」两个字没有对应的 locale 键 (`zhCN.common` 里只有

@@ -208,6 +208,63 @@ describe('FreightOrder 列表页', () => {
   }, 90000);
 
   /**
+   * 4.7 — 单号输入框**只填空格**时, 请求里**不能带** orderNo。
+   *
+   * <p>页面上的口径是 `values.orderNo?.trim() || undefined` —— 纯空格 trim 完是空串,
+   * 走 `|| undefined` 那条分支 = 「不过滤」(而不是把空串当单号发给后端)。
+   *
+   * <p><b>为什么要先查一次真实单号再清掉</b> —— 只输入纯空格的话, 筛选状态
+   * (undefined → undefined) 压根没变, `useServerPage` 的 deps 是**元素级**比较,
+   * 不会重新发请求 —— 那样断言的就只是首次加载那次请求, 与本分支无关。
+   * 先用真实单号把筛选「打开」(undefined → 'FO-2026-0001', 会重发),
+   * 再改成纯空格 (→ undefined, 又会重发), 第三次请求才是本用例要断言的那一次。
+   */
+  it('单号只填空格 → 请求里不带 orderNo', async () => {
+    mockList.mockResolvedValue({
+      records: ROWS,
+      total: ROWS.length,
+      pageNum: 1,
+      pageSize: 20,
+    });
+
+    renderList();
+    await waitFor(() => expect(mockList).toHaveBeenCalledTimes(1));
+
+    // 先用真实单号把筛选打开
+    fireEvent.change(screen.getByPlaceholderText('按单号查找'), {
+      target: { value: 'FO-2026-0001' },
+    });
+    fireEvent.click(buttonByText('查询'));
+    await waitFor(() => expect(mockList).toHaveBeenCalledTimes(2));
+
+    // 再改成纯空格 → trim() 后是空串 → `|| undefined` 那条分支
+    fireEvent.change(screen.getByPlaceholderText('按单号查找'), {
+      target: { value: '   ' },
+    });
+    fireEvent.click(buttonByText('查询'));
+
+    await waitFor(() => expect(mockList).toHaveBeenCalledTimes(3));
+
+    const payload = mockList.mock.calls[2][0];
+    expect(payload.orderNo).toBeUndefined();
+    /**
+     * 再加一条更直接的 —— **真正发出去的 query 里确实没有 orderNo**。
+     *
+     * <p>axios 序列化 params 时, 值为 undefined 的键会被**整个丢掉**, 所以
+     * 「请求里没带 orderNo」= 「query 里没有值为非 undefined 的 orderNo」。
+     *
+     * <p>⚠️ 不能直接断言 `Object.keys(payload)` 里没有 'orderNo' ——
+     * `List.tsx` 里的对象字面量 `list({ status, orderNo, current, size })`
+     * **恒带**这个键 (只是值为 undefined), 用 `Object.keys` 判「键不存在」
+     * 在这里会永远红。
+     */
+    const sentKeys = Object.entries(payload)
+      .filter(([, v]) => v !== undefined)
+      .map(([k]) => k);
+    expect(sentKeys).not.toContain('orderNo');
+  }, 90000);
+
+  /**
    * 筛选变了 → 必须回到第 1 页。
    *
    * `useServerPage` 的 deps 变化**不会**重置页码 (它的 effect 只是用当前页码

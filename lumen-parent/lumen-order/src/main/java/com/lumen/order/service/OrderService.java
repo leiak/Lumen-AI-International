@@ -43,7 +43,16 @@ public interface OrderService {
     /**
      * 列当前客户的委托单。
      *
-     * @param orderNo 单号模糊匹配 (可空) —— 4.7 起门户端支持按单号检索
+     * <p><b>客户归属是硬边界</b> —— customerId 由门户端从登录身份取, 不从请求参数读;
+     * customerId 为 null 时抛 {@code CUSTOMER_NOT_FOUND} (404_102「缺少客户身份」),
+     * 绝不返回「所有人的单」。
+     *
+     * @param customerId 当前客户 id —— 为 null 时抛 {@code CUSTOMER_NOT_FOUND} (404_102)
+     * @param current    页码, <b>从 1 起</b> (传 0 或负数会被归到第 1 页)
+     * @param size       每页条数 (传 0 或负数兜底成 20, 上限 200)
+     * @param status     状态**等值**过滤 (可空; 空白串等于不过滤)
+     * @param orderNo    单号**模糊**匹配 / LIKE (可空; 空白串等于不过滤) ——
+     *                   4.7 起门户端支持按单号检索
      */
     PageResult<OrderView> pageByCustomer(Long customerId, long current, long size,
                                          String status, String orderNo);

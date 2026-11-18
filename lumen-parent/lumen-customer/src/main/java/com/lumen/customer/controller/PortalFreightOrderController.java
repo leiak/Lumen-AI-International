@@ -100,8 +100,8 @@ public class PortalFreightOrderController {
     public R<PageResult<OrderView>> list(
             @RequestParam(defaultValue = "1") long current,
             @RequestParam(defaultValue = "20") long size,
-            @RequestParam(required = false) String status,
-            @RequestParam(required = false) String orderNo) {
+            @RequestParam(name = "status", required = false) String status,
+            @RequestParam(name = "orderNo", required = false) String orderNo) {
         Long customerId = PortalIdentity.requireCounterpartyId();
         return R.ok(orderService.pageByCustomer(customerId, current, size, status, orderNo));
     }

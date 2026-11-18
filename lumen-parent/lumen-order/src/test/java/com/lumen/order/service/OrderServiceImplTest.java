@@ -869,9 +869,15 @@ class OrderServiceImplTest {
      *
      * <p>写法抄 {@code page_filtersAppliedToWrapper} —— mock {@code selectPage} 时
      * 用 {@code getTargetSql()} 把拼好的 SQL 片段取出来断言。
+     *
+     * <p><b>归属这条红线也由本用例守着</b> —— {@code pageByCustomer} 里
+     * {@code page(current, size, status, customerId, orderNo, null)} 那一行是
+     * customerId 的**唯一透传点**; 哪天有人把它误写成 {@code null} (customerId 漏传),
+     * 全部测试照样绿, 而门户端会把**所有客户**的委托单返回给当前客户。
+     * 所以这里必须同时断言 {@code customer_id = ?} 在 wrapper 里。
      */
     @Test
-    @DisplayName("pageByCustomer: 传了 orderNo → 进 wrapper 的是 LIKE 不是 =")
+    @DisplayName("pageByCustomer: 传了 orderNo → 进 wrapper 的是 LIKE 不是 =, 且归属条件还在")
     void pageByCustomer_orderNo_usesLike() {
         AtomicReference<String> sqlRef = new AtomicReference<>();
         when(orderMapper.selectPage(ArgumentMatchers.<Page<Order>>any(), any())).thenAnswer(inv -> {
@@ -888,6 +894,11 @@ class OrderServiceImplTest {
         String sql = sqlRef.get();
         assertThat(sql).contains("order_no LIKE ?");
         assertThat(sql).doesNotContain("order_no = ?");
+        // 客户归属必须**原样透传**进 wrapper —— 漏了就等于门户返回所有人的单
+        assertThat(sql).contains("customer_id = ?");
+        // 门户端只按 customerId + status + orderNo 过滤, 不按业务类型
+        // (pageByCustomer 的第 6 个实参必须传 null)
+        assertThat(sql).doesNotContain("business_type = ?");
     }
 
     @Test
