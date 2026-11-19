@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -26,15 +27,19 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>迁移文件在 {@code lumen-order} 自己的 {@code src/main/resources/db/migration/} 下
  * ⇒ 在本模块的**测试 classpath** 里 (路径 {@code db/migration/}) ⇒ 直接读资源, 不碰数据库。
+ *
+ * <p><b>断言只作用在「真正的 SQL 语句」上</b> —— runbook 的正文注释里也出现过
+ * {@code DEFAULT 'ADMIN'} 与 {@code PORTAL}; 若断言作用在整份文件上, 只改 DDL
+ * 而忘了改注释时断言仍会绿 ⇒ 这条测试就白写了。所以先滤掉 {@code --} 注释行。
  */
 class OrderCreatedChannelMigrationTest {
 
     private static final String MIGRATION_RESOURCE = "db/migration/V45__order_created_channel.sql";
 
     @Test
-    @DisplayName("V45 的 DEFAULT 值 = OrderConstants.CHANNEL_ADMIN")
+    @DisplayName("V45 的 DEFAULT 值 = OrderConstants.CHANNEL_ADMIN (只看真正的 DDL 语句, 不看注释)")
     void migrationDefaultValue_matchesChannelAdmin() throws IOException {
-        String sql = readMigration();
+        String sql = sqlStatementsOnly(readMigration());
 
         assertThat(sql)
                 .as("V45 的 DEFAULT 值必须等于 CHANNEL_ADMIN —— 否则存量行会落成词表外的值")
@@ -42,13 +47,13 @@ class OrderCreatedChannelMigrationTest {
     }
 
     @Test
-    @DisplayName("V45 的 COMMENT 里的来源词表 = OrderConstants.CHANNELS")
+    @DisplayName("V45 的列 COMMENT 里的来源词表 = OrderConstants.CHANNELS (只看真正的 DDL 语句, 不看注释)")
     void migrationComment_coversAllChannels() throws IOException {
-        String sql = readMigration();
+        String sql = sqlStatementsOnly(readMigration());
 
         for (String channel : OrderConstants.CHANNELS) {
             assertThat(sql)
-                    .as("V45 的 COMMENT 里必须出现建单来源 %s —— 词表少一个就是文档与实现脱节", channel)
+                    .as("V45 的列 COMMENT 里必须出现建单来源 %s —— 词表少一个就是文档与实现脱节", channel)
                     .contains(channel);
         }
     }
@@ -65,5 +70,19 @@ class OrderCreatedChannelMigrationTest {
             assertThat(in).as("找不到迁移资源 %s", MIGRATION_RESOURCE).isNotNull();
             return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
+    }
+
+    /**
+     * 只留**真正的 SQL 语句** —— 滤掉以 {@code --} 开头的注释行。
+     *
+     * <p><b>为什么必须滤</b> —— runbook【4】里那行
+     * {@code -- ALTER TABLE ... NOT NULL DEFAULT 'ADMIN'} 是**注释**;
+     * 若断言作用在整份文件上, 有人只改真正的 DDL 语句而忘了改正文注释时,
+     * 断言仍会绿 ⇒ 这条测试就白写了 (它存在的唯一理由就是锁 DDL 漂移)。
+     */
+    private String sqlStatementsOnly(String migrationText) {
+        return migrationText.lines()
+                .filter(line -> !line.stripLeading().startsWith("--"))
+                .collect(Collectors.joining("\n"));
     }
 }
