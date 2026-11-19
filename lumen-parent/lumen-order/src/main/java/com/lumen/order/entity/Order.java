@@ -98,4 +98,23 @@ public class Order extends BaseEntity {
     private Long createdBy;
     /** 最后修改人 —— **不会被自动填充** (见类 javadoc); 本轮 (Task 3) 恒为 NULL。 */
     private Long updatedBy;
+
+    /**
+     * 建单来源 —— 列 {@code created_channel VARCHAR(16) NOT NULL DEFAULT 'ADMIN'} (V45)。
+     *
+     * <p>取值只有两个: {@code ADMIN}(管理端建单) / {@code PORTAL}(门户自助建单),
+     * 词表在 {@link com.lumen.order.OrderConstants#CHANNELS}。
+     *
+     * <p><b>为什么要有这一列</b> —— 门户的编辑是「删旧行 + 插新行」
+     * ({@code OrderServiceImpl.replaceChildren}), 而服务项上的内部成本字段
+     * ({@code supplier_id} / {@code cost_amount}) 客户**没有任何途径送回来**
+     * (写入侧被强制置 null, 读出侧被裁掉, 前端类型里压根没有这两个字段)
+     * ⇒ 客户自助编辑一张**我方代建**的单, 我方的供应商与成本额就**永久丢失**。
+     * 这一列就是那道闸的依据。
+     *
+     * <p><b>历史数据全是 ADMIN</b> —— 库里没有任何字段能可靠判别「历史单是谁建的」
+     * ({@code created_by} / {@code sales_id} / {@code operator_id} 在 order 域恒为 NULL),
+     * 所以 {@code DEFAULT 'ADMIN'} 是唯一可选项 (见 V45 的 runbook【4】)。
+     */
+    private String createdChannel;
 }

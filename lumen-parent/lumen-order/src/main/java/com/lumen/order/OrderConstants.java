@@ -192,6 +192,27 @@ public final class OrderConstants {
     /** 汇率类型 —— 本轮只落字段, 无锁汇率逻辑。 */
     public static final List<String> EXCHANGE_RATE_TYPES = List.of("SPOT", "CONTRACT", "LOCKED");
 
+    // ------------------------------------------------------------------ 建单来源
+
+    /**
+     * 建单来源 —— 管理端建单。
+     *
+     * <p>与 {@link #CHANNEL_PORTAL} 同源; 全部合法取值见 {@link #CHANNELS}。
+     */
+    public static final String CHANNEL_ADMIN = "ADMIN";
+
+    /**
+     * 建单来源 —— 门户自助建单。
+     *
+     * <p><b>只有这一类的单客户能自助编辑</b> —— 我方代建的单客户改不了:
+     * 门户的编辑是「删旧行 + 插新行」, 而内部成本字段客户送不回来 ⇒
+     * 客户改一次, 我方填的供应商与成本额就永久丢了。
+     */
+    public static final String CHANNEL_PORTAL = "PORTAL";
+
+    /** 建单来源的全部合法取值 —— 与上面的标量常量同源。 */
+    public static final List<String> CHANNELS = List.of(CHANNEL_ADMIN, CHANNEL_PORTAL);
+
     // ------------------------------------------------------------------ 其它
 
     /** 委托单号规则 code —— 对应 sys_number_rule.code='ORDER' (V4 已 seed)。 */

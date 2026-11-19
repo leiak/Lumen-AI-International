@@ -1,0 +1,85 @@
+-- 4.8 — 委托单加「建单来源」标记列
+--
+-- 背景: 4.7 交付了门户端自助编辑委托单 (PUT /api/customer/freight-order/{id}, 仅 DRAFT),
+-- 交付时登记了一个产品级缺陷: **客户能自助编辑管理端建的委托单** ⇒ 我方填的
+-- 供应商 (t_order_service_item.supplier_id) 与成本额 (cost_amount) **永久丢失**。
+--
+-- 为什么必然丢: 编辑的写库是 OrderServiceImpl.replaceChildren —— **先软删这个单的全部
+-- 明细行, 再把请求里的行整批插回去**。而内部成本字段在门户这条链路上被三面堵死:
+--   写入侧 PortalFreightOrderController.stripInternalCost 强制置 null;
+--   读出侧 toPortalView 用 ServiceItemView.withoutInternalCost 裁掉;
+--   前端类型 FreightOrderServiceItem 里压根没有这两个字段。
+-- ⇒ 客户没有任何途径把它们送回来 ⇒ 我方成本被永久抹掉, 且不可恢复。
+--
+-- 这一列是那道闸的依据: 只有 created_channel = 'PORTAL' 的单, 客户才能自助编辑。
+--
+-- ⚠️ V42 / V43 / V44 的 checksum 已冻结 (改它们会让已应用过的环境启动失败) —— 所以新开 V45。
+--
+-- =============================================================
+-- 失败长什么样 / 查出来 > 0 怎么办  (运维可执行)
+-- =============================================================
+--
+-- 【1】前置自检 —— 本迁移是**纯加列**, 不碰任何既有列, 没有数据前置条件:
+--
+--       SELECT COUNT(*) FROM t_order;
+--
+--     (这一条纯粹是给人看的「加列不影响存量行」—— 没有 > 0 就要处理的分支。)
+--
+-- 【2】失败特征 —— 加列本身几乎不会失败。真失败一般是这三种:
+--
+--     (a) ERROR 1060 (42S21): Duplicate column name 'created_channel'
+--         ⇒ 这个库上已经有人手工加过这一列。处置:
+--              SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, COLUMN_COMMENT
+--                FROM information_schema.COLUMNS
+--               WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_order'
+--                 AND COLUMN_NAME = 'created_channel';
+--            若类型/默认值与本迁移一致 ⇒ 手工把这条 DDL 删掉, 然后
+--              DELETE FROM flyway_schema_history WHERE version = '45' AND success = 0;
+--            不一致 ⇒ 先手工改列, 再删那条失败行。
+--
+--     (b) ERROR 1146 / 1050 之类 ⇒ 表 t_order 不存在 ⇒ 本库还没跑过 V42。
+--         Flyway 按版本号顺序跑, V45 在 V42 之后, 正常不会遇到; 真遇到了先跑 V42。
+--
+--     (c) 磁盘满 / 锁等待超时 ⇒ ALTER 失败, **没有半应用的 DDL**
+--         (MySQL 8.0 的 ADD COLUMN 是原子的: 要么列在, 要么不在)。
+--
+-- 【3】处置 —— 失败之后 Flyway 会在 flyway_schema_history 落一条失败行:
+--
+--       SELECT version, description, success FROM flyway_schema_history
+--        WHERE version = '45';
+--
+--     失败行 (success = 0) 会让**之后每次启动**在 validate 阶段直接抛:
+--
+--       org.flywaydb.core.api.exception.FlywayValidateException: Validate failed:
+--       Migrations have failed validation
+--
+--     ⇒ 处置: 修好上面的问题后, **先清掉那条失败行**, 再重启:
+--
+--       DELETE FROM flyway_schema_history WHERE version = '45' AND success = 0;
+--
+--     (等价于 Flyway 的 `repair` 命令; 本仓没有 Flyway CLI, 所以直接跑这条 SQL。)
+--
+-- 【4】⚠️ NOT NULL + DEFAULT 'ADMIN' 的含义 —— **历史行全部落 ADMIN**:
+--
+--       ALTER TABLE ... ADD COLUMN created_channel VARCHAR(16) NOT NULL DEFAULT 'ADMIN'
+--
+--     存量行在加列时被填成 'ADMIN' ⇒ **历史单一律按「我方代建」对待**,
+--     客户**不能**自助编辑它们。这是**故意的**:
+--       - 库里没有任何字段能可靠判别「历史单是门户建的还是管理端建的」——
+--         t_order.created_by / updated_by / sales_id / operator_id 在 order 域
+--         **从来没被赋值过** (MyMetaObjectHandler.insertFill 只填 createdAt /
+--         updatedAt / tenantId / deleted / version) ⇒ 这几列恒为 NULL。
+--       - 保守默认 (ADMIN) 不会让客户抹掉我方成本; 乐观默认 (PORTAL) 会。
+--
+-- 【5】向后兼容 —— 老代码 (不认识这一列) 插入的行会被 DEFAULT 'ADMIN' 兜住 ⇒
+--       created_channel IS NULL **不可能发生** ⇒ 放行闸
+--       (OrderConstants.CHANNEL_PORTAL.equals(createdChannel)) 永远是「失败即安全」的。
+--
+-- 【6】上线顺序 —— 迁移**先于**代码发布 (纯加列, 老代码不受影响)。
+--       回滚: 本轮**不写**回滚脚本 (仓库既有迁移都没有 down 脚本);
+--       真要回退就 ALTER TABLE t_order DROP COLUMN created_channel;
+--       但那会把「客户不能编辑我方代建单」这条规则一起撤掉。
+
+ALTER TABLE t_order
+    ADD COLUMN created_channel VARCHAR(16) NOT NULL DEFAULT 'ADMIN'
+        COMMENT '建单来源: ADMIN(管理端建单) / PORTAL(门户自助建单)';

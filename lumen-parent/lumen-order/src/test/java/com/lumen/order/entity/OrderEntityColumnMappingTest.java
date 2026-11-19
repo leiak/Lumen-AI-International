@@ -14,7 +14,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 三个实体的「字段 → 列名」推导结果必须与本文件里的 **V42 列清单快照** 一一对应 (Iteration 4.6).
+ * 三个实体的「字段 → 列名」推导结果必须与本文件里的 **V42 + V45 列清单快照** 一一对应 (Iteration 4.6 / 4.8).
  *
  * <p><b>为什么要锁这一层。</b> MyBatis-Plus 按驼峰转下划线推导列名
  * ({@code MybatisConfiguration} 构造器里把 {@code mapUnderscoreToCamelCase} 置为 true,
@@ -35,8 +35,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class OrderEntityColumnMappingTest {
 
     @Test
-    @DisplayName("t_order 实体推导的列名与 V42 列清单快照一致")
-    void orderColumnsMatchV42() {
+    @DisplayName("t_order 实体推导的列名与 V42 + V45 列清单快照一致")
+    void orderColumnsMatchV42AndV45() {
         assertThat(columnsOf(Order.class)).containsExactlyInAnyOrder(
                 "id",
                 "tenant_id", "created_at", "updated_at", "deleted", "version",
@@ -53,7 +53,7 @@ class OrderEntityColumnMappingTest {
                 "inquiry_id", "quotation_id",
                 "cancel_reason", "close_reason", "void_reason",
                 "submitted_at", "confirmed_at", "delivered_at", "settled_at", "closed_at",
-                "remark", "created_by", "updated_by");
+                "remark", "created_by", "updated_by", "created_channel");
     }
 
     @Test
