@@ -162,8 +162,8 @@ public class OrderServiceImpl implements OrderService {
         // requireServiceItems / requireEnums / requireNumerics / applyHeader /
         // applyCreateDefaults / applyUpdateOverrides) —— 这里转一次, 不改它们的签名
         // (改签名会牵动 create / createInternal / createForCustomer 三条建单路径)。
-        // createInternal 同样收 CreateOrderRequest, 但它另有两个入参 (customerIdOverride /
-        // status), 所以不在这 7 个之列。
+        // createInternal 同样收 CreateOrderRequest, 但它另有三个入参 (customerIdOverride /
+        // status / channel), 所以不在这 7 个之列。
         // customerId 填**库里原值**: 客户归属不是可编辑字段。
         CreateOrderRequest asCreate = new CreateOrderRequest(
                 order.getCustomerId(),
