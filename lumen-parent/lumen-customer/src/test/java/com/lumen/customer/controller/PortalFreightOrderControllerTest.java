@@ -96,7 +96,8 @@ class PortalFreightOrderControllerTest {
         assertThat(item.isMandatory()).isEqualTo(1);
         assertThat(item.source()).isEqualTo("INTERNAL");
         assertThat(item.remark()).isEqualTo("整柜");
-        // 41 个组件里除 serviceItems 外的 40 个原样保留
+        // withServiceItems: 41 个组件里除 serviceItems 外的 40 个原样保留
+        // (此处抽查 orderNo / customerId / orderStatus / allowedNextStates / cargo)
         assertThat(got.orderNo()).isEqualTo("ORD-20261110-000001");
         assertThat(got.customerId()).isEqualTo(CUSTOMER_ID);
         assertThat(got.orderStatus()).isEqualTo("DRAFT");
@@ -588,9 +589,13 @@ class PortalFreightOrderControllerTest {
      * 41 个组件各给一个<b>可区分</b>的哨兵值 —— 同类型的组件也用不同的值,
      * 这样「按位置传参写反」一定被下面的断言抓到。
      *
-     * <p><b>注意</b>: {@code "S-NN"} 是<b>冻结的叶子值标签</b>, <b>不是</b>组件位置号
-     * (例: {@code "S-37"} 就在 {@code // 38 cargo} 那一行的 cargo 列表里, 且
-     * {@code "S-38"} 也在同一个列表里)。<b>不要</b>把它们「修正」成与位置对齐 ——
+     * <p><b>注意</b>: 这些标签分两类, <b>两类都不能动</b> ——
+     * <b>顶层标量</b>组件 (位置 1–37) 的字符串哨兵恰好与位置号一一对应
+     * ({@code "S-02"} 在位置 2 … {@code "S-29"} 在位置 29; 唯一例外是
+     * {@code createdChannel} 用 {@code "S-CH"}); 而<b>嵌套</b>的 {@code "S-NN"}
+     * (cargo / serviceItems / allowedNextStates 列表内部的那些) 是<b>叶子值标签</b>,
+     * 与组件位置<b>无关</b> —— 例如 {@code "S-37"} 与 {@code "S-38"} <b>都在</b>
+     * {@code // 38 cargo} 那一行的 cargo 列表里。<b>不要</b>把它们「修正」成与位置对齐 ——
      * 一改就会出现重复值, 哨兵测试直接失效。
      */
     private static OrderDetailView sentinelDetail() {
