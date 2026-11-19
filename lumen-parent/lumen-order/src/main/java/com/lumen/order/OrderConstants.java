@@ -210,7 +210,13 @@ public final class OrderConstants {
      */
     public static final String CHANNEL_PORTAL = "PORTAL";
 
-    /** 建单来源的全部合法取值 —— 与上面的标量常量同源。 */
+    /**
+     * 建单来源的全部合法取值 —— 与上面的标量常量同源。
+     *
+     * <p><b>本词表不参与校验</b> —— 放行闸写成 {@code CHANNEL_PORTAL.equals(...)}
+     * (失败即安全), 库里出现词表外的值也不拦 (见 4.8 规格)。
+     * 本 List 的作用是**文档 + 将来可能的展示/筛选口径**, 不是运行时断言的依据。
+     */
     public static final List<String> CHANNELS = List.of(CHANNEL_ADMIN, CHANNEL_PORTAL);
 
     // ------------------------------------------------------------------ 其它

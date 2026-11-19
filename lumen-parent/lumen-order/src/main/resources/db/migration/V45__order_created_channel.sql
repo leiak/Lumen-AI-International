@@ -19,11 +19,15 @@
 -- 失败长什么样 / 查出来 > 0 怎么办  (运维可执行)
 -- =============================================================
 --
--- 【1】前置自检 —— 本迁移是**纯加列**, 不碰任何既有列, 没有数据前置条件:
+-- 【1】前置自检 —— 本迁移是**纯加列**, 不碰任何既有列 ⇒ 没有数据前置条件,
+--     但**必须**确认这一列还不存在 (存在 ⇒ 本迁移会撞 1060, 见【2】(a)):
 --
---       SELECT COUNT(*) FROM t_order;
+--       SELECT COUNT(*) FROM information_schema.COLUMNS
+--        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_order'
+--          AND COLUMN_NAME = 'created_channel';
 --
---     (这一条纯粹是给人看的「加列不影响存量行」—— 没有 > 0 就要处理的分支。)
+--     结果**必须为 0**。不为 0 ⇒ 这个库上有人手工加过这一列 ⇒ 先按【2】(a) 处置,
+--     别硬跑。
 --
 -- 【2】失败特征 —— 加列本身几乎不会失败。真失败一般是这三种:
 --
@@ -33,15 +37,28 @@
 --                FROM information_schema.COLUMNS
 --               WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_order'
 --                 AND COLUMN_NAME = 'created_channel';
---            若类型/默认值与本迁移一致 ⇒ 手工把这条 DDL 删掉, 然后
---              DELETE FROM flyway_schema_history WHERE version = '45' AND success = 0;
+--            若类型/默认值与本迁移一致 ⇒ 手工把这**一列**删掉:
+--
+--                 ALTER TABLE t_order DROP COLUMN created_channel;
+--
+--             然后再把下面那条失败行删掉:
+--
+--                 DELETE FROM flyway_schema_history WHERE version = '45' AND success = 0;
+--
 --            不一致 ⇒ 先手工改列, 再删那条失败行。
 --
---     (b) ERROR 1146 / 1050 之类 ⇒ 表 t_order 不存在 ⇒ 本库还没跑过 V42。
---         Flyway 按版本号顺序跑, V45 在 V42 之后, 正常不会遇到; 真遇到了先跑 V42。
+--     (b) ERROR 1146 (42S02): Table 'lumen.t_order' doesn't exist
+--         ⇒ 本库还没跑过 V42。Flyway 按版本号顺序跑, V45 在 V42 之后, 正常不会遇到;
+--         真遇到了先把 V42 跑起来。
 --
 --     (c) 磁盘满 / 锁等待超时 ⇒ ALTER 失败, **没有半应用的 DDL**
 --         (MySQL 8.0 的 ADD COLUMN 是原子的: 要么列在, 要么不在)。
+--
+--     [补充] 关于锁表时长 —— MySQL 8.0.12+ 的 InnoDB 支持 **INSTANT ADD COLUMN**:
+--         本迁移是把一列**追加在表尾**、带**常量默认值**, 满足 INSTANT 的条件
+--         ⇒ 只改元数据、不重建表, 几乎不锁表。
+--         即便因为版本/表特性退化成 INPLACE (8.0.12 之前的版本等), ADD COLUMN
+--         依然是原子的 —— **不会留下半应用的 DDL**, 失败重跑是安全的。
 --
 -- 【3】处置 —— 失败之后 Flyway 会在 flyway_schema_history 落一条失败行:
 --
@@ -79,6 +96,21 @@
 --       回滚: 本轮**不写**回滚脚本 (仓库既有迁移都没有 down 脚本);
 --       真要回退就 ALTER TABLE t_order DROP COLUMN created_channel;
 --       但那会把「客户不能编辑我方代建单」这条规则一起撤掉。
+--
+-- 【7】迁移成功后的验证 —— 跑完确认这一列落地且形状正确:
+--
+--       SELECT COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, COLUMN_COMMENT
+--         FROM information_schema.COLUMNS
+--        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_order'
+--          AND COLUMN_NAME = 'created_channel';
+--
+--     期望: varchar(16) / NO / ADMIN / 建单来源: ADMIN(管理端建单) / PORTAL(门户自助建单)
+--
+--     再确认存量行都被兜住了:
+--
+--       SELECT created_channel, COUNT(*) FROM t_order GROUP BY created_channel;
+--
+--     期望: 只有一行 ADMIN (或 PORTAL —— 若这次上线前后有门户建单)。
 
 ALTER TABLE t_order
     ADD COLUMN created_channel VARCHAR(16) NOT NULL DEFAULT 'ADMIN'

@@ -31,7 +31,7 @@ import java.time.LocalDateTime;
  * 而 {@code t_order_cargo} / {@code t_order_service_item} 两张明细表也没有这两列。
  * <b>这两个字段不会被自动填充</b> —— {@code MyMetaObjectHandler.insertFill} 只填
  * {@code createdAt / updatedAt / tenantId / deleted / version}, 不填 {@code createdBy / updatedBy};
- * <b>本轮 (Task 3) 还没有接入操作人上下文</b>, service 也不给它们赋值 —— 所以这两列
+ * <b>4.6 的 Task 3 还没有接入操作人上下文</b>, service 也不给它们赋值 —— 所以这两列
  * <b>恒为 NULL</b>, 不是「忘了赋值」, 是还没做。
  *
  * <p><b>精度口径</b> —— 本表 DECIMAL 列的 scale: {@code total_qty / total_weight_kg /
@@ -94,9 +94,9 @@ public class Order extends BaseEntity {
     private LocalDateTime settledAt;
     private LocalDateTime closedAt;
     private String remark;
-    /** 创建人 —— **不会被自动填充** (见类 javadoc); 本轮 (Task 3) 恒为 NULL。 */
+    /** 创建人 —— **不会被自动填充** (见类 javadoc); 4.6 的 Task 3 恒为 NULL。 */
     private Long createdBy;
-    /** 最后修改人 —— **不会被自动填充** (见类 javadoc); 本轮 (Task 3) 恒为 NULL。 */
+    /** 最后修改人 —— **不会被自动填充** (见类 javadoc); 4.6 的 Task 3 恒为 NULL。 */
     private Long updatedBy;
 
     /**
