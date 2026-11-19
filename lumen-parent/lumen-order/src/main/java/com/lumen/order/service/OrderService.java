@@ -64,10 +64,16 @@ public interface OrderService {
     OrderView createForCustomer(Long customerId, CreateOrderRequest request);
 
     /**
-     * 门户端编辑 (归属校验 + 状态闸 + 状态机无关)。
+     * 门户端编辑 (归属校验 + 来源闸 + 状态闸 + 状态机无关)。
      *
      * <p>归属不符 → {@code ORDER_NOT_FOUND} (404), 不泄露「存在但不属于你」。
      * 状态不可编辑 → {@code ORDER_NOT_EDITABLE} (409) —— 门户自助编辑只允许 {@code DRAFT}。
+     *
+     * <p><b>来源闸 → {@code ORDER_NOT_EDITABLE} (409_102)</b> —— 我方代建的单
+     * (created_channel = ADMIN) 客户改不了: 客户自助编辑走「删旧行 + 插新行」,
+     * 内部成本字段 (supplier_id / cost_amount) 客户送不回来 ⇒ 改一次就永久丢失。
+     * 闸在 service 层 (OrderServiceImpl.requirePortalChannel), 管理端编辑**不受**此限制。
+     * 来源闸**先于**状态闸。
      */
     OrderDetailView updateOwned(Long id, Long customerId, UpdateOrderRequest request);
 

@@ -158,69 +158,6 @@ public class OrderServiceImpl implements OrderService {
                 "当前状态 " + order.getOrderStatus() + " 不可编辑");
     }
 
-    /**
-     * 编辑的唯一实现 —— 「闸 + 写」共用同一次读。
-     *
-     * <p><b>为什么必须共用同一次读</b> —— 旧实现是「闸读一次 → {@code update()} 里又读一次」,
-     * 两道闸之间隔了一次读 ⇒ 两道闸可能判的是**不同版本**的单:
-     * 门户那道闸判的是 {@code PORTAL_EDITABLE_STATES} (只有 DRAFT),
-     * 而真正守门的是 {@code update()} 里那道更宽的 {@code EDITABLE_STATES}
-     * (DRAFT / PENDING_CONFIRM)。在 MySQL 默认的 REPEATABLE READ 下,
-     * 第二次读拿到的是同一个快照, 所以问题被乐观锁顶掉了 (409_103);
-     * <b>但一旦隔离级别改成 READ COMMITTED, 第二次读会看到新的 PENDING_CONFIRM,
-     * 而它属管理端的 EDITABLE_STATES ⇒ 门户的 DRAFT 闸被绕过, 单子真的被改了。</b>
-     *
-     * <p>现在闸与写看的是**同一个** {@code order} 实例, 闸与写之间**没有任何一次重读**
-     * ⇒ 「只能编辑 DRAFT」在**任何隔离级别下**都是硬保证。
-     * 并发的状态变更仍会被乐观锁顶掉 (409_103) —— 因为状态一变, version 必变。
-     *
-     * @param order               已经读出来、归属/来源都已校验过的那一行 (调用方负责读)
-     * @param allowedStates       允许编辑的状态集合 (管理端 EDITABLE_STATES /
-     *                           门户 PORTAL_EDITABLE_STATES)
-     * @param notEditableMessage  闸不放行时的消息 (调用方拼, 因为它要带上状态名)
-     */
-    private OrderDetailView updateInternal(Order order, UpdateOrderRequest request,
-                                            List<String> allowedStates, String notEditableMessage) {
-        if (!allowedStates.contains(order.getOrderStatus())) {
-            throw new OrderException(OrderErrorCode.ORDER_NOT_EDITABLE, notEditableMessage);
-        }
-        // 本类里**以 CreateOrderRequest 作为请求入参**的私有 helper 共 7 个 (requireCargo /
-        // requireServiceItems / requireEnums / requireNumerics / applyHeader /
-        // applyCreateDefaults / applyUpdateOverrides) —— 这里转一次, 不改它们的签名
-        // (改签名会牵动 create / createInternal / createForCustomer 三条建单路径)。
-        // createInternal 同样收 CreateOrderRequest, 但它另有三个入参 (customerIdOverride /
-        // status / channel), 所以不在这 7 个之列。
-        // customerId 填**库里原值**: 客户归属不是可编辑字段。
-        CreateOrderRequest asCreate = new CreateOrderRequest(
-                order.getCustomerId(),
-                request.businessType(), request.tradeDirection(), request.incoterms(),
-                request.serviceType(), request.originAddress(), request.destAddress(),
-                request.cargoReadyDate(), request.etd(), request.eta(),
-                request.containerQty(), request.containerTypeCode(),
-                request.marksAndNos(), request.cargoDescription(), request.isOversized(),
-                request.temperatureRange(), request.settlementCurrency(), request.remark(),
-                request.cargo(), request.serviceItems());
-
-        List<CargoRequest> cargo = requireCargo(asCreate);
-        List<ServiceItemRequest> items = requireServiceItems(asCreate);
-        requireServiceItemNames(items);
-        requireEnums(asCreate);
-        requireNumerics(asCreate);
-        // 聚合同样在写库之前算 (与建单路径同一口径)
-        CargoAggregate summary = aggregateCargo(cargo);
-
-        applyHeader(order, asCreate);
-        applyUpdateOverrides(order, asCreate);
-        int rows = orderMapper.updateById(order);
-        if (rows == 0) {
-            throw new OrderException(OrderErrorCode.ORDER_CONFLICT,
-                    "委托单已被他人修改, 请刷新后重试");
-        }
-
-        replaceChildren(order, cargo, items, summary);
-        return get(order.getId());
-    }
-
     @Override
     public PageResult<OrderView> page(long current, long size, String status, Long customerId,
                                        String orderNo, String businessType) {
@@ -319,16 +256,13 @@ public class OrderServiceImpl implements OrderService {
      * (改了会抹掉我方的供应商与成本额)。来源闸**先于**状态闸。
      *
      * <p><b>⚠️ 闸与写共用同一次读 (4.8 起不再是 TOCTOU)</b> ——
-     * 归属、来源、状态三道闸判的都是**同一个** {@code order} 实例,
-     * 写入用的也是它 ⇒ 闸与写之间**没有任何一次重读**。
-     * 旧实现是「闸读一次 → {@code update()} 里又读一次」, 两道闸可能判的是不同版本的单;
-     * 在 READ COMMITTED 下第二次读能看到新的 {@code PENDING_CONFIRM},
-     * 而它属管理端的 {@code EDITABLE_STATES} ⇒ 门户的 DRAFT 闸会被绕过。
-     * 现在第二次读没了, 那条路不存在了。
+     * 归属、来源、状态三道闸判的都是**同一个** {@code order} 实例, 写入用的也是它
+     * ⇒ 闸与写之间**没有任何一次重读**。
+     * (为什么必须这样, 见 {@link #updateInternal(Order, UpdateOrderRequest, List, String)} 的 javadoc。)
      *
      * <p><b>但乐观锁仍挡不住「陈旧表单覆盖」</b> —— 客户打开表单 → 销售改过 → 客户提交,
      * 客户端不能传 version, 那次提交会成功。要真 CAS 得把 version 进 DTO 由客户端回传 ——
-     * 属独立切片 (见 4.8 spec §七 第 5 条)。
+     * 属独立切片 (见 4.8 spec §七 第 5 条 —— 那里登记的是管理端路径的同一局限, 门户路径同理)。
      */
     @Override
     @Transactional
@@ -541,6 +475,74 @@ public class OrderServiceImpl implements OrderService {
 
         replaceChildren(order, cargo, items, summary);
         return toView(order);
+    }
+
+    /**
+     * 编辑的唯一实现 —— 「闸 + 写」共用同一次读。
+     *
+     * <p><b>为什么必须共用同一次读</b> —— 旧实现是「闸读一次 → {@code update()} 里又读一次」,
+     * 两道闸之间隔了一次读 ⇒ 两道闸可能判的是**不同版本**的单:
+     * 门户那道闸判的是 {@code PORTAL_EDITABLE_STATES} (只有 DRAFT),
+     * 而真正守门的是 {@code update()} 里那道更宽的 {@code EDITABLE_STATES}
+     * (DRAFT / PENDING_CONFIRM)。在 MySQL 默认的 REPEATABLE READ 下,
+     * 第二次读拿到的是同一个快照, 所以问题被乐观锁顶掉了 (409_103);
+     * <b>但一旦隔离级别改成 READ COMMITTED, 第二次读会看到新的 PENDING_CONFIRM,
+     * 而它属管理端的 EDITABLE_STATES ⇒ 门户的 DRAFT 闸被绕过, 单子真的被改了。</b>
+     *
+     * <p>现在闸与写看的是**同一个** {@code order} 实例, 闸与写之间**没有任何一次重读**
+     * ⇒ 「只能编辑 DRAFT」在**任何隔离级别下**都是硬保证。
+     * 并发的状态变更仍会被乐观锁顶掉 (409_103) —— 因为状态一变, version 必变。
+     *
+     * @param order               已经读出来的那一行 (调用方负责读: 门户路径已校验归属与来源,
+     *                           管理端两者都不校验 —— 我方不受来源闸限制)
+     * @param allowedStates       允许编辑的状态集合 (管理端 EDITABLE_STATES /
+     *                           门户 PORTAL_EDITABLE_STATES)
+     * @param notEditableMessage  闸不放行时的消息 (调用方拼, 因为它要带上状态名)
+     */
+    private OrderDetailView updateInternal(Order order, UpdateOrderRequest request,
+                                            List<String> allowedStates, String notEditableMessage) {
+        // 状态为 null 一律按「不可编辑」处理 —— allowedStates 是 List.of(...),
+        // ImmutableCollections.contains(null) 抛 NPE ⇒ 走 GlobalExceptionHandler 的
+        // catch-all 就成了 HTTP 500, 与本仓「不该是 500」的硬口径冲突。
+        String status = order.getOrderStatus();
+        if (status == null || !allowedStates.contains(status)) {
+            throw new OrderException(OrderErrorCode.ORDER_NOT_EDITABLE, notEditableMessage);
+        }
+        // 本类里**以 CreateOrderRequest 作为请求入参**的私有 helper 共 7 个 (requireCargo /
+        // requireServiceItems / requireEnums / requireNumerics / applyHeader /
+        // applyCreateDefaults / applyUpdateOverrides) —— 这里转一次, 不改它们的签名
+        // (改签名会牵动 create / createInternal / createForCustomer 三条建单路径)。
+        // createInternal 同样收 CreateOrderRequest, 但它另有三个入参 (customerIdOverride /
+        // status / channel), 所以不在这 7 个之列。
+        // customerId 填**库里原值**: 客户归属不是可编辑字段。
+        CreateOrderRequest asCreate = new CreateOrderRequest(
+                order.getCustomerId(),
+                request.businessType(), request.tradeDirection(), request.incoterms(),
+                request.serviceType(), request.originAddress(), request.destAddress(),
+                request.cargoReadyDate(), request.etd(), request.eta(),
+                request.containerQty(), request.containerTypeCode(),
+                request.marksAndNos(), request.cargoDescription(), request.isOversized(),
+                request.temperatureRange(), request.settlementCurrency(), request.remark(),
+                request.cargo(), request.serviceItems());
+
+        List<CargoRequest> cargo = requireCargo(asCreate);
+        List<ServiceItemRequest> items = requireServiceItems(asCreate);
+        requireServiceItemNames(items);
+        requireEnums(asCreate);
+        requireNumerics(asCreate);
+        // 聚合同样在写库之前算 (与建单路径同一口径)
+        CargoAggregate summary = aggregateCargo(cargo);
+
+        applyHeader(order, asCreate);
+        applyUpdateOverrides(order, asCreate);
+        int rows = orderMapper.updateById(order);
+        if (rows == 0) {
+            throw new OrderException(OrderErrorCode.ORDER_CONFLICT,
+                    "委托单已被他人修改, 请刷新后重试");
+        }
+
+        replaceChildren(order, cargo, items, summary);
+        return get(order.getId());
     }
 
     /**
@@ -1104,7 +1106,15 @@ public class OrderServiceImpl implements OrderService {
      * <p><b>闸在 service 层, 不在 controller</b> —— service 是执行点, controller 只是适配器。
      *
      * <p><b>方向是「失败即安全」</b> —— 判据是 {@code CHANNEL_PORTAL.equals(...)}:
-     * 任何**不等于** PORTAL 的值 (含 null、含词表外的乱值) 一律不放行。
+     * 任何**不等于** PORTAL 的值一律不放行。
+     * ({@code t_order.created_channel} 是 {@code NOT NULL DEFAULT 'ADMIN'}, 且全仓只有两个写入点
+     * —— 生产代码的 {@code createInternal} 与 IT 的 fixture —— 所以现实里到这道闸的只有
+     * ADMIN / PORTAL 两种值; 判据写成 {@code equals} 而不是 {@code ==}, 是为了让
+     * 「来源未知」时也落在**不放行**的那一侧。)
+     *
+     * <p>(错误消息固定是「该委托单由我方代建, 无法自助编辑, 请联系客服修改」——
+     * 对 null 或词表外的乱值来说这句话不精确, 但改消息会波及下游的测试与前端提示,
+     * 本轮**不改**。)
      */
     private void requirePortalChannel(Order order) {
         if (OrderConstants.CHANNEL_PORTAL.equals(order.getCreatedChannel())) {

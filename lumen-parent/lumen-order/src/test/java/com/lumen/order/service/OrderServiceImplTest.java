@@ -1484,6 +1484,10 @@ class OrderServiceImplTest {
         assertThat(ex.getErrorCode()).isEqualTo(OrderErrorCode.ORDER_NOT_EDITABLE);
         // 409 而不是 400 —— 状态冲突是冲突, 不是参数错
         assertThat(ex.getErrorCode().getHttpStatus()).isEqualTo(409);
+        // 正向断言消息 —— 来源闸与状态闸**同码位** (409_102), 只断言码位的话,
+        // 两条用户可见的消息互换也不会有任何测试变红; 而 Task 7 的前端正要靠
+        // createdChannel 区分「状态不可改」与「我方代建」这两种提示。
+        assertThat(ex.getMessage()).contains("不可自助编辑");
         verify(orderMapper, never()).updateById(any(Order.class));
         // 明细行也不许动 —— 编辑是「删旧行 + 插新行」, 闸没过就一行都不许删
         verify(cargoMapper, never()).delete(any(LambdaQueryWrapper.class));
@@ -1595,7 +1599,12 @@ class OrderServiceImplTest {
         service.updateOwned(100L, 42L, updateRequest(null, null));
 
         // 一次编辑发**两条** UPDATE: 头部 + replaceChildren 的聚合回写 (所以是 2 次, 不是 1 次)
-        verify(orderMapper, times(2)).updateById(any(Order.class));
+        ArgumentCaptor<Order> captor = ArgumentCaptor.forClass(Order.class);
+        verify(orderMapper, times(2)).updateById(captor.capture());
+        // 编辑**不**能把建单来源改掉 —— 来源是「客户能不能自助编辑」的依据;
+        // 哪天编辑路径上 set 了它, 我方代建的单就会被客户改掉 (内部成本被抹)。
+        assertThat(captor.getAllValues().get(0).getCreatedChannel())
+                .isEqualTo(OrderConstants.CHANNEL_PORTAL);
         verify(cargoMapper).insert(any(OrderCargo.class));
         verify(serviceItemMapper).insert(any(OrderServiceItem.class));
     }
@@ -1623,6 +1632,25 @@ class OrderServiceImplTest {
         assertThat(ex.getErrorCode()).isEqualTo(OrderErrorCode.ORDER_NOT_EDITABLE);
         assertThat(ex.getMessage()).contains("由我方代建");
         assertThat(ex.getMessage()).doesNotContain("不可自助编辑");
+    }
+
+    /**
+     * 4.8 — 来源闸的方向是「失败即安全」: **来源不是 PORTAL 的值一律不放行**,
+     * 哪怕它是词表外的乱值 (created_channel 没有 CHECK 约束, 乱值能落库)。
+     */
+    @Test
+    @DisplayName("updateOwned: 建单来源是词表外的乱值 → ORDER_NOT_EDITABLE, 且一行都不写")
+    void updateOwned_unknownChannel_throwsNotEditableAndWritesNothing() {
+        Order o = editableOrder("CNY", 0);
+        o.setCreatedChannel("GHOST");   // 词表外
+        when(orderMapper.selectById(100L)).thenReturn(o);
+
+        OrderException ex = catchThrowableOfType(
+                () -> service.updateOwned(100L, 42L, updateRequest(null, null)), OrderException.class);
+
+        assertThat(ex).isNotNull();
+        assertThat(ex.getErrorCode()).isEqualTo(OrderErrorCode.ORDER_NOT_EDITABLE);
+        verify(orderMapper, never()).updateById(any(Order.class));
     }
 
     /**
