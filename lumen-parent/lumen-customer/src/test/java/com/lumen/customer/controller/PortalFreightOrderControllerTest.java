@@ -96,7 +96,7 @@ class PortalFreightOrderControllerTest {
         assertThat(item.isMandatory()).isEqualTo(1);
         assertThat(item.source()).isEqualTo("INTERNAL");
         assertThat(item.remark()).isEqualTo("整柜");
-        // 详情的其它 40 个组件原样保留
+        // 41 个组件里除 serviceItems 外的 40 个原样保留
         assertThat(got.orderNo()).isEqualTo("ORD-20261110-000001");
         assertThat(got.customerId()).isEqualTo(CUSTOMER_ID);
         assertThat(got.orderStatus()).isEqualTo("DRAFT");
@@ -219,7 +219,7 @@ class PortalFreightOrderControllerTest {
 
         OrderDetailView copy = original.withServiceItems(newItems);
 
-        // --- 40 个组件逐一等于原值 (serviceItems 除外) ---
+        // --- 41 个组件里除 serviceItems 外的 40 个逐一等于原值 ---
         assertThat(copy.id()).isEqualTo(original.id());
         assertThat(copy.orderNo()).isEqualTo(original.orderNo());
         assertThat(copy.customerId()).isEqualTo(original.customerId());
@@ -276,7 +276,7 @@ class PortalFreightOrderControllerTest {
 
         OrderDetailView copy = original.withAllowedNextStates(newStates);
 
-        // --- 40 个组件逐一等于原值 (allowedNextStates 除外) ---
+        // --- 41 个组件里除 allowedNextStates 外的 40 个逐一等于原值 ---
         assertThat(copy.id()).isEqualTo(original.id());
         assertThat(copy.orderNo()).isEqualTo(original.orderNo());
         assertThat(copy.customerId()).isEqualTo(original.customerId());
@@ -319,6 +319,63 @@ class PortalFreightOrderControllerTest {
         assertThat(copy.editable()).isEqualTo(original.editable());
         // --- 被替换的那一个 ---
         assertThat(copy.allowedNextStates()).isEqualTo(newStates);
+    }
+
+    /**
+     * <b>哨兵测试</b> —— {@code OrderDetailView.withEditable} 同样是按<b>位置</b>
+     * 复制 41 个组件。门户端靠它收窄 editable (4.8 起还要叠一道来源闸),
+     * 一旦位置串了, 门户拿到的整张单字段错位 (单号 / 状态 / 时间戳全错),
+     * 编译器查不出来。
+     */
+    @Test
+    void withEditable_sentinel_keepsAllOther40Components() {
+        OrderDetailView original = sentinelDetail();
+
+        OrderDetailView copy = original.withEditable(false);
+
+        // --- 41 个组件里除 editable 外的 40 个逐一等于原值 ---
+        assertThat(copy.id()).isEqualTo(original.id());
+        assertThat(copy.orderNo()).isEqualTo(original.orderNo());
+        assertThat(copy.customerId()).isEqualTo(original.customerId());
+        assertThat(copy.businessType()).isEqualTo(original.businessType());
+        assertThat(copy.tradeDirection()).isEqualTo(original.tradeDirection());
+        assertThat(copy.incoterms()).isEqualTo(original.incoterms());
+        assertThat(copy.serviceType()).isEqualTo(original.serviceType());
+        assertThat(copy.originAddress()).isEqualTo(original.originAddress());
+        assertThat(copy.destAddress()).isEqualTo(original.destAddress());
+        assertThat(copy.totalQty()).isEqualByComparingTo(original.totalQty());
+        assertThat(copy.totalWeightKg()).isEqualByComparingTo(original.totalWeightKg());
+        assertThat(copy.totalVolumeCbm()).isEqualByComparingTo(original.totalVolumeCbm());
+        assertThat(copy.orderStatus()).isEqualTo(original.orderStatus());
+        assertThat(copy.settlementCurrency()).isEqualTo(original.settlementCurrency());
+        assertThat(copy.etd()).isEqualTo(original.etd());
+        assertThat(copy.eta()).isEqualTo(original.eta());
+        assertThat(copy.createdAt()).isEqualTo(original.createdAt());
+        assertThat(copy.cargoReadyDate()).isEqualTo(original.cargoReadyDate());
+        assertThat(copy.containerQty()).isEqualTo(original.containerQty());
+        assertThat(copy.containerTypeCode()).isEqualTo(original.containerTypeCode());
+        assertThat(copy.marksAndNos()).isEqualTo(original.marksAndNos());
+        assertThat(copy.cargoDescription()).isEqualTo(original.cargoDescription());
+        assertThat(copy.isDangerous()).isEqualTo(original.isDangerous());
+        assertThat(copy.isOversized()).isEqualTo(original.isOversized());
+        assertThat(copy.temperatureRange()).isEqualTo(original.temperatureRange());
+        assertThat(copy.remark()).isEqualTo(original.remark());
+        assertThat(copy.cancelReason()).isEqualTo(original.cancelReason());
+        assertThat(copy.closeReason()).isEqualTo(original.closeReason());
+        assertThat(copy.voidReason()).isEqualTo(original.voidReason());
+        assertThat(copy.submittedAt()).isEqualTo(original.submittedAt());
+        assertThat(copy.confirmedAt()).isEqualTo(original.confirmedAt());
+        assertThat(copy.deliveredAt()).isEqualTo(original.deliveredAt());
+        assertThat(copy.settledAt()).isEqualTo(original.settledAt());
+        assertThat(copy.closedAt()).isEqualTo(original.closedAt());
+        assertThat(copy.createdBy()).isEqualTo(original.createdBy());
+        assertThat(copy.updatedBy()).isEqualTo(original.updatedBy());
+        assertThat(copy.createdChannel()).isEqualTo(original.createdChannel());
+        assertThat(copy.cargo()).isEqualTo(original.cargo());
+        assertThat(copy.serviceItems()).isEqualTo(original.serviceItems());
+        assertThat(copy.allowedNextStates()).isEqualTo(original.allowedNextStates());
+        // --- 被替换的那一个 ---
+        assertThat(copy.editable()).isFalse();
     }
 
     /**
@@ -530,6 +587,11 @@ class PortalFreightOrderControllerTest {
     /**
      * 41 个组件各给一个<b>可区分</b>的哨兵值 —— 同类型的组件也用不同的值,
      * 这样「按位置传参写反」一定被下面的断言抓到。
+     *
+     * <p><b>注意</b>: {@code "S-NN"} 是<b>冻结的叶子值标签</b>, <b>不是</b>组件位置号
+     * (例: {@code "S-37"} 就在 {@code // 38 cargo} 那一行的 cargo 列表里, 且
+     * {@code "S-38"} 也在同一个列表里)。<b>不要</b>把它们「修正」成与位置对齐 ——
+     * 一改就会出现重复值, 哨兵测试直接失效。
      */
     private static OrderDetailView sentinelDetail() {
         return new OrderDetailView(
