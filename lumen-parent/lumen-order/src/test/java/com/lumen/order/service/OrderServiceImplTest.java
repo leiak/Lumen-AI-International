@@ -1508,7 +1508,8 @@ class OrderServiceImplTest {
     /**
      * 管理端建单 → 落 {@code created_channel = 'ADMIN'}。
      *
-     * <p>断言要落在**插入那一刻**的实体上 —— 事后看同一个实例会被后续的聚合回写改写。
+     * <p>断言要落在**插入那一刻**的实体上 —— 事后看同一个实例, 它的合计值会被
+     * 后续的聚合回写改写 (来源字段本身不会被改, 但插桩取值更贴近「写进库的那一刻」)。
      */
     @Test
     @DisplayName("create: 落库 created_channel = ADMIN (管理端建单)")

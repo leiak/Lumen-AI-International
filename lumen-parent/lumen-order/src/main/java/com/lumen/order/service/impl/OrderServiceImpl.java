@@ -491,13 +491,15 @@ public class OrderServiceImpl implements OrderService {
     // ------------------------------------------------------------ 内部
 
     /**
+     * @param request            建单请求 (字段与 {@code CreateOrderRequest} 一一对应)。
      * @param customerIdOverride 非空时**覆盖** {@code request.customerId()} (门户端路径);
      *                           为空时用 {@code request.customerId()} (管理端路径)。
+     * @param status             建单后的初始状态 (建单路径恒为 {@code STATUS_DRAFT})。
      * @param channel            建单来源 —— {@code CHANNEL_ADMIN}(管理端建单) /
      *                           {@code CHANNEL_PORTAL}(门户自助建单)。
-     *                           <b>只有门户自建的单客户才能自助编辑</b>:
+     *                           <b>它决定这张单客户能不能自助编辑</b>:
      *                           门户的编辑是「删旧行 + 插新行」, 内部成本字段客户送不回来
-     *                           ⇒ 客户改一次我方代建的单, 成本就永久丢失。
+     *                           ⇒ <b>我方代建的单不能由客户自助改</b> (成本会永久丢失)。
      */
     private OrderView createInternal(CreateOrderRequest request, Long customerIdOverride, String status,
                                      String channel) {
@@ -522,8 +524,9 @@ public class OrderServiceImpl implements OrderService {
         applyCreateDefaults(order, request);
         order.setOrderNo(numberGenerator.generate(OrderConstants.NUMBER_RULE_CODE));
         order.setOrderStatus(status);
-        // 建单来源 —— 全仓对 t_order 的 INSERT 只有这一条 (orderMapper.insert),
+        // 建单来源 —— **生产代码**里对 t_order 的 INSERT 只有这一条 (orderMapper.insert),
         // 所以这里是**唯一**能给它赋值的地方
+        // (测试代码里有裸 JDBC 的 INSERT INTO t_order —— 那些落在 V45 的 DEFAULT 'ADMIN' 上)
         order.setCreatedChannel(channel);
         orderMapper.insert(order);
 
