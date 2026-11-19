@@ -117,6 +117,7 @@ class OrderControllerTest {
                 null,                           // closedAt
                 null,                           // createdBy
                 null,                           // updatedBy
+                null,                           // createdChannel (4.8)
                 List.of(),                      // cargo
                 List.of(),                      // serviceItems
                 List.of(OrderConstants.STATUS_PENDING_CONFIRM), // allowedNextStates
@@ -324,6 +325,7 @@ class OrderControllerTest {
                 null,                           // closedAt
                 null,                           // createdBy
                 null,                           // updatedBy
+                null,                           // createdChannel (4.8)
                 List.of(),                      // cargo
                 List.of(),                      // serviceItems
                 List.of(),                      // allowedNextStates

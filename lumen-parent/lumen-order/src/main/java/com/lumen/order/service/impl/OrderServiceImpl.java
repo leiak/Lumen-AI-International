@@ -1113,6 +1113,8 @@ public class OrderServiceImpl implements OrderService {
                 o.getCancelReason(), o.getCloseReason(), o.getVoidReason(),
                 o.getSubmittedAt(), o.getConfirmedAt(), o.getDeliveredAt(),
                 o.getSettledAt(), o.getClosedAt(), o.getCreatedBy(), o.getUpdatedBy(),
+                // 4.8 — 建单来源 (门户靠它区分「我方代建」)
+                o.getCreatedChannel(),
                 cargoViews, itemViews, allowedNextStates(o.getOrderStatus()),
                 // 4.7 — 可编辑标志 (管理端口径: DRAFT / PENDING_CONFIRM)
                 OrderConstants.EDITABLE_STATES.contains(o.getOrderStatus()));

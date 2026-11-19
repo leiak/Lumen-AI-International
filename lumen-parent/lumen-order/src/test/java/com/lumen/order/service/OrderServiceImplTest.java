@@ -1485,4 +1485,23 @@ class OrderServiceImplTest {
         verify(cargoMapper, never()).delete(any(LambdaQueryWrapper.class));
         verify(serviceItemMapper, never()).delete(any(LambdaQueryWrapper.class));
     }
+
+    // ------------------------------------------------------------ 建单来源 (4.8)
+
+    /**
+     * 详情视图必须带回 {@code createdChannel} —— 门户靠它区分「这张单是我方代建的」。
+     *
+     * <p>前端**不自己判来源** (那等于在前端复制一份后端口径), 后端下发什么就是什么。
+     */
+    @Test
+    @DisplayName("get: 详情视图带回建单来源 createdChannel")
+    void get_carriesCreatedChannel() {
+        Order o = editableOrder("CNY", 0);
+        o.setCreatedChannel(OrderConstants.CHANNEL_PORTAL);
+        when(orderMapper.selectById(100L)).thenReturn(o);
+
+        OrderDetailView got = service.get(100L);
+
+        assertThat(got.createdChannel()).isEqualTo(OrderConstants.CHANNEL_PORTAL);
+    }
 }

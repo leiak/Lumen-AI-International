@@ -37,7 +37,7 @@ import static org.mockito.Mockito.when;
  *
  * <p><b>为什么本类必须存在</b> —— 计划 Step 7 原本打算不写单测, 把门户 6 个端点
  * 的行为全推给 Task 8 的 IT。但<b>读出侧的内部成本裁剪</b>是靠
- * {@code OrderDetailView.withServiceItems} (40 个组件<b>按位置</b>复制) 实现的 ——
+ * {@code OrderDetailView.withServiceItems} (41 个组件<b>按位置</b>复制) 实现的 ——
  * 位置传错编译器查不出来, 而且 Task 8 的 IT 跑在 bootstrap 全栈上, 慢且贵。
  * 所以这里用<b>哨兵值</b>把「按位置传参」这件事钉死。
  *
@@ -96,7 +96,7 @@ class PortalFreightOrderControllerTest {
         assertThat(item.isMandatory()).isEqualTo(1);
         assertThat(item.source()).isEqualTo("INTERNAL");
         assertThat(item.remark()).isEqualTo("整柜");
-        // 详情的其它 39 个组件原样保留
+        // 详情的其它 40 个组件原样保留
         assertThat(got.orderNo()).isEqualTo("ORD-20261110-000001");
         assertThat(got.customerId()).isEqualTo(CUSTOMER_ID);
         assertThat(got.orderStatus()).isEqualTo("DRAFT");
@@ -204,13 +204,13 @@ class PortalFreightOrderControllerTest {
 
     /**
      * <b>哨兵测试</b> —— {@code OrderDetailView.withServiceItems} 按<b>位置</b>复制
-     * 40 个组件, 同类型参数传错位置编译器查不出来 (全是 String / LocalDateTime)。
+     * 41 个组件, 同类型参数传错位置编译器查不出来 (全是 String / LocalDateTime)。
      * 所以给每个组件一个<b>可区分</b>的哨兵值 (同类型的也不同), 复制后逐一断言。
      *
      * <p>这条测试在「把 businessType 与 tradeDirection 写反」时必须转红。
      */
     @Test
-    void withServiceItems_sentinel_keepsAllOther39Components() {
+    void withServiceItems_sentinel_keepsAllOther40Components() {
         OrderDetailView original = sentinelDetail();
         List<ServiceItemView> newItems = List.of(
                 new ServiceItemView(9001L, "OCEAN_FREIGHT", "海运费", "FREIGHT", "PER_CONTAINER",
@@ -219,7 +219,7 @@ class PortalFreightOrderControllerTest {
 
         OrderDetailView copy = original.withServiceItems(newItems);
 
-        // --- 39 个组件逐一等于原值 (serviceItems 除外) ---
+        // --- 40 个组件逐一等于原值 (serviceItems 除外) ---
         assertThat(copy.id()).isEqualTo(original.id());
         assertThat(copy.orderNo()).isEqualTo(original.orderNo());
         assertThat(copy.customerId()).isEqualTo(original.customerId());
@@ -256,6 +256,7 @@ class PortalFreightOrderControllerTest {
         assertThat(copy.closedAt()).isEqualTo(original.closedAt());
         assertThat(copy.createdBy()).isEqualTo(original.createdBy());
         assertThat(copy.updatedBy()).isEqualTo(original.updatedBy());
+        assertThat(copy.createdChannel()).isEqualTo(original.createdChannel());
         assertThat(copy.cargo()).isEqualTo(original.cargo());
         assertThat(copy.allowedNextStates()).isEqualTo(original.allowedNextStates());
         assertThat(copy.editable()).isEqualTo(original.editable());
@@ -265,17 +266,17 @@ class PortalFreightOrderControllerTest {
 
     /**
      * <b>哨兵测试</b> —— {@code OrderDetailView.withAllowedNextStates} 同样是按<b>位置</b>
-     * 复制 40 个组件。门户端靠它收窄 allowedNextStates, 一旦位置串了,
+     * 复制 41 个组件。门户端靠它收窄 allowedNextStates, 一旦位置串了,
      * 客户看到的单子就会缺字段 (订单号 / 状态 / 时间戳全错), 编译器查不出来。
      */
     @Test
-    void withAllowedNextStates_sentinel_keepsAllOther39Components() {
+    void withAllowedNextStates_sentinel_keepsAllOther40Components() {
         OrderDetailView original = sentinelDetail();
         List<String> newStates = List.of("CANCELLED");
 
         OrderDetailView copy = original.withAllowedNextStates(newStates);
 
-        // --- 39 个组件逐一等于原值 (allowedNextStates 除外) ---
+        // --- 40 个组件逐一等于原值 (allowedNextStates 除外) ---
         assertThat(copy.id()).isEqualTo(original.id());
         assertThat(copy.orderNo()).isEqualTo(original.orderNo());
         assertThat(copy.customerId()).isEqualTo(original.customerId());
@@ -312,6 +313,7 @@ class PortalFreightOrderControllerTest {
         assertThat(copy.closedAt()).isEqualTo(original.closedAt());
         assertThat(copy.createdBy()).isEqualTo(original.createdBy());
         assertThat(copy.updatedBy()).isEqualTo(original.updatedBy());
+        assertThat(copy.createdChannel()).isEqualTo(original.createdChannel());
         assertThat(copy.cargo()).isEqualTo(original.cargo());
         assertThat(copy.serviceItems()).isEqualTo(original.serviceItems());
         assertThat(copy.editable()).isEqualTo(original.editable());
@@ -488,6 +490,13 @@ class PortalFreightOrderControllerTest {
 
     /** 指定状态的详情 —— allowedNextStates 由参数给 (模拟 StateMachineEngine 的出边)。 */
     private static OrderDetailView detailWithStatus(String status, List<String> allowedNextStates) {
+        // 门户自建的单 —— 建单来源 PORTAL (4.8 起门户视图的 editable 要求「DRAFT 且门户自建」)
+        return detailWithStatusAndChannel(status, allowedNextStates, OrderConstants.CHANNEL_PORTAL);
+    }
+
+    /** 同上, 但指定建单来源 —— ADMIN = 我方代建 (4.8)。 */
+    private static OrderDetailView detailWithStatusAndChannel(String status, List<String> allowedNextStates,
+                                                               String channel) {
         return new OrderDetailView(
                 1L, "ORD-20261110-000001", CUSTOMER_ID,
                 "SEA", "IMPORT", "FOB", "DOOR_TO_DOOR",
@@ -502,6 +511,7 @@ class PortalFreightOrderControllerTest {
                 "门户自建单", null, null, null,
                 null, null, null, null, null,
                 7L, 7L,
+                channel,
                 List.of(new CargoView(5001L, "钢材", "STEEL", "7208", "STEEL_COIL",
                         new BigDecimal("2"), "卷", new BigDecimal("1000.00"),
                         new BigDecimal("980.00"), new BigDecimal("5.00"),
@@ -518,7 +528,7 @@ class PortalFreightOrderControllerTest {
     }
 
     /**
-     * 40 个组件各给一个<b>可区分</b>的哨兵值 —— 同类型的组件也用不同的值,
+     * 41 个组件各给一个<b>可区分</b>的哨兵值 —— 同类型的组件也用不同的值,
      * 这样「按位置传参写反」一定被下面的断言抓到。
      */
     private static OrderDetailView sentinelDetail() {
@@ -559,17 +569,18 @@ class PortalFreightOrderControllerTest {
                 LocalDateTime.of(2026, 1, 20, 15, 35),   // 34 closedAt
                 135L,                          // 35 createdBy
                 136L,                          // 36 updatedBy
+                "S-CH",                        // 37 createdChannel (4.8 新增)
                 List.of(new CargoView(5001L, "S-37", "S-38", "S-39", "S-40",
                         new BigDecimal("41.1"), "S-42", new BigDecimal("43.3"),
                         new BigDecimal("44.4"), new BigDecimal("45.5"),
                         new BigDecimal("46.6"), new BigDecimal("47.7"), new BigDecimal("48.8"),
                         49, new BigDecimal("50.50"), "S-51", "S-52", "S-53",
-                        54, "S-55", "S-56", "S-57")),   // 37 cargo
+                        54, "S-55", "S-56", "S-57")),   // 38 cargo
                 List.of(new ServiceItemView(9001L, "S-58", "S-59", "S-60", "S-61",
                         new BigDecimal("62.2"), new BigDecimal("63.3"), new BigDecimal("64.4"),
-                        "S-65", 66L, new BigDecimal("67.7"), 68, "S-69", "S-70")),  // 38 serviceItems
-                List.of("S-71", "S-72"),       // 39 allowedNextStates
-                true);                        // 40 editable
+                        "S-65", 66L, new BigDecimal("67.7"), 68, "S-69", "S-70")),  // 39 serviceItems
+                List.of("S-71", "S-72"),       // 40 allowedNextStates
+                true);                        // 41 editable
     }
 
     /** 建单端点的返回值 —— 内容对断言无影响, 只是一份合法的 OrderView。 */

@@ -61,6 +61,14 @@ public record OrderDetailView(
         LocalDateTime closedAt,
         Long createdBy,
         Long updatedBy,
+        /**
+         * 4.8 — 建单来源: {@code ADMIN}(管理端建单) / {@code PORTAL}(门户自助建单)。
+         *
+         * <p>门户端用它把「可编辑」收窄成「状态允许 <b>且</b> 门户自建」——
+         * 客户自助编辑会把我方的供应商与成本额永久抹掉 (明细是「删旧行 + 插新行」,
+         * 客户送不回成本字段)。管理端**不受**这个字段限制。
+         */
+        String createdChannel,
         List<CargoView> cargo,
         List<ServiceItemView> serviceItems,
         List<String> allowedNextStates,
@@ -69,7 +77,7 @@ public record OrderDetailView(
 ) {
 
     /**
-     * 返回一份换掉服务项的副本 —— 其余 39 个组件逐个原样保留。
+     * 返回一份换掉服务项的副本 —— 其余 40 个组件逐个原样保留。
      * 门户端用它把内部成本从服务项里摘掉 (见 ServiceItemView#withoutInternalCost)。
      */
     public OrderDetailView withServiceItems(List<ServiceItemView> newServiceItems) {
@@ -79,11 +87,11 @@ public record OrderDetailView(
                 cargoReadyDate, containerQty, containerTypeCode, marksAndNos, cargoDescription,
                 isDangerous, isOversized, temperatureRange, remark, cancelReason, closeReason,
                 voidReason, submittedAt, confirmedAt, deliveredAt, settledAt, closedAt,
-                createdBy, updatedBy, cargo, newServiceItems, allowedNextStates, editable);
+                createdBy, updatedBy, createdChannel, cargo, newServiceItems, allowedNextStates, editable);
     }
 
     /**
-     * 返回一份换掉 allowedNextStates 的副本 —— 其余 39 个组件逐个原样保留。
+     * 返回一份换掉 allowedNextStates 的副本 —— 其余 40 个组件逐个原样保留。
      *
      * <p><b>门户端用它裁掉客户看不到的内部状态</b> —— 管理端的 allowedNextStates
      * 是整张状态机的出边 (含 VOID / IN_OPERATION / SETTLED / CLOSED 这些内部动作),
@@ -97,11 +105,11 @@ public record OrderDetailView(
                 cargoReadyDate, containerQty, containerTypeCode, marksAndNos, cargoDescription,
                 isDangerous, isOversized, temperatureRange, remark, cancelReason, closeReason,
                 voidReason, submittedAt, confirmedAt, deliveredAt, settledAt, closedAt,
-                createdBy, updatedBy, cargo, serviceItems, newAllowedNextStates, editable);
+                createdBy, updatedBy, createdChannel, cargo, serviceItems, newAllowedNextStates, editable);
     }
 
     /**
-     * 返回一份换掉 editable 的副本 —— 其余 39 个组件逐个原样保留。
+     * 返回一份换掉 editable 的副本 —— 其余 40 个组件逐个原样保留。
      *
      * <p><b>门户端用它把可编辑态收窄成 DRAFT</b> —— 管理端的 editable 是
      * EDITABLE_STATES (DRAFT / PENDING_CONFIRM), 而客户自助编辑只允许 DRAFT。
@@ -113,6 +121,6 @@ public record OrderDetailView(
                 cargoReadyDate, containerQty, containerTypeCode, marksAndNos, cargoDescription,
                 isDangerous, isOversized, temperatureRange, remark, cancelReason, closeReason,
                 voidReason, submittedAt, confirmedAt, deliveredAt, settledAt, closedAt,
-                createdBy, updatedBy, cargo, serviceItems, allowedNextStates, newEditable);
+                createdBy, updatedBy, createdChannel, cargo, serviceItems, allowedNextStates, newEditable);
     }
 }
