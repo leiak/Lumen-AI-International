@@ -535,7 +535,7 @@ public class OrderServiceImpl implements OrderService {
         order.setOrderStatus(status);
         // 建单来源 —— **生产代码**里对 t_order 的 INSERT 只有这一条 (orderMapper.insert),
         // 所以这里是**唯一**能给它赋值的地方
-        // (测试代码里有裸 JDBC 的 INSERT INTO t_order —— 那些落在 V45 的 DEFAULT 'ADMIN' 上)
+        // (测试代码里的裸 JDBC INSERT 自己显式写 created_channel —— 见 PortalFreightOrderIT.seedOrder)
         order.setCreatedChannel(channel);
         orderMapper.insert(order);
 
