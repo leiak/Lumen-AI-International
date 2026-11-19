@@ -397,7 +397,7 @@ class OrderSchemaIT extends IntegrationBase {
     /**
      * 断言某张表**包含**期望的列 —— 少一列都算失败。
      *
-     * <p>注意是「包含」不是「恰好等于」: {@code t_order} 有 54 列, 本断言只锁住
+     * <p>注意是「包含」不是「恰好等于」: {@code t_order} 有 55 列, 本断言只锁住
      * 本轮真正依赖的那些 (少一列 → 建单代码直接报 Unknown column)。
      *
      * @param table          表名

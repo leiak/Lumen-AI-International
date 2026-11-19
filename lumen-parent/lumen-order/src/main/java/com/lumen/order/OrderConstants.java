@@ -206,7 +206,7 @@ public final class OrderConstants {
      *
      * <p><b>只有这一类的单客户能自助编辑</b> —— 我方代建的单客户改不了:
      * 门户的编辑是「删旧行 + 插新行」, 而内部成本字段客户送不回来 ⇒
-     * 客户改一次, 我方填的供应商与成本额就永久丢了。
+     * 客户改一次, 我方填的供应商与成本额就永久丢失。
      */
     public static final String CHANNEL_PORTAL = "PORTAL";
 
