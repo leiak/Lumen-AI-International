@@ -538,6 +538,42 @@ class PortalFreightOrderControllerTest {
         assertThat(got.editable()).isFalse();
     }
 
+    // ------------------------------------------------------------ 门户自助编辑的来源闸 (4.8)
+
+    /**
+     * 4.8 — **我方代建的单, 门户端 editable=false**。
+     *
+     * <p>客户自助编辑会把我方填的供应商与成本额永久抹掉 (明细是「删旧行 + 插新行」,
+     * 客户送不回成本字段) ⇒ 这类单客户改不了。
+     *
+     * <p>注意断的是**详情端点** —— 前端的详情页读的是 {@code GET /api/customer/freight-order/{id}}
+     * 返回的 {@code editable}, 不是编辑接口的响应。
+     */
+    @Test
+    @DisplayName("detail: 我方代建 (ADMIN) 的单 → editable=false")
+    void detail_adminCreatedOrder_returnsEditableFalse() {
+        when(orderService.getOwned(1L, CUSTOMER_ID)).thenReturn(
+                detailWithStatusAndChannel("DRAFT", List.of("PENDING_CONFIRM", "CANCELLED"),
+                        OrderConstants.CHANNEL_ADMIN));
+
+        OrderDetailView got = controller.detail(1L).getData();
+
+        assertThat(got.editable()).isFalse();
+    }
+
+    /** 门户自建的 DRAFT 单 ⇒ editable=true (来源闸不能误伤正路)。 */
+    @Test
+    @DisplayName("detail: 门户自建 (PORTAL) 的 DRAFT 单 → editable=true")
+    void detail_portalCreatedDraft_returnsEditableTrue() {
+        when(orderService.getOwned(1L, CUSTOMER_ID)).thenReturn(
+                detailWithStatusAndChannel("DRAFT", List.of("PENDING_CONFIRM", "CANCELLED"),
+                        OrderConstants.CHANNEL_PORTAL));
+
+        OrderDetailView got = controller.detail(1L).getData();
+
+        assertThat(got.editable()).isTrue();
+    }
+
     // ------------------------------------------------------------ fixtures
 
     private static OrderDetailView detailWithCost() {

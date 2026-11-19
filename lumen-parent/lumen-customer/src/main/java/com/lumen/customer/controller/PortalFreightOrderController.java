@@ -43,7 +43,7 @@ import java.util.List;
  *   <li>POST {@code /}                — {@code customer:freight_order:create} — 建单 (落 DRAFT)</li>
  *   <li>POST {@code /{id}/confirm}    — {@code customer:freight_order:confirm} — PENDING_CONFIRM → CONFIRMED</li>
  *   <li>POST {@code /{id}/cancel}     — {@code customer:freight_order:cancel}  — DRAFT / PENDING_CONFIRM → CANCELLED</li>
- *   <li>PUT  {@code /{id}}            — {@code customer:freight_order:update}  — 客户自助编辑 (仅 DRAFT)</li>
+ *   <li>PUT  {@code /{id}}            — {@code customer:freight_order:update}  — 客户自助编辑 (DRAFT 且门户自建)</li>
  * </ol>
  *
  * <p><b>客户能自助撤单的状态只有 {@code DRAFT} / {@code PENDING_CONFIRM}</b> ——
@@ -63,6 +63,12 @@ import java.util.List;
  * <p><b>门户自助编辑只允许 {@code DRAFT}</b> (4.7) —— {@code PENDING_CONFIRM}
  * 是「已提交待客户确认」, 销售手上已经有一版; 客户此刻改动会让销售手上的版本失效。
  * 销售把单 {@code return} 回 {@code DRAFT} 后, 客户才能再改。
+ *
+ * <p><b>而且只允许客户自己在门户建的单</b> (4.8) —— 「状态是 {@code DRAFT}」**不够**:
+ * 客户自助编辑走的是「删旧行 + 插新行」, 我方填的供应商与成本额客户送不回来
+ * ⇒ 客户改一次**我方代建**的单, 我方的成本数据就永久丢失。来源闸在 service 层
+ * ({@code OrderServiceImpl.requirePortalChannel}), 下发给前端的 editable 口径见
+ * {@code toPortalView}。
  *
  * <p><b>归属边界</b>: customerId 一律来自 {@link PortalIdentity#requireCounterpartyId()},
  * <b>绝不从 body / query 读</b>。跨客户访问一律 404 (不泄露存在性)。
@@ -153,7 +159,7 @@ public class PortalFreightOrderController {
     }
 
     // ================================================================
-    //  6. PUT /{id} — 客户自助编辑 (仅 DRAFT)
+    //  6. PUT /{id} — 客户自助编辑 (DRAFT 且门户自建)
     // ================================================================
 
     @PutMapping("/{id}")
@@ -237,22 +243,30 @@ public class PortalFreightOrderController {
      * ({@code OrderServiceImpl.replaceChildren}), 请求里没带的字段**会被抹掉**。
      * 由此分出两类丢失, 严重程度完全不同:
      *
-     * <p><b>(一) 无条件丢失 —— 服务项的 {@code supplierId} / {@code costAmount}。</b>
+     * <p><b>(一) 客户送不回来的丢失 —— 服务项的 {@code supplierId} / {@code costAmount}。</b>
      * 读出侧 {@code toPortalView} 把这两个字段裁成 null (客户看不到),
      * 前端 TS 类型 {@code FreightOrderServiceItem} 里<b>压根没有这两个字段</b>
      * (门户侧不会有), 写入侧 {@code stripInternalCost} 又强制置 null ——
-     * <b>客户没有任何途径把它们送回来</b>。而 {@code replaceChildren} 是先删后插,
-     * 所以管理端建的单一旦被客户自助编辑一次, 我方的供应商与成本额<b>就此丢失</b>,
-     * 且不可恢复。管理端编辑没这个问题 (管理端读得到这两个字段, 能原样回传)。
+     * <b>客户没有任何途径把它们送回来</b>。而 {@code replaceChildren} 是先删后插
+     * ⇒ 只要走到这条路, 我方的供应商与成本额<b>就此丢失</b>, 且不可恢复。
+     * 管理端编辑没这个问题 (管理端读得到这两个字段, 能原样回传)。
      *
      * <p><b>(二) 条件丢失 —— 货物三件套 {@code cargoValue} / {@code model} / 尺寸。</b>
      * 这三个字段在 {@code FreightOrderCargo} 里真实存在, 门户**读得出来**,
      * 所以只要前端「整行回传」就<b>不会丢</b>; 只有前端不回传才会丢。
      *
-     * <p><b>为什么 (一) 值得单独点名</b> —— 门户列表按 customerId 过滤、不区分谁建的,
-     * 所以**管理端建的委托单客户也能编辑**。客户只改了地址, 我方的成本数据就没了。
-     * 「客户自助编辑」与「管理端建单的客户数据保护」两个诉求在当前实现下是冲突的,
-     * 本轮不改行为 (属已知项, 见计划文件), 这里只把事实写清楚。
+     * <p><b>(一) 在 4.8 之后不再是「无条件丢失」</b> —— 门户自助编辑多了一道**来源闸**:
+     * 只有客户自己在门户建的单 ({@code t_order.created_channel = 'PORTAL'}) 才能自助编辑;
+     * 我方代建的单客户改不了 (闸在 service 层: {@code OrderServiceImpl.requirePortalChannel})。
+     * ⇒ 管理端建的委托单, 客户的编辑请求被 409_102 拒掉, 我方填的供应商与成本额**原样保住**。
+     *
+     * <p>门户**自建**的单仍然会重写明细 —— 但那类单的内部成本在**客户建单时**就是空的
+     * (门户侧压根没有这两个字段), 所以「丢失」的是 0。
+     *
+     * <p><b>⚠️ 但「门户自建」不等于「永远不会丢成本」</b> —— 来源闸只认建单来源,
+     * 不看后来有没有被补料: 我方在管理端给这类单补上供应商与成本额之后,
+     * 客户再自助编辑一次, 那两个字段<b>照样被抹掉</b>。
+     * (要根治得让管理端编辑保留我方已填的内部成本, 属独立切片。)
      */
     private UpdateOrderRequest toUpdateRequest(PortalFreightOrderRequest req) {
         return new UpdateOrderRequest(
@@ -284,10 +298,20 @@ public class PortalFreightOrderController {
      *
      * <p><b>第二件: 收窄 allowedNextStates</b> —— 见 {@link #portalNextStates(String)}。
      *
-     * <p><b>第三件 (4.7): 收窄 editable</b> —— 管理端的 editable 是
+     * <p><b>第三件 (4.7 / 4.8): 收窄 editable</b> —— 管理端的 editable 是
      * {@code EDITABLE_STATES} (DRAFT / PENDING_CONFIRM), 门户的自助编辑只允许 DRAFT。
      * 「能不能编辑」由后端下发, 前端不自己判状态 —— 前端自己判就等于复制一份状态口径,
      * 漏改就会出现「亮着编辑按钮、点下去 409」。
+     *
+     * <p><b>4.8 再加一道来源闸</b> —— 「状态是 DRAFT」**不够**:
+     * 客户自助编辑会走 {@code replaceChildren} (删旧行 + 插新行), 而内部成本字段
+     * ({@code supplier_id} / {@code cost_amount}) 客户送不回来
+     * ⇒ 客户改一次**我方代建**的单, 我方填的供应商与成本额就永久丢失。
+     * 所以 editable 收窄成「状态允许 <b>且</b> 建单来源是 PORTAL」。
+     *
+     * <p>⇒ 门户拿到 {@code editable=false} 的单有**两类原因**: 状态不允许 / 我方代建。
+     * 响应里的 {@code createdChannel} 就是区分这两类的依据
+     * (前端可据此显示「我方代建, 请联系客服」的提示)。
      *
      * <p>列表端点不需要这一步 —— 它返回的是 {@code OrderView}, 压根没有成本字段。
      */
@@ -298,7 +322,10 @@ public class PortalFreightOrderController {
         return detail.withServiceItems(items)
                 .withAllowedNextStates(portalNextStates(detail.orderStatus()))
                 // 4.7 — 门户自助编辑只允许 DRAFT (管理端是 DRAFT / PENDING_CONFIRM)
-                .withEditable(OrderConstants.PORTAL_EDITABLE_STATES.contains(detail.orderStatus()));
+                // 4.8 — 再加一道来源闸: 只有客户自己在门户建的单才能自助编辑
+                // (客户改一次我方代建的单, 我方填的供应商与成本额就被永久抹掉)
+                .withEditable(OrderConstants.PORTAL_EDITABLE_STATES.contains(detail.orderStatus())
+                        && OrderConstants.CHANNEL_PORTAL.equals(detail.createdChannel()));
     }
 
     /**
