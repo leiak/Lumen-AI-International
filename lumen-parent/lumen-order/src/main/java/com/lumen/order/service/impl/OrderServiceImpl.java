@@ -100,7 +100,8 @@ public class OrderServiceImpl implements OrderService {
     @Override
     @Transactional
     public OrderView create(CreateOrderRequest request) {
-        return createInternal(request, null, OrderConstants.STATUS_DRAFT);
+        return createInternal(request, null, OrderConstants.STATUS_DRAFT,
+                OrderConstants.CHANNEL_ADMIN);
     }
 
     /**
@@ -271,7 +272,8 @@ public class OrderServiceImpl implements OrderService {
         if (customerId == null) {
             throw new OrderException(OrderErrorCode.CUSTOMER_NOT_FOUND, "缺少客户身份");
         }
-        return createInternal(request, customerId, OrderConstants.STATUS_DRAFT);
+        return createInternal(request, customerId, OrderConstants.STATUS_DRAFT,
+                OrderConstants.CHANNEL_PORTAL);
     }
 
     /**
@@ -491,8 +493,14 @@ public class OrderServiceImpl implements OrderService {
     /**
      * @param customerIdOverride 非空时**覆盖** {@code request.customerId()} (门户端路径);
      *                           为空时用 {@code request.customerId()} (管理端路径)。
+     * @param channel            建单来源 —— {@code CHANNEL_ADMIN}(管理端建单) /
+     *                           {@code CHANNEL_PORTAL}(门户自助建单)。
+     *                           <b>只有门户自建的单客户才能自助编辑</b>:
+     *                           门户的编辑是「删旧行 + 插新行」, 内部成本字段客户送不回来
+     *                           ⇒ 客户改一次我方代建的单, 成本就永久丢失。
      */
-    private OrderView createInternal(CreateOrderRequest request, Long customerIdOverride, String status) {
+    private OrderView createInternal(CreateOrderRequest request, Long customerIdOverride, String status,
+                                     String channel) {
         List<CargoRequest> cargo = requireCargo(request);
         List<ServiceItemRequest> items = requireServiceItems(request);
         requireServiceItemNames(items);
@@ -514,6 +522,9 @@ public class OrderServiceImpl implements OrderService {
         applyCreateDefaults(order, request);
         order.setOrderNo(numberGenerator.generate(OrderConstants.NUMBER_RULE_CODE));
         order.setOrderStatus(status);
+        // 建单来源 —— 全仓对 t_order 的 INSERT 只有这一条 (orderMapper.insert),
+        // 所以这里是**唯一**能给它赋值的地方
+        order.setCreatedChannel(channel);
         orderMapper.insert(order);
 
         replaceChildren(order, cargo, items, summary);

@@ -1504,4 +1504,42 @@ class OrderServiceImplTest {
 
         assertThat(got.createdChannel()).isEqualTo(OrderConstants.CHANNEL_PORTAL);
     }
+
+    /**
+     * 管理端建单 → 落 {@code created_channel = 'ADMIN'}。
+     *
+     * <p>断言要落在**插入那一刻**的实体上 —— 事后看同一个实例会被后续的聚合回写改写。
+     */
+    @Test
+    @DisplayName("create: 落库 created_channel = ADMIN (管理端建单)")
+    void create_stampsAdminChannel() {
+        AtomicReference<String> channelAtInsert = new AtomicReference<>();
+        when(orderMapper.insert(any(Order.class))).thenAnswer(inv -> {
+            Order o = inv.getArgument(0);
+            o.setId(100L);
+            channelAtInsert.set(o.getCreatedChannel());
+            return 1;
+        });
+
+        service.create(sampleRequest());
+
+        assertThat(channelAtInsert.get()).isEqualTo(OrderConstants.CHANNEL_ADMIN);
+    }
+
+    /** 门户自助建单 → 落 {@code created_channel = 'PORTAL'}。 */
+    @Test
+    @DisplayName("createForCustomer: 落库 created_channel = PORTAL (门户自助建单)")
+    void createForCustomer_stampsPortalChannel() {
+        AtomicReference<String> channelAtInsert = new AtomicReference<>();
+        when(orderMapper.insert(any(Order.class))).thenAnswer(inv -> {
+            Order o = inv.getArgument(0);
+            o.setId(100L);
+            channelAtInsert.set(o.getCreatedChannel());
+            return 1;
+        });
+
+        service.createForCustomer(42L, sampleRequest());
+
+        assertThat(channelAtInsert.get()).isEqualTo(OrderConstants.CHANNEL_PORTAL);
+    }
 }
