@@ -199,6 +199,10 @@ class OrderServiceImplTest {
         // 少了它, 下面那条「版本接力」的链在单测里根本不会发生 (mapper 是 mock,
         // MP 的 OptimisticLockerInnerInterceptor 压根没跑)。
         o.setVersion(0);
+        // 建单来源 —— 门户自建。
+        // ⚠️ 这条**必须**加: 4.8 起门户编辑多了一道「来源闸」, 若这里的实体没有来源,
+        // 门户侧的用例会因**来源闸**而变绿 (而不是因它真正要测的那道闸) —— 那是假绿。
+        o.setCreatedChannel(OrderConstants.CHANNEL_PORTAL);
         return o;
     }
 
@@ -1542,5 +1546,152 @@ class OrderServiceImplTest {
         service.createForCustomer(42L, sampleRequest());
 
         assertThat(channelAtInsert.get()).isEqualTo(OrderConstants.CHANNEL_PORTAL);
+    }
+
+    // ------------------------------------------------------------ 门户编辑的两道闸 (4.8)
+
+    /**
+     * 4.8 — **来源闸**: 我方代建的单客户改不了。
+     *
+     * <p>为什么是硬闸: 门户的编辑是「删旧行 + 插新行」({@code replaceChildren}),
+     * 而内部成本字段 ({@code supplier_id} / {@code cost_amount}) 客户**送不回来**
+     * ⇒ 客户改一次, 我方填的供应商与成本额就**永久丢失**。
+     *
+     * <p>闸没过 ⇒ **一行都不写**（头部 UPDATE、明细软删、明细插入, 一个都不许发生）。
+     */
+    @Test
+    @DisplayName("updateOwned: 我方代建 (ADMIN) 的单 → ORDER_NOT_EDITABLE, 且一行都不写")
+    void updateOwned_adminCreatedOrder_throwsNotEditableAndWritesNothing() {
+        Order o = editableOrder("CNY", 0);
+        o.setCreatedChannel(OrderConstants.CHANNEL_ADMIN);
+        when(orderMapper.selectById(100L)).thenReturn(o);
+
+        OrderException ex = catchThrowableOfType(
+                () -> service.updateOwned(100L, 42L, updateRequest(null, null)), OrderException.class);
+
+        assertThat(ex).isNotNull();
+        assertThat(ex.getErrorCode()).isEqualTo(OrderErrorCode.ORDER_NOT_EDITABLE);
+        assertThat(ex.getMessage()).contains("由我方代建");
+        // 一行都不写 —— 内部成本绝不能被抹掉
+        verify(orderMapper, never()).updateById(any(Order.class));
+        verify(cargoMapper, never()).delete(any(LambdaQueryWrapper.class));
+        verify(serviceItemMapper, never()).delete(any(LambdaQueryWrapper.class));
+        verify(cargoMapper, never()).insert(any(OrderCargo.class));
+        verify(serviceItemMapper, never()).insert(any(OrderServiceItem.class));
+    }
+
+    /**
+     * 4.8 — 门户自建的 DRAFT 单 ⇒ 门户**能**编辑（正向路不能被来源闸误伤）。
+     */
+    @Test
+    @DisplayName("updateOwned: 门户自建的 DRAFT 单 → 放行, 明细被重写")
+    void updateOwned_portalCreatedDraft_isAllowed() {
+        Order o = editableOrder("CNY", 0);
+        o.setCreatedChannel(OrderConstants.CHANNEL_PORTAL);
+        when(orderMapper.selectById(100L)).thenReturn(o);
+        when(cargoMapper.insert(any(OrderCargo.class))).thenReturn(1);
+        when(serviceItemMapper.insert(any(OrderServiceItem.class))).thenReturn(1);
+
+        service.updateOwned(100L, 42L, updateRequest(null, null));
+
+        // 一次编辑发**两条** UPDATE: 头部 + replaceChildren 的聚合回写 (所以是 2 次, 不是 1 次)
+        verify(orderMapper, times(2)).updateById(any(Order.class));
+        verify(cargoMapper).insert(any(OrderCargo.class));
+        verify(serviceItemMapper).insert(any(OrderServiceItem.class));
+    }
+
+    /**
+     * 4.8 — **来源闸优先于状态闸**。
+     *
+     * <p>一张「我方代建 + PENDING_CONFIRM」的单, 报的是**来源**那句
+     * （「该委托单由我方代建, 无法自助编辑, 请联系客服修改」）——
+     * 因为对客户而言「请联系客服」才是可行动的信息, 而「当前状态 X 不可自助编辑」
+     * 在一张本来也改不了的单上是废话。
+     */
+    @Test
+    @DisplayName("updateOwned: 我方代建的单即使状态也不可编辑, 报的仍是来源那句")
+    void updateOwned_sourceGateWins_overStateGate() {
+        Order o = editableOrder("CNY", 0);
+        o.setOrderStatus(OrderConstants.STATUS_PENDING_CONFIRM);
+        o.setCreatedChannel(OrderConstants.CHANNEL_ADMIN);
+        when(orderMapper.selectById(100L)).thenReturn(o);
+
+        OrderException ex = catchThrowableOfType(
+                () -> service.updateOwned(100L, 42L, updateRequest(null, null)), OrderException.class);
+
+        assertThat(ex).isNotNull();
+        assertThat(ex.getErrorCode()).isEqualTo(OrderErrorCode.ORDER_NOT_EDITABLE);
+        assertThat(ex.getMessage()).contains("由我方代建");
+        assertThat(ex.getMessage()).doesNotContain("不可自助编辑");
+    }
+
+    /**
+     * 4.8 — **TOCTOU 回归锁 (本轮最核心的一条)**。
+     *
+     * <p><b>不能用「selectById 被调了几次」来锁</b> —— 路径末尾还有一次 {@code get(id)}
+     * (拼返回视图用), 计数既脆又表达不到点子上。用「两次读返回不同状态」制造竞态:
+     *
+     * <ul>
+     *   <li>第 1 次读 = {@code DRAFT} / v5 —— <b>闸看到的那一份</b>;</li>
+     *   <li>第 2 次读 = {@code PENDING_CONFIRM} / v6 —— 末尾 {@code get(id)} 用的那一份
+     *       (旧实现里它会是「闸之后又读了一次」拿到的那一份)。</li>
+     * </ul>
+     *
+     * <p><b>旧实现必然红</b>: 旧实现闸读一次 → {@code update()} 里又读一次 ⇒ 写库的是
+     * 第 2 次读那份 ({@code PENDING_CONFIRM} / v6) ⇒ 下面两条断言都红 ——
+     * 等价于「门户的 DRAFT 闸被绕过、单子被改了」这个缺陷本身。
+     */
+    @Test
+    @DisplayName("updateOwned: 闸与写必须看同一份快照 (TOCTOU 回归锁)")
+    void updateOwned_gateAndWriteShareTheSameSnapshot() {
+        Order draft = editableOrder("CNY", 0);
+        draft.setId(9L);
+        draft.setCustomerId(1L);
+        draft.setVersion(5);
+        Order submitted = editableOrder("CNY", 0);
+        submitted.setId(9L);
+        submitted.setCustomerId(1L);
+        submitted.setOrderStatus(OrderConstants.STATUS_PENDING_CONFIRM);
+        submitted.setVersion(6);
+        // 第 1 次读 = 闸看到的 (DRAFT / v5); 第 2 次读 = 末尾 get(id) 用的 (PENDING_CONFIRM / v6)
+        when(orderMapper.selectById(9L)).thenReturn(draft, submitted);
+        when(cargoMapper.insert(any(OrderCargo.class))).thenReturn(1);
+        when(serviceItemMapper.insert(any(OrderServiceItem.class))).thenReturn(1);
+
+        service.updateOwned(9L, 1L, updateRequest(null, null));
+
+        // 一次编辑发两条 UPDATE: 第 0 条 = 头部, 第 1 条 = replaceChildren 的聚合回写
+        ArgumentCaptor<Order> captor = ArgumentCaptor.forClass(Order.class);
+        verify(orderMapper, times(2)).updateById(captor.capture());
+        List<Order> written = captor.getAllValues();
+        // 写库的必须是**闸看到的那一份**
+        assertThat(written.get(0).getOrderStatus()).isEqualTo(OrderConstants.STATUS_DRAFT);
+        assertThat(written.get(0).getVersion()).isEqualTo(5);
+    }
+
+    /**
+     * 4.8 — 管理端编辑路径**同样**是「闸与写共用同一次读」。
+     *
+     * <p>管理端不受「来源闸」限制 (我方要能改门户建的单), 但「闸与写同读」这条不变式一样成立。
+     */
+    @Test
+    @DisplayName("update: 管理端的闸与写也共用同一次读")
+    void update_gateAndWriteShareTheSameSnapshot() {
+        Order draft = editableOrder("CNY", 0);
+        draft.setVersion(5);
+        Order submitted = editableOrder("CNY", 0);
+        submitted.setOrderStatus(OrderConstants.STATUS_PENDING_CONFIRM);
+        submitted.setVersion(6);
+        when(orderMapper.selectById(100L)).thenReturn(draft, submitted);
+        when(cargoMapper.insert(any(OrderCargo.class))).thenReturn(1);
+        when(serviceItemMapper.insert(any(OrderServiceItem.class))).thenReturn(1);
+
+        service.update(100L, updateRequest(null, null));
+
+        ArgumentCaptor<Order> captor = ArgumentCaptor.forClass(Order.class);
+        verify(orderMapper, times(2)).updateById(captor.capture());
+        List<Order> written = captor.getAllValues();
+        assertThat(written.get(0).getOrderStatus()).isEqualTo(OrderConstants.STATUS_DRAFT);
+        assertThat(written.get(0).getVersion()).isEqualTo(5);
     }
 }

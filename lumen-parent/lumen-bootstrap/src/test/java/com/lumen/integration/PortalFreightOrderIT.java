@@ -1,6 +1,7 @@
 package com.lumen.integration;
 
 import com.lumen.common.api.R;
+import com.lumen.order.OrderConstants;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -500,19 +501,31 @@ class PortalFreightOrderIT extends IntegrationBase {
     /**
      * 预置一条指定状态的委托单 (含 1 条货物 + 1 条服务项)。
      *
+     * <p><b>建单来源默认 PORTAL</b> —— 4.8 起门户编辑多了一道「来源闸」,
+     * 而本方法直接 INSERT {@code t_order}: 不显式写 {@code created_channel} 的话,
+     * 新列的 {@code DEFAULT 'ADMIN'} 会把 seed 出来的单全变成「我方代建」
+     * ⇒ 门户编辑的既有用例会因**来源闸**而 409 (而不是 200)。
+     * 所以这里默认 PORTAL。
+     *
      * <p>服务项上带 {@code supplier_id=999} / {@code cost_amount=800} ——
      * 让「门户读出侧抹掉内部成本」这条断言有东西可抹 (库里确实有值)。
      * 金额 amount=1000 让 confirm 的 {@code requirePositiveAmount} 守卫能过。
      */
     private Long seedOrder(long customerId, String status) {
+        return seedOrder(customerId, status, OrderConstants.CHANNEL_PORTAL);
+    }
+
+    /** 指定建单来源的 seed —— {@code CHANNEL_ADMIN} = 我方代建 (4.8)。 */
+    private Long seedOrder(long customerId, String status, String channel) {
         long id = nextId();
         jdbc.update(
             "INSERT INTO t_order (id, tenant_id, order_no, business_type, customer_id, trade_direction, "
                 + " incoterms, service_type, order_status, settlement_currency, total_qty, total_weight_kg, "
-                + " total_volume_cbm, is_dangerous, is_oversized, created_at, updated_at, deleted, version) "
+                + " total_volume_cbm, is_dangerous, is_oversized, created_channel, created_at, updated_at, "
+                + " deleted, version) "
                 + "VALUES (?, 1, ?, 'OCEAN_FCL', ?, 'EXPORT', 'FOB', 'D2D', ?, 'CNY', 10, 100, 12.5, "
-                + " 0, 0, NOW(), NOW(), 0, 1)",
-            id, "ORD-IT-" + id, customerId, status);
+                + " 0, 0, ?, NOW(), NOW(), 0, 1)",
+            id, "ORD-IT-" + id, customerId, status, channel);
         jdbc.update(
             "INSERT INTO t_order_cargo (id, tenant_id, order_id, cargo_name_cn, pkg_type, pkg_qty, unit, "
                 + " weight_kg, volume_cbm, is_stackable, is_dangerous, created_at, updated_at, deleted, version) "

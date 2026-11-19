@@ -154,9 +154,35 @@ public class OrderServiceImpl implements OrderService {
     @Transactional
     public OrderDetailView update(Long id, UpdateOrderRequest request) {
         Order order = requireOrder(id);
-        if (!OrderConstants.EDITABLE_STATES.contains(order.getOrderStatus())) {
-            throw new OrderException(OrderErrorCode.ORDER_NOT_EDITABLE,
-                    "当前状态 " + order.getOrderStatus() + " 不可编辑");
+        return updateInternal(order, request, OrderConstants.EDITABLE_STATES,
+                "当前状态 " + order.getOrderStatus() + " 不可编辑");
+    }
+
+    /**
+     * 编辑的唯一实现 —— 「闸 + 写」共用同一次读。
+     *
+     * <p><b>为什么必须共用同一次读</b> —— 旧实现是「闸读一次 → {@code update()} 里又读一次」,
+     * 两道闸之间隔了一次读 ⇒ 两道闸可能判的是**不同版本**的单:
+     * 门户那道闸判的是 {@code PORTAL_EDITABLE_STATES} (只有 DRAFT),
+     * 而真正守门的是 {@code update()} 里那道更宽的 {@code EDITABLE_STATES}
+     * (DRAFT / PENDING_CONFIRM)。在 MySQL 默认的 REPEATABLE READ 下,
+     * 第二次读拿到的是同一个快照, 所以问题被乐观锁顶掉了 (409_103);
+     * <b>但一旦隔离级别改成 READ COMMITTED, 第二次读会看到新的 PENDING_CONFIRM,
+     * 而它属管理端的 EDITABLE_STATES ⇒ 门户的 DRAFT 闸被绕过, 单子真的被改了。</b>
+     *
+     * <p>现在闸与写看的是**同一个** {@code order} 实例, 闸与写之间**没有任何一次重读**
+     * ⇒ 「只能编辑 DRAFT」在**任何隔离级别下**都是硬保证。
+     * 并发的状态变更仍会被乐观锁顶掉 (409_103) —— 因为状态一变, version 必变。
+     *
+     * @param order               已经读出来、归属/来源都已校验过的那一行 (调用方负责读)
+     * @param allowedStates       允许编辑的状态集合 (管理端 EDITABLE_STATES /
+     *                           门户 PORTAL_EDITABLE_STATES)
+     * @param notEditableMessage  闸不放行时的消息 (调用方拼, 因为它要带上状态名)
+     */
+    private OrderDetailView updateInternal(Order order, UpdateOrderRequest request,
+                                            List<String> allowedStates, String notEditableMessage) {
+        if (!allowedStates.contains(order.getOrderStatus())) {
+            throw new OrderException(OrderErrorCode.ORDER_NOT_EDITABLE, notEditableMessage);
         }
         // 本类里**以 CreateOrderRequest 作为请求入参**的私有 helper 共 7 个 (requireCargo /
         // requireServiceItems / requireEnums / requireNumerics / applyHeader /
@@ -192,7 +218,7 @@ public class OrderServiceImpl implements OrderService {
         }
 
         replaceChildren(order, cargo, items, summary);
-        return get(id);
+        return get(order.getId());
     }
 
     @Override
@@ -277,10 +303,10 @@ public class OrderServiceImpl implements OrderService {
     }
 
     /**
-     * 门户端编辑 (归属校验 + 状态闸 + 状态机无关)。
+     * 门户端编辑 (归属校验 + 来源闸 + 状态闸 + 状态机无关)。
      *
-     * <p><b>不复制一份「编辑」的逻辑</b> —— 本方法只加**两道门户专属的闸**,
-     * 真正的写入仍走管理端那条 {@link #update(Long, UpdateOrderRequest)} 路径:
+     * <p><b>不复制一份「编辑」的逻辑</b> —— 本方法只加**门户专属的闸**,
+     * 真正的写入走 {@link #updateInternal(Order, UpdateOrderRequest, List, String)}:
      * 「编辑」只有一份实现, 乐观锁、枚举校验、数值校验、子表重写都在那一处。
      *
      * <p><b>归属不符 → {@code ORDER_NOT_FOUND} (404)</b> —— 不能泄露
@@ -289,47 +315,30 @@ public class OrderServiceImpl implements OrderService {
      * <p><b>状态不可编辑 → {@code ORDER_NOT_EDITABLE} (409)</b> —— 门户自助编辑
      * 只允许 {@code DRAFT}。
      *
-     * <p><b>⚠️ 状态闸与写入之间有两次读 (TOCTOU) —— 这里写明边界, 别把它当原子闸。</b>
-     * 门户这道闸读的是<b>第一次</b> {@code selectById} 的状态; 而真正的写入
-     * {@link #update(Long, UpdateOrderRequest)} 里<b>又读了一次</b> ({@code requireOrder})。
-     * 两次读之间状态可能被改 (例如销售并发把单 submit 成 {@code PENDING_CONFIRM}):
+     * <p><b>来源闸 → {@code ORDER_NOT_EDITABLE} (409)</b> —— 我方代建的单客户改不了
+     * (改了会抹掉我方的供应商与成本额)。来源闸**先于**状态闸。
      *
-     * <ul>
-     *   <li><b>MySQL 默认 REPEATABLE READ</b> (本仓所有 yml 里<b>没有</b>配
-     *       {@code transaction-isolation}, 走 MySQL 默认) —— 同一事务里的第二次读
-     *       拿到的是<b>同一个快照</b>, 看到的还是旧状态 {@code DRAFT}。于是
-     *       {@code update()} 里那道 {@code EDITABLE_STATES} 闸照样放行,
-     *       但头部 UPDATE 的乐观锁 ({@code @Version}) 用的也是这个快照里的旧 version
-     *       → 库里 version 已被并发提交顶掉 → UPDATE 命中 0 行 →
-     *       {@link OrderErrorCode#ORDER_CONFLICT} (409_103)。<b>结果是订单没被改</b>,
-     *       客户拿到一个「已被他人修改」的冲突提示。</li>
-     *   <li><b>若将来把隔离级别调成 READ COMMITTED</b> —— 第二次读会看到新的
-     *       {@code PENDING_CONFIRM}; 而 {@code PENDING_CONFIRM ∈ EDITABLE_STATES}
-     *       (管理端可编辑), 所以那道闸<b>也放行</b>; 乐观锁同样放行 (version 取的是
-     *       最新值)。<b>结果是真的把一张非 DRAFT 的单改了</b> —— 门户的
-     *       {@code DRAFT} 闸被绕过去了。</li>
-     * </ul>
+     * <p><b>⚠️ 闸与写共用同一次读 (4.8 起不再是 TOCTOU)</b> ——
+     * 归属、来源、状态三道闸判的都是**同一个** {@code order} 实例,
+     * 写入用的也是它 ⇒ 闸与写之间**没有任何一次重读**。
+     * 旧实现是「闸读一次 → {@code update()} 里又读一次」, 两道闸可能判的是不同版本的单;
+     * 在 READ COMMITTED 下第二次读能看到新的 {@code PENDING_CONFIRM},
+     * 而它属管理端的 {@code EDITABLE_STATES} ⇒ 门户的 DRAFT 闸会被绕过。
+     * 现在第二次读没了, 那条路不存在了。
      *
-     * <p><b>所以「门户只允许改 DRAFT」在 READ COMMITTED 下不是硬保证。</b>
-     * 真正的修法是<b>把闸与写入合成一次读</b> (抽一个
-     * {@code updateInternal(id, req, allowedStates)}, 管理端传 {@code EDITABLE_STATES}、
-     * 门户传 {@code PORTAL_EDITABLE_STATES}) —— 那是<b>行为重构</b>, 属下一轮范围,
-     * 本轮只把边界写清楚, 不动实现。
+     * <p><b>但乐观锁仍挡不住「陈旧表单覆盖」</b> —— 客户打开表单 → 销售改过 → 客户提交,
+     * 客户端不能传 version, 那次提交会成功。要真 CAS 得把 version 进 DTO 由客户端回传 ——
+     * 属独立切片 (见 4.8 spec §七 第 5 条)。
      */
     @Override
     @Transactional
     public OrderDetailView updateOwned(Long id, Long customerId, UpdateOrderRequest request) {
         Order order = requireOwned(id, customerId);   // 归属不符 → ORDER_NOT_FOUND (404)
-        // 门户自助编辑只允许 DRAFT —— 与 OrderConstants.PORTAL_EDITABLE_STATES 同源
-        if (!OrderConstants.PORTAL_EDITABLE_STATES.contains(order.getOrderStatus())) {
-            throw new OrderException(OrderErrorCode.ORDER_NOT_EDITABLE,
-                    "当前状态 " + order.getOrderStatus() + " 不可自助编辑");
-        }
-        // 真正的写入走管理端那条路径 —— 「编辑」只有一份实现。
-        // update() 内部会把 UpdateOrderRequest 转成 CreateOrderRequest (customerId 填
-        // 库里原值), 顺带再查一次行做乐观锁校验。
-        // ⚠️ 注意这是**第二次读** —— 上面那道闸与它之间不是原子的, 详见本方法 javadoc。
-        return update(id, request);
+        // 来源闸 —— 只有客户自己在门户建的单才能自助编辑
+        requirePortalChannel(order);
+        // 状态闸 —— 门户自助编辑只允许 DRAFT (与 OrderConstants.PORTAL_EDITABLE_STATES 同源)
+        return updateInternal(order, request, OrderConstants.PORTAL_EDITABLE_STATES,
+                "当前状态 " + order.getOrderStatus() + " 不可自助编辑");
     }
 
     // ------------------------------------------------------------ 状态转换
@@ -1079,6 +1088,30 @@ public class OrderServiceImpl implements OrderService {
             throw new OrderException(OrderErrorCode.ORDER_NOT_FOUND);
         }
         return order;
+    }
+
+    /**
+     * 门户自助编辑的**来源闸** —— 只有客户自己在门户建的单才能自助编辑。
+     *
+     * <p><b>为什么是硬闸</b> —— 门户的编辑是「删旧行 + 插新行」
+     * ({@link #replaceChildren}), 而服务项上的内部成本字段 ({@code supplier_id} /
+     * {@code cost_amount}) 客户**没有任何途径送回来**: 写入侧被强制置 null,
+     * 读出侧被裁掉, 前端类型里压根没有这两个字段
+     * ⇒ 客户改一次, 我方填的供应商与成本额就**永久丢失**, 且不可恢复。
+     *
+     * <p><b>管理端编辑不受这道闸限制</b> —— 我方要能改门户建的单 (客户建错了, 我方得能改)。
+     *
+     * <p><b>闸在 service 层, 不在 controller</b> —— service 是执行点, controller 只是适配器。
+     *
+     * <p><b>方向是「失败即安全」</b> —— 判据是 {@code CHANNEL_PORTAL.equals(...)}:
+     * 任何**不等于** PORTAL 的值 (含 null、含词表外的乱值) 一律不放行。
+     */
+    private void requirePortalChannel(Order order) {
+        if (OrderConstants.CHANNEL_PORTAL.equals(order.getCreatedChannel())) {
+            return;
+        }
+        throw new OrderException(OrderErrorCode.ORDER_NOT_EDITABLE,
+                "该委托单由我方代建, 无法自助编辑, 请联系客服修改");
     }
 
     private OrderView toView(Order o) {
