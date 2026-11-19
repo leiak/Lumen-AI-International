@@ -503,7 +503,11 @@ public class OrderServiceImpl implements OrderService {
                                             List<String> allowedStates, String notEditableMessage) {
         // 状态为 null 一律按「不可编辑」处理 —— allowedStates 是 List.of(...),
         // ImmutableCollections.contains(null) 抛 NPE ⇒ 走 GlobalExceptionHandler 的
-        // catch-all 就成了 HTTP 500, 与本仓「不该是 500」的硬口径冲突。
+        // catch-all 就成了 HTTP 500; 而业务规则不满足应当走 4xx 业务异常 ——
+        // 落成 500 会把「这张单现在改不了」误报成「服务器炸了」。
+        //
+        // 生产上不可达 —— t_order.order_status 是 NOT NULL DEFAULT 'DRAFT' (V42),
+        // 从库里读出来的行永远带状态; 这里纯防御 (手工构造的实体可能没有状态)。
         String status = order.getOrderStatus();
         if (status == null || !allowedStates.contains(status)) {
             throw new OrderException(OrderErrorCode.ORDER_NOT_EDITABLE, notEditableMessage);
@@ -1107,14 +1111,16 @@ public class OrderServiceImpl implements OrderService {
      *
      * <p><b>方向是「失败即安全」</b> —— 判据是 {@code CHANNEL_PORTAL.equals(...)}:
      * 任何**不等于** PORTAL 的值一律不放行。
-     * ({@code t_order.created_channel} 是 {@code NOT NULL DEFAULT 'ADMIN'}, 且全仓只有两个写入点
-     * —— 生产代码的 {@code createInternal} 与 IT 的 fixture —— 所以现实里到这道闸的只有
-     * ADMIN / PORTAL 两种值; 判据写成 {@code equals} 而不是 {@code ==}, 是为了让
-     * 「来源未知」时也落在**不放行**的那一侧。)
+     * ({@code t_order.created_channel} 是 {@code NOT NULL DEFAULT 'ADMIN'} (V45), 且全仓只有两个写入点
+     * —— 生产代码的 {@code createInternal} 与 IT 的 fixture。
+     * <b>生产写入路径</b> ({@code createInternal}) 上落库的只会是 ADMIN / PORTAL 两种值;
+     * 但这一列**没有 CHECK 约束**, 种子库 / 人工改库仍能塞进别的值 (IT 的 fixture 的 channel
+     * 形参就是自由字符串) ⇒ 判据必须写成 {@code equals} 而不是 {@code ==},
+     * 好让「来源未知」时也落在**不放行**的那一侧。)
      *
      * <p>(错误消息固定是「该委托单由我方代建, 无法自助编辑, 请联系客服修改」——
-     * 对 null 或词表外的乱值来说这句话不精确, 但改消息会波及下游的测试与前端提示,
-     * 本轮**不改**。)
+     * 对词表外的乱值来说这句话不精确 (那种单未必是我方代建的), 但改消息会波及
+     * 下游的测试与前端提示, 本轮**不改**。)
      */
     private void requirePortalChannel(Order order) {
         if (OrderConstants.CHANNEL_PORTAL.equals(order.getCreatedChannel())) {

@@ -1654,6 +1654,35 @@ class OrderServiceImplTest {
     }
 
     /**
+     * 4.8 — 状态为 null 的**防御性兜底**分支: 落「不可编辑」, 不是 NPE → 500。
+     *
+     * <p><b>生产上不可达</b> —— {@code t_order.order_status} 是
+     * {@code NOT NULL DEFAULT 'DRAFT'} (V42), 库里读出来的行永远带状态;
+     * 这条用例锁的是「万一没有状态, 也不许变成 500」。
+     *
+     * <p>锁的是这条分支本身: 将来有人把 {@code status == null ||} 那个短路删掉,
+     * {@code List.of(...).contains(null)} 就会抛 NPE ⇒ 走 GlobalExceptionHandler 的
+     * catch-all ⇒ HTTP 500 ⇒ 这条用例立刻红。
+     */
+    @Test
+    @DisplayName("updateOwned: 状态为 null (防御性兜底) → ORDER_NOT_EDITABLE, 且一行都不写")
+    void updateOwned_nullStatus_throwsNotEditableAndWritesNothing() {
+        Order o = editableOrder("CNY", 0);
+        o.setOrderStatus(null);
+        when(orderMapper.selectById(100L)).thenReturn(o);
+
+        OrderException ex = catchThrowableOfType(
+                () -> service.updateOwned(100L, 42L, updateRequest(null, null)), OrderException.class);
+
+        assertThat(ex).isNotNull();
+        assertThat(ex.getErrorCode()).isEqualTo(OrderErrorCode.ORDER_NOT_EDITABLE);
+        // 消息是状态闸那句 (含「不可自助编辑」), 不是来源闸那句 —— 消息拼接发生在
+        // updateInternal 的调用之前, 而拼的是字符串, null 只会印成字面量 "null", 不会 NPE。
+        assertThat(ex.getMessage()).contains("不可自助编辑");
+        verify(orderMapper, never()).updateById(any(Order.class));
+    }
+
+    /**
      * 4.8 — **TOCTOU 回归锁 (本轮最核心的一条)**。
      *
      * <p><b>不能用「selectById 被调了几次」来锁</b> —— 路径末尾还有一次 {@code get(id)}
