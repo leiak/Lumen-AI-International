@@ -15,9 +15,16 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
+import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -66,7 +73,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>(那个 **17** 是**当时那 5 个 IT** 的合计: {@code OrderLifecycleIT} 3 +
  * {@code OrderStateMachineSeedIT} 3 + {@code OrderNumberingIT} 2 +
  * {@code OrderBillingAccrualIT} 2 + 本类 7 —— **不含 {@code OrderSchemaIT} 的 8 条**;
- * 6 个 IT 全跑是 25。4.7 又给本类加了 4 条自助编辑用例 → 本类现 11 条。)
+ * 6 个 IT 全跑是 25。4.7 又给本类加了 4 条自助编辑用例 → 11 条;
+ * 4.8 再加 3 条 (代建单 409_102 且内部成本不丢 / 门户自建单 200 且来源不变 /
+ * 编辑期间被并发改过 ⇒ 409_103) → 本类现 14 条。)
  */
 @DisplayName("PortalFreightOrder IT")
 class PortalFreightOrderIT extends IntegrationBase {
@@ -447,6 +456,183 @@ class PortalFreightOrderIT extends IntegrationBase {
                 createBody(), portalHeaders(aliceToken));
 
         assertThat(resp.getStatusCode().value()).isEqualTo(409);
+    }
+
+    // ================================================================
+    //  4.8 — 委托单编辑一致性 (来源闸 + 乐观锁)
+    // ================================================================
+
+    /**
+     * 4.8 — **我方代建的单, 客户改不了**; 而且**内部成本一行都没被动过**。
+     *
+     * <p>这是缺陷 2 的**端到端断言** —— 单测只能证明「没调 updateById」,
+     * IT 才能证明「库里没被动」。门户的编辑是「删旧行 + 插新行」,
+     * 内部成本字段客户送不回来 ⇒ 放行一次就永久丢失。
+     *
+     * <p><b>为什么码位是 409_102 而不是 404</b> —— 来源闸抛的是
+     * {@code OrderErrorCode.ORDER_NOT_EDITABLE} (409_102「当前状态不可编辑」),
+     * 与状态闸同一个码位: 两道闸都是「这张单现在客户改不了」, 对客户是同一件事。
+     *
+     * <p><b>数值断言为什么统一按 {@code Number} 取</b> ——
+     * {@code queryForMap} 拿回的 Java 类型随列型走 ({@code supplier_id BIGINT} → Long,
+     * {@code deleted TINYINT} → Integer), 直接 {@code isEqualTo(999)} 会踩
+     * 「Long(999).equals(Integer(999)) == false」的坑 ⇒ 统一 {@code longValue()}。
+     */
+    @Test
+    @DisplayName("门户自助编辑: 我方代建的单 → 409, 且 supplier_id / cost_amount 原样保住")
+    void update_adminCreatedOrder_returns409AndKeepsInternalCost() {
+        Long id = seedOrder(customerAliceId, "DRAFT", OrderConstants.CHANNEL_ADMIN);
+        Integer versionBefore = jdbc.queryForObject(
+                "SELECT version FROM t_order WHERE id = ?", Integer.class, id);
+
+        ResponseEntity<R> resp = putJson("/api/customer/freight-order/" + id,
+                createBody(), portalHeaders(aliceToken));
+
+        assertThat(resp.getStatusCode().value()).isEqualTo(409);
+        assertThat(resp.getBody()).isNotNull();
+        assertThat(resp.getBody().getCode()).isEqualTo(409_102);
+
+        // ---- 内部成本没被动过 (这才是本用例的重点) ----
+        Map<String, Object> item = jdbc.queryForMap(
+                "SELECT supplier_id, cost_amount, deleted FROM t_order_service_item WHERE order_id = ?",
+                id);
+        assertThat(((Number) item.get("supplier_id")).longValue())
+                .as("我方供应商没被动过").isEqualTo(999L);
+        assertThat(((BigDecimal) item.get("cost_amount")).intValue())
+                .as("我方成本额没被动过").isEqualTo(800);
+        assertThat(((Number) item.get("deleted")).intValue())
+                .as("服务项没被软删").isEqualTo(0);
+        // 明细行没被软删重插 (仍是原来那一条)
+        Integer itemRows = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM t_order_service_item WHERE order_id = ? AND deleted = 0",
+                Integer.class, id);
+        assertThat(itemRows).isEqualTo(1);
+        // 货物明细同样没动
+        Integer cargoRows = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM t_order_cargo WHERE order_id = ? AND deleted = 0",
+                Integer.class, id);
+        assertThat(cargoRows).isEqualTo(1);
+        // 主表也没动 (状态没变、version 没被顶)
+        assertThat(statusOf(id)).isEqualTo("DRAFT");
+        Integer versionAfter = jdbc.queryForObject(
+                "SELECT version FROM t_order WHERE id = ?", Integer.class, id);
+        assertThat(versionAfter).isEqualTo(versionBefore);
+    }
+
+    /**
+     * 4.8 — 门户自建的单客户**能**编辑 (来源闸不能误伤正路),
+     * 且编辑**不会**把建单来源改掉 (编辑路径不碰这一列)。
+     */
+    @Test
+    @DisplayName("门户自助编辑: 门户自建的 DRAFT 单 → 200, 且 created_channel 仍是 PORTAL")
+    void update_portalCreatedOrder_worksAndKeepsChannel() {
+        HttpHeaders h = portalHeaders(aliceToken);
+        ResponseEntity<R> create = postJson("/api/customer/freight-order", createBody(), h);
+        Long id = ((Number) dataOf(create).get("id")).longValue();
+
+        String channelAfterCreate = jdbc.queryForObject(
+                "SELECT created_channel FROM t_order WHERE id = ?", String.class, id);
+        assertThat(channelAfterCreate).isEqualTo(OrderConstants.CHANNEL_PORTAL);
+
+        ResponseEntity<R> resp = putJson("/api/customer/freight-order/" + id,
+                createBody().replace("上海洋山港", "宁波舟山港"), h);
+
+        assertThat(resp.getStatusCode().value()).isEqualTo(200);
+        assertThat(dataOf(resp).get("originAddress")).isEqualTo("宁波舟山港");
+        String channelAfterEdit = jdbc.queryForObject(
+                "SELECT created_channel FROM t_order WHERE id = ?", String.class, id);
+        assertThat(channelAfterEdit).isEqualTo(OrderConstants.CHANNEL_PORTAL);
+    }
+
+    /**
+     * 4.8 — 乐观锁: 门户编辑**期间**有人改了这张单 ⇒ 409_103 (不是静默覆盖)。
+     *
+     * <p><b>怎么把「期间」造出来 (确定性的, 不靠 sleep 赌概率)</b>:
+     * <ol>
+     *   <li>测试线程用一条**自己的**连接把 {@code version} 顶掉但**不提交**
+     *       —— 这条连接持有该行的 X 锁, 门户请求的 UPDATE 会被它挡住;</li>
+     *   <li>门户请求在另一个线程里发出: 它的 {@code selectById} 是 REPEATABLE READ 下的
+     *       **快照读** (不加锁, 也不看见我们那条未提交的 version) ⇒ 读到的是**旧 version**;</li>
+     *   <li>门户请求随后执行头部 UPDATE (带 {@code WHERE version = 旧 version})
+     *       ⇒ 被我们的 X 锁挡住 ⇒ 进入 <b>LOCK WAIT</b>;</li>
+     *   <li>测试线程等到真的看到**行锁等待** (说明请求的读已经发生、已经卡在写上),
+     *       再提交我们的 version 顶号;</li>
+     *   <li>门户请求的 UPDATE 醒来: 当前读看到 version 已是新值 ⇒ 命中 0 行
+     *       ⇒ {@code ORDER_CONFLICT} (409_103)。</li>
+     * </ol>
+     *
+     * <p><b>为什么必须等到「有事务在等锁」</b> —— 直接提交的话, 门户请求可能还没读到快照
+     * 就读到了新 version ⇒ 那次编辑会成功 ⇒ 用例变成随机的。
+     */
+    @Test
+    @DisplayName("门户自助编辑: 编辑期间该单被并发改过 → 409_103 (乐观锁)")
+    void update_concurrentModification_returns409_103() throws Exception {
+        Long id = seedOrder(customerAliceId, "DRAFT", OrderConstants.CHANNEL_PORTAL);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try (Connection conn = jdbc.getDataSource().getConnection()) {
+            conn.setAutoCommit(false);
+            // 把 version 顶掉但**先不提交** —— 同时持有该行的 X 锁
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "UPDATE t_order SET version = version + 1 WHERE id = ?")) {
+                ps.setLong(1, id);
+                ps.executeUpdate();
+            }
+
+            Future<ResponseEntity<R>> pending = pool.submit(
+                    () -> putJson("/api/customer/freight-order/" + id, createBody(),
+                            portalHeaders(aliceToken)));
+
+            awaitLockWait();
+            conn.commit();
+
+            ResponseEntity<R> resp = pending.get(60, TimeUnit.SECONDS);
+            assertThat(resp.getStatusCode().value()).isEqualTo(409);
+            assertThat(resp.getBody()).isNotNull();
+            assertThat(resp.getBody().getCode()).isEqualTo(409_103);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    /**
+     * 等到**真的**有事务在等行锁 —— 这是并发用例的前置条件, 等不到就**失败** (不许跳过)。
+     *
+     * <p><b>判据为什么不是 {@code information_schema.INNODB_TRX.trx_state = 'LOCK WAIT'}</b> ——
+     * 那张表要 {@code PROCESS} 权限, 而容器里的应用账号 ({@code lumen}) 只有
+     * {@code GRANT ALL ON lumen.*} ⇒ 查它直接报
+     * {@code "Access denied; you need (at least one of the) PROCESS privilege(s)"}。
+     * (本机实测: 这个用例第一次跑就是这么红的, 不是逻辑错, 是权限不够。)
+     *
+     * <p><b>改用 {@code SHOW GLOBAL STATUS LIKE 'Innodb_row_lock_current_waits'}</b> ——
+     * 全局状态变量, <b>不需要任何特权</b> (实测 {@code lumen} 账号可读),
+     * 语义正是「当前正在等待行锁的个数」: 我们自己那条连接持有 X 锁但**自己没在等**
+     * (它是持锁方), 门户请求那条才是**等锁方** ⇒ 计数 ≥ 1 就是它卡在写上了。
+     *
+     * <p><b>不许跳过</b> —— {@code assumeTrue} 跳过 = 假绿: 并发断言根本没跑过,
+     * suite 汇总却照样是绿的。
+     */
+    private void awaitLockWait() throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 20_000;
+        while (System.currentTimeMillis() < deadline) {
+            if (currentRowLockWaits() > 0) {
+                return;
+            }
+            Thread.sleep(100);
+        }
+        throw new AssertionError("等 20s 仍没看到行锁等待 —— 并发用例的前置条件没成立");
+    }
+
+    /**
+     * 当前正在等待行锁的事务数 —— {@code Innodb_row_lock_current_waits}。
+     *
+     * <p>用列**序号**(第 2 列 = {@code Value})而不是列名取值:
+     * {@code SHOW GLOBAL STATUS} 的列标签大小写随驱动/版本变, 取序号更稳。
+     */
+    private int currentRowLockWaits() {
+        List<Integer> waits = jdbc.query(
+                "SHOW GLOBAL STATUS LIKE 'Innodb_row_lock_current_waits'",
+                (rs, rowNum) -> Integer.parseInt(rs.getString(2).trim()));
+        return waits.isEmpty() ? 0 : waits.get(0);
     }
 
     // ================================================================
