@@ -88,6 +88,15 @@ public final class OrderConstants {
      * <p><b>与放行闸同源</b> —— order 域的放行闸 ({@code OrderServiceImpl.updateOwned})
      * 与门户 controller 的按钮可见性 ({@code PortalFreightOrderController.toPortalView})
      * 都从这里派生, 别在两处各写一份状态名。
+     *
+     * <p><b>⚠️ 这个常量只管「状态」那一半 (4.8)</b> —— 门户自助编辑还有<b>第二道闸</b>:
+     * 建单来源必须是 {@code PORTAL} (门户自助建单); 我方代建的单
+     * ({@code createdChannel = ADMIN}) 客户**不能**自助编辑, 因为门户编辑的写库是
+     * 「删旧明细行 + 插新行」, 客户送不回我方的供应商与成本额 ⇒ 改一次就永久抹掉我方成本。
+     * <b>来源闸不在本常量里</b> —— 它是 {@code OrderServiceImpl.requirePortalChannel}
+     * 里的一道独立判定 (要按 {@code createdChannel} 逐单看, 不是一张静态状态集合)。
+     * 放行闸见 {@code OrderServiceImpl.requirePortalChannel};
+     * 按钮可见性见 {@code PortalFreightOrderController.toPortalView}。
      */
     public static final List<String> PORTAL_EDITABLE_STATES = List.of(STATUS_DRAFT);
 

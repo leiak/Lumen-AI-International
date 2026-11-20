@@ -515,9 +515,14 @@ class PortalFreightOrderControllerTest {
         assertThat(req.serviceItems().get(0).costAmount()).isNull();
     }
 
-    /** DRAFT 的单 editable=true —— 门户自助编辑只允许 DRAFT。 */
+    /**
+     * DRAFT 且**门户自建**的单 editable=true —— 门户自助编辑要求「DRAFT **且门户自建**」
+     * 两个条件 (状态闸 + 来源闸, 4.8 起)。这里的 fixture 是
+     * {@code detailWithCost()} ⇒ {@code detailWithStatus("DRAFT", ...)}
+     * ⇒ 建单来源 {@code CHANNEL_PORTAL} ⇒ 两个条件都满足。
+     */
     @Test
-    @DisplayName("update: DRAFT 的单 editable=true (门户自助编辑只允许 DRAFT)")
+    @DisplayName("update: DRAFT 且门户自建的单 editable=true (门户自助编辑要求「DRAFT 且门户自建」)")
     void update_draft_returnsEditableTrue() {
         when(orderService.updateOwned(eq(1L), eq(CUSTOMER_ID), any())).thenReturn(detailWithCost());
 

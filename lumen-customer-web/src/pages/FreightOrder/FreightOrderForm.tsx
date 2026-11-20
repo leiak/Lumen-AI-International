@@ -7,8 +7,9 @@
  * 所以这里是**一个组件两个模式**: `mode="create"` 提交调 create, `mode="edit"` 提交调 update,
  * 字段只有一份。
  *
- * <p>**编辑能不能做由后端说了算** —— `detail.editable` 是后端算好的 (门户端只有 DRAFT 为 true),
- * 前端**不自己判状态**。点进编辑页发现不可编辑 → 直接回详情页。
+ * <p>**编辑能不能做由后端说了算** —— `detail.editable` 是后端算好的 (门户端是
+ * 「DRAFT **且门户自建**」两个条件才为 true: 状态闸 + 来源闸), 前端**不自己判状态**。
+ * 点进编辑页发现不可编辑 → 直接回详情页。
  *
  * <p>**货物明细与服务项各至少一行** —— 后端 `OrderServiceImpl.requireCargo` /
  * `requireServiceItems` 对空集合抛 CARGO_EMPTY (400_101) / SERVICE_ITEM_EMPTY
@@ -337,7 +338,8 @@ const FreightOrderForm: React.FC<FreightOrderFormProps> = (props) => {
   /**
    * 编辑模式: 拉明细回填。
    *
-   * <p>**能不能编辑由后端说了算** —— `detail.editable` (门户端只有 DRAFT 为 true)。
+   * <p>**能不能编辑由后端说了算** —— `detail.editable` (门户端是「DRAFT **且门户自建**」
+   * 两个条件才为 true: 状态闸 + 来源闸)。
    * 不可编辑就直接回详情页, 不让客户在编辑页里白填一遍。
    */
   useEffect(() => {

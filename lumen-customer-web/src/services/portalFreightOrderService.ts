@@ -20,8 +20,11 @@ import type {
  * 与既有 `/customer/order` (城配单) **完全分开** —— 两个业务互不影响。
  *
  * <p><b>409 有两种, 别按单一 409 硬编码文案</b> (4.7 登记的已知项):
- * ① **编辑闸** —— `ORDER_NOT_EDITABLE` = **409_102**「当前状态不可编辑」
- *    (`PUT /{id}` 撞到: 门户自助编辑只允许 DRAFT);
+ * ① **编辑闸** —— `ORDER_NOT_EDITABLE` = **409_102**。4.8 起它有**两个子情形**,
+ *    消息**不一样** (门户自助编辑要求「DRAFT **且门户自建**」两个条件):
+ *    - **状态闸** —— 「当前状态 X 不可自助编辑」(状态不在 `PORTAL_EDITABLE_STATES`, 即不是 DRAFT);
+ *    - **来源闸** —— 「该委托单由我方代建, 无法自助编辑, 请联系客服修改」(建单来源不是 PORTAL)。
+ *    (`PUT /{id}` 撞到)
  * ② **撤单闸** —— `STATE_TRANSITION_INVALID` = **409_101**「当前状态不允许该操作」
  *    (`POST /{id}/cancel` 撞到: 当前态不在可撤单集合里)。
  * 两个码各自贴切 (一个是「这张单现在不能编辑」, 一个是「这个状态不允许做撤单这个
@@ -68,7 +71,10 @@ export const portalFreightOrderService = {
     return r.data.data;
   },
 
-  /** 6. 自助编辑 (仅 DRAFT 可编辑; 跨客户 → 404)。 */
+  /**
+   * 6. 自助编辑 (门户端是「DRAFT **且门户自建**」才可编辑 —— 状态闸 + 来源闸;
+   *    跨客户 → 404)。
+   */
   async update(id: number, req: FreightOrderUpdateRequest): Promise<FreightOrderDetail> {
     const r = await http.put<ApiResponse<FreightOrderDetail>>(`${BASE}/${id}`, req);
     return r.data.data;

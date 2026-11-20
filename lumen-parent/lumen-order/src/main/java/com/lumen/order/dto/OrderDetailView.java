@@ -18,10 +18,16 @@ import java.util.List;
  * OrderConstants.STATE_MACHINE_CODE, orderStatus)}; 引擎返回 null 时兜底成
  * {@code List.of()} (见 {@code OrderServiceImpl.allowedNextStates})。
  *
- * <p><b>{@code editable} = 「这张单现在能不能编辑」, 由后端说了算</b> (4.7) ——
- * 管理端口径是 {@code EDITABLE_STATES} (DRAFT / PENDING_CONFIRM), 门户端由
+ * <p><b>{@code editable} = 「这张单现在能不能编辑」, 由后端说了算</b> (4.7 / 4.8) ——
+ * 管理端口径是 {@code EDITABLE_STATES} (DRAFT / PENDING_CONFIRM); 门户端由
  * {@code PortalFreightOrderController.toPortalView} 收窄成
- * {@code PORTAL_EDITABLE_STATES} (只有 DRAFT)。前端<b>不要自己判状态</b> ——
+ * 「<b>状态在 {@code PORTAL_EDITABLE_STATES} 里 (只有 DRAFT)</b> <b>且建单来源是
+ * {@code PORTAL} (门户自助建单)</b>」—— 4.8 起门户还叠了一道<b>来源闸</b>:
+ * 我方代建的单 ({@code createdChannel = ADMIN}) 客户**不能**自助编辑,
+ * 因为门户编辑的写库是「删旧明细行 + 插新行」, 客户送不回我方的供应商与成本额
+ * ⇒ 改一次就永久抹掉我方成本。放行闸见
+ * {@code OrderServiceImpl.requirePortalChannel}。
+ * 前端<b>不要自己判状态、也不自己判来源</b> ——
  * 自己判就等于在前端复制一份状态口径, 漏改就会出现「亮着编辑按钮、点下去 409」。
  */
 public record OrderDetailView(
@@ -73,7 +79,20 @@ public record OrderDetailView(
         List<CargoView> cargo,
         List<ServiceItemView> serviceItems,
         List<String> allowedNextStates,
-        /** 4.7 — 当前状态是否可编辑 (管理端: DRAFT / PENDING_CONFIRM; 门户端: 只有 DRAFT)。 */
+        /**
+         * 4.7 / 4.8 — 当前状态是否可编辑。
+         *
+         * <p>管理端: DRAFT / PENDING_CONFIRM ({@code OrderConstants.EDITABLE_STATES})。
+         *
+         * <p>门户端 (4.8 起是<b>两个条件同时满足</b>): 状态在
+         * {@code OrderConstants.PORTAL_EDITABLE_STATES} 里 (只有 DRAFT)
+         * <b>且</b> 建单来源是 {@code PORTAL} (门户自助建单) —— 我方代建的单
+         * ({@code createdChannel = ADMIN}) 客户**不能**自助编辑, 因为门户编辑的写库是
+         * 「删旧明细行 + 插新行」, 客户送不回我方的供应商与成本额 ⇒ 改一次就永久抹掉我方成本。
+         *
+         * <p>放行闸见 {@code OrderServiceImpl.requirePortalChannel}; 按钮可见性见
+         * {@code PortalFreightOrderController.toPortalView}。
+         */
         boolean editable
 ) {
 
@@ -112,8 +131,10 @@ public record OrderDetailView(
     /**
      * 返回一份换掉 editable 的副本 —— 其余 40 个组件逐个原样保留。
      *
-     * <p><b>门户端用它把可编辑态收窄成 DRAFT</b> —— 管理端的 editable 是
-     * EDITABLE_STATES (DRAFT / PENDING_CONFIRM), 而客户自助编辑只允许 DRAFT。
+     * <p><b>门户端用它把可编辑态收窄成「DRAFT 且门户自建」</b> —— 管理端的 editable 是
+     * EDITABLE_STATES (DRAFT / PENDING_CONFIRM); 客户自助编辑只允许 DRAFT (状态那一半,
+     * 见 {@code OrderConstants.PORTAL_EDITABLE_STATES}), 且 4.8 起还要叠一道<b>来源闸</b>:
+     * 我方代建的单 (createdChannel = ADMIN) 客户不能自助编辑。
      */
     public OrderDetailView withEditable(boolean newEditable) {
         return new OrderDetailView(id, orderNo, customerId, businessType, tradeDirection,
