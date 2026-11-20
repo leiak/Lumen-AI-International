@@ -221,8 +221,11 @@ export interface FreightOrderDetail extends FreightOrderRow {
   /**
    * 4.8 — 建单来源: `ADMIN`(我方代建) / `PORTAL`(门户自助建单)。
    *
+   * <p>取值与后端 `OrderConstants.CHANNEL_ADMIN` / `OrderConstants.CHANNEL_PORTAL` 一致
+   * (前端没有 constants 模块, 用字面量 —— 改这里要同步改后端常量)。
+   *
    * <p>声明成可选 (`?`) 是为了容忍**还没升到 4.8 的后端** —— 字段缺省时按
-   * 「不是我方代建」处理 (不显示提示)。前端**不自己判来源** ——
+   * 「不是我方代建」处理 (不显示提示)。前端**不拿来源去判能不能编辑** ——
    * 「能不能编辑」由后端下发的 `editable` 说了算, 这个字段只用来区分
    * 「不可编辑」的**原因**。
    */
