@@ -76,6 +76,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 6 个 IT 全跑是 25。4.7 又给本类加了 4 条自助编辑用例 → 11 条;
  * 4.8 再加 3 条 (代建单 409_102 且内部成本不丢 / 门户自建单 200 且来源不变 /
  * 编辑期间被并发改过 ⇒ 409_103) → 本类现 14 条。)
+ * <p>(上面那些 **17 / 25 / 8** 是 **4.6 当时**的快照, 不是当前值; 现在本类 14 条 ⇒
+ * 5 个 IT 合计 **24** (3+3+2+2+本类 14), 6 个 IT 全跑 **34**
+ * (含 {@code OrderSchemaIT} 的 **10** 条)。)
  */
 @DisplayName("PortalFreightOrder IT")
 class PortalFreightOrderIT extends IntegrationBase {
@@ -477,6 +480,18 @@ class PortalFreightOrderIT extends IntegrationBase {
      * {@code queryForMap} 拿回的 Java 类型随列型走 ({@code supplier_id BIGINT} → Long,
      * {@code deleted TINYINT} → Integer), 直接 {@code isEqualTo(999)} 会踩
      * 「Long(999).equals(Integer(999)) == false」的坑 ⇒ 统一 {@code longValue()}。
+     *
+     * <p><b>码位相同 ⇒ 还要断言消息</b> —— 来源闸与状态闸抛的是**同一个**码位
+     * ({@code ORDER_NOT_EDITABLE} 409_102)。本用例的 fixture 是 DRAFT (状态闸放行),
+     * 所以 409_102 只能来自来源闸 —— 但那是**当前实现**的推论, 不是断言。
+     * 补一句消息断言 (与 {@code OrderServiceImpl} 里那句一字不差),
+     * 才能把「拒的是哪一道闸」钉死: 将来有人调闸的先后顺序或改
+     * {@code PORTAL_EDITABLE_STATES}, 这条用例会红, 而不是「因为别的理由绿」。
+     *
+     * <p><b>「一行都没被动过」靠主键证明</b> —— 只数 {@code deleted = 0} 的行数
+     * **锁不住**「没被软删重插」: 门户的编辑正是「软删旧行 + 插新行」,
+     * 改完之后存活行数**仍然是 1**。⇒ 操作前把两行的主键存下来,
+     * 事后断言**主键未变** + **总行数 (含软删) 未变**。
      */
     @Test
     @DisplayName("门户自助编辑: 我方代建的单 → 409, 且 supplier_id / cost_amount 原样保住")
@@ -484,13 +499,24 @@ class PortalFreightOrderIT extends IntegrationBase {
         Long id = seedOrder(customerAliceId, "DRAFT", OrderConstants.CHANNEL_ADMIN);
         Integer versionBefore = jdbc.queryForObject(
                 "SELECT version FROM t_order WHERE id = ?", Integer.class, id);
+        // 「一行都没被动过」要靠**主键未变**来证明 —— 只数 deleted=0 的行数锁不住
+        // 「被软删重插」(删旧插新之后存活行数仍然是 1)。
+        Long serviceItemId = jdbc.queryForObject(
+                "SELECT id FROM t_order_service_item WHERE order_id = ? AND deleted = 0", Long.class, id);
+        Long cargoId = jdbc.queryForObject(
+                "SELECT id FROM t_order_cargo WHERE order_id = ? AND deleted = 0", Long.class, id);
 
         ResponseEntity<R> resp = putJson("/api/customer/freight-order/" + id,
                 createBody(), portalHeaders(aliceToken));
 
-        assertThat(resp.getStatusCode().value()).isEqualTo(409);
+        assertThat(resp.getStatusCode().value())
+                .as("我方代建的单: 门户编辑必须被拒 (409)").isEqualTo(409);
         assertThat(resp.getBody()).isNotNull();
-        assertThat(resp.getBody().getCode()).isEqualTo(409_102);
+        assertThat(resp.getBody().getCode())
+                .as("来源闸的码位 = ORDER_NOT_EDITABLE (409_102)").isEqualTo(409_102);
+        assertThat(resp.getBody().getMessage())
+                .as("必须来自来源闸 —— 状态闸对 DRAFT 是放行的")
+                .isEqualTo("该委托单由我方代建, 无法自助编辑, 请联系客服修改");
 
         // ---- 内部成本没被动过 (这才是本用例的重点) ----
         Map<String, Object> item = jdbc.queryForMap(
@@ -498,20 +524,24 @@ class PortalFreightOrderIT extends IntegrationBase {
                 id);
         assertThat(((Number) item.get("supplier_id")).longValue())
                 .as("我方供应商没被动过").isEqualTo(999L);
-        assertThat(((BigDecimal) item.get("cost_amount")).intValue())
-                .as("我方成本额没被动过").isEqualTo(800);
+        assertThat((BigDecimal) item.get("cost_amount"))
+                .as("我方成本额没被动过").isEqualByComparingTo(BigDecimal.valueOf(800));
         assertThat(((Number) item.get("deleted")).intValue())
                 .as("服务项没被软删").isEqualTo(0);
-        // 明细行没被软删重插 (仍是原来那一条)
-        Integer itemRows = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM t_order_service_item WHERE order_id = ? AND deleted = 0",
-                Integer.class, id);
-        assertThat(itemRows).isEqualTo(1);
-        // 货物明细同样没动
-        Integer cargoRows = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM t_order_cargo WHERE order_id = ? AND deleted = 0",
-                Integer.class, id);
-        assertThat(cargoRows).isEqualTo(1);
+        // 服务项: 主键未变 ⇒ 行没被删掉重插; 总行数 (含软删) 未变 ⇒ 没有多出被软删的旧行
+        assertThat(jdbc.queryForObject(
+                "SELECT id FROM t_order_service_item WHERE order_id = ? AND deleted = 0", Long.class, id))
+                .as("服务项没被删掉重插 (主键应与操作前一致)").isEqualTo(serviceItemId);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM t_order_service_item WHERE order_id = ?", Integer.class, id))
+                .as("服务项总行数没变 (含已被软删的行)").isEqualTo(1);
+        // 货物明细同理
+        assertThat(jdbc.queryForObject(
+                "SELECT id FROM t_order_cargo WHERE order_id = ? AND deleted = 0", Long.class, id))
+                .as("货物明细没被删掉重插 (主键应与操作前一致)").isEqualTo(cargoId);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM t_order_cargo WHERE order_id = ?", Integer.class, id))
+                .as("货物明细总行数没变 (含已被软删的行)").isEqualTo(1);
         // 主表也没动 (状态没变、version 没被顶)
         assertThat(statusOf(id)).isEqualTo("DRAFT");
         Integer versionAfter = jdbc.queryForObject(
@@ -555,7 +585,8 @@ class PortalFreightOrderIT extends IntegrationBase {
      *       **快照读** (不加锁, 也不看见我们那条未提交的 version) ⇒ 读到的是**旧 version**;</li>
      *   <li>门户请求随后执行头部 UPDATE (带 {@code WHERE version = 旧 version})
      *       ⇒ 被我们的 X 锁挡住 ⇒ 进入 <b>LOCK WAIT</b>;</li>
-     *   <li>测试线程等到真的看到**行锁等待** (说明请求的读已经发生、已经卡在写上),
+     *   <li>测试线程等到真的看到**行锁等待** (说明请求的读已经发生、已经卡在写上;
+     *       判据是**实例级**全局计数, 口径与唯一性前提见 {@link #awaitRowLockWait()}),
      *       再提交我们的 version 顶号;</li>
      *   <li>门户请求的 UPDATE 醒来: 当前读看到 version 已是新值 ⇒ 命中 0 行
      *       ⇒ {@code ORDER_CONFLICT} (409_103)。</li>
@@ -569,27 +600,53 @@ class PortalFreightOrderIT extends IntegrationBase {
     void update_concurrentModification_returns409_103() throws Exception {
         Long id = seedOrder(customerAliceId, "DRAFT", OrderConstants.CHANNEL_PORTAL);
         ExecutorService pool = Executors.newSingleThreadExecutor();
+        Future<ResponseEntity<R>> pending = null;
         try (Connection conn = jdbc.getDataSource().getConnection()) {
             conn.setAutoCommit(false);
             // 把 version 顶掉但**先不提交** —— 同时持有该行的 X 锁
             try (PreparedStatement ps = conn.prepareStatement(
                     "UPDATE t_order SET version = version + 1 WHERE id = ?")) {
                 ps.setLong(1, id);
-                ps.executeUpdate();
+                assertThat(ps.executeUpdate()).as("顶 version 应命中 1 行").isEqualTo(1);
             }
 
-            Future<ResponseEntity<R>> pending = pool.submit(
+            // 前置条件: 本实例上此刻**没有**任何事务在等行锁。
+            // 判据读的是**实例级全局计数**, 不是「我们这条事务」⇒
+            // 若此刻已有别的等锁事务, 「计数 ≥ 1」就分不清是谁在等 ⇒ 先卡死这个前提。
+            assertThat(rowLockWaitCount())
+                    .as("发请求前本实例上不该有等锁事务 —— 否则并发用例的判据不唯一")
+                    .isZero();
+
+            pending = pool.submit(
                     () -> putJson("/api/customer/freight-order/" + id, createBody(),
                             portalHeaders(aliceToken)));
 
-            awaitLockWait();
+            awaitRowLockWait();
             conn.commit();
 
             ResponseEntity<R> resp = pending.get(60, TimeUnit.SECONDS);
-            assertThat(resp.getStatusCode().value()).isEqualTo(409);
+            assertThat(resp.getStatusCode().value())
+                    .as("编辑期间该单被并发改过 → 必须 409 (乐观锁顶掉, 不是静默覆盖)")
+                    .isEqualTo(409);
             assertThat(resp.getBody()).isNotNull();
-            assertThat(resp.getBody().getCode()).isEqualTo(409_103);
+            assertThat(resp.getBody().getCode())
+                    .as("码位 = ORDER_CONFLICT (409_103)").isEqualTo(409_103);
+            // 「没被静默覆盖」: seed 的 INSERT 没写 origin_address (DEFAULT NULL) ⇒
+            // 编辑若真的落库, 它会变成「上海洋山港」; 这里断言它仍是 NULL。
+            assertThat(jdbc.queryForObject("SELECT origin_address FROM t_order WHERE id = ?", String.class, id))
+                    .as("并发冲突后不该有任何字段被写进去 (origin_address 仍应是 NULL)")
+                    .isNull();
         } finally {
+            // 让请求一定在 teardown **之前**结束 —— 否则它可能在 teardown 的 DELETE 之后
+            // 才提交, 插出**清不掉的孤儿行** (子表清理是「按 t_order 子查询删」)。
+            // shutdownNow 取消不了它 (HttpClient5 的阻塞 socket 读不响应线程中断)。
+            if (pending != null) {
+                try {
+                    pending.get(30, TimeUnit.SECONDS);
+                } catch (Exception ignored) {
+                    pending.cancel(true);
+                }
+            }
             pool.shutdownNow();
         }
     }
@@ -601,20 +658,30 @@ class PortalFreightOrderIT extends IntegrationBase {
      * 那张表要 {@code PROCESS} 权限, 而容器里的应用账号 ({@code lumen}) 只有
      * {@code GRANT ALL ON lumen.*} ⇒ 查它直接报
      * {@code "Access denied; you need (at least one of the) PROCESS privilege(s)"}。
-     * (本机实测: 这个用例第一次跑就是这么红的, 不是逻辑错, 是权限不够。)
+     * ({@code performance_schema.data_lock_waits} / {@code sys.innodb_lock_waits} 同样被拒:
+     * {@code SELECT command denied}。)本机实测: 这个用例第一次跑就是这么红的,
+     * 不是逻辑错, 是权限不够。
      *
      * <p><b>改用 {@code SHOW GLOBAL STATUS LIKE 'Innodb_row_lock_current_waits'}</b> ——
-     * 全局状态变量, <b>不需要任何特权</b> (实测 {@code lumen} 账号可读),
-     * 语义正是「当前正在等待行锁的个数」: 我们自己那条连接持有 X 锁但**自己没在等**
-     * (它是持锁方), 门户请求那条才是**等锁方** ⇒ 计数 ≥ 1 就是它卡在写上了。
+     * 全局状态变量, <b>不需要任何特权</b> (实测 {@code lumen} 账号可读)。
+     *
+     * <p><b>口径要说准: 这是「实例级」全局计数</b> —— 它数的是本实例上**任意**事务
+     * 在等**任意**表的行锁, **不是**「我们这条门户请求」。
+     * ⇒ 计数 ≥ 1 只说明「**有**事务卡在行锁上」;
+     * 之所以能断定**就是我们的门户请求**, 靠的是发请求**之前**的前置断言
+     * ({@link #rowLockWaitCount()} 此刻必须为 0) —— 那时本实例上没有别的等锁事务,
+     * 此后出现的等锁者只能是我们的请求。
+     *
+     * <p><b>残留风险</b>: 若将来把 IT 并行化、或同一容器里还有别的模块在跑 IT,
+     * 这个判据就不再唯一 ⇒ 需要改成按行/按线程维度判定。
      *
      * <p><b>不许跳过</b> —— {@code assumeTrue} 跳过 = 假绿: 并发断言根本没跑过,
      * suite 汇总却照样是绿的。
      */
-    private void awaitLockWait() throws InterruptedException {
+    private void awaitRowLockWait() throws InterruptedException {
         long deadline = System.currentTimeMillis() + 20_000;
         while (System.currentTimeMillis() < deadline) {
-            if (currentRowLockWaits() > 0) {
+            if (rowLockWaitCount() > 0) {
                 return;
             }
             Thread.sleep(100);
@@ -623,12 +690,16 @@ class PortalFreightOrderIT extends IntegrationBase {
     }
 
     /**
-     * 当前正在等待行锁的事务数 —— {@code Innodb_row_lock_current_waits}。
+     * 本实例上当前正在等待行锁的事务数 —— {@code Innodb_row_lock_current_waits}。
+     *
+     * <p><b>实例级全局计数</b> (本实例上**任意**事务在等**任意**表的行锁),
+     * 不是「本用例这条事务」的计数 —— 拿它当判据必须配合
+     * 「发请求前先断言它为 0」的前置条件 (见 {@link #awaitRowLockWait()} 的说明)。
      *
      * <p>用列**序号**(第 2 列 = {@code Value})而不是列名取值:
      * {@code SHOW GLOBAL STATUS} 的列标签大小写随驱动/版本变, 取序号更稳。
      */
-    private int currentRowLockWaits() {
+    private int rowLockWaitCount() {
         List<Integer> waits = jdbc.query(
                 "SHOW GLOBAL STATUS LIKE 'Innodb_row_lock_current_waits'",
                 (rs, rowNum) -> Integer.parseInt(rs.getString(2).trim()));
