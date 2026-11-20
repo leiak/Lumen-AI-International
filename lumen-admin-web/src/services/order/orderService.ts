@@ -122,7 +122,7 @@ export interface OrderRow {
   createdAt?: string | null;
 }
 
-/** 详情 —— 对应 `OrderDetailView` (= OrderView + 明细 + 允许的下一状态)。 */
+/** 详情 —— 对应 `OrderDetailView` (= OrderView + 明细 + 允许的下一状态 + 建单来源)。 */
 export interface OrderDetail extends OrderRow {
   cargoReadyDate?: string | null;
   containerQty?: number | null;
@@ -143,6 +143,15 @@ export interface OrderDetail extends OrderRow {
   closedAt?: string | null;
   createdBy?: number | null;
   updatedBy?: number | null;
+  /**
+   * 4.8 — 建单来源: `ADMIN`(管理端建单) / `PORTAL`(门户自助建单)。
+   *
+   * <p>管理端**不受**这个字段限制 —— 我方要能改门户建的单 (客户建错了, 我方得能改),
+   * 所以这里**只加类型**让前端类型跟后端 DTO 对齐, **不加 UI**。
+   *
+   * <p>取值与后端 `OrderConstants.CHANNEL_ADMIN` / `OrderConstants.CHANNEL_PORTAL` 一致。
+   */
+  createdChannel?: string;
   cargo: OrderCargoItem[];
   serviceItems: OrderServiceItem[];
   /** 状态机允许的下一状态 —— 前端据此渲染动作按钮。 */
