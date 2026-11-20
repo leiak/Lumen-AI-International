@@ -1,18 +1,22 @@
 /**
- * 4.6 / 4.7 — 门户端货运委托单详情。
+ * 4.6 / 4.7 / 4.8 — 门户端货运委托单详情。
  *
  * 客户能做的动作有三个: 编辑 (4.7 起, 仅 DRAFT)、确认 (PENDING_CONFIRM → CONFIRMED)
  * 与 取消 (DRAFT / PENDING_CONFIRM → CANCELLED)。
  *
  * <p>**按钮显隐由后端说了算, 前端不自己判断状态机** —— 确认 / 取消看后端返回的
- * `allowedNextStates`; **编辑看后端返回的 `editable`** (门户端只有 DRAFT 为 true;
- * 管理端口径是 DRAFT / PENDING_CONFIRM 两态, 门户端被后端收窄)。
+ * `allowedNextStates`; **编辑看后端返回的 `editable`** (门户端是「DRAFT **且门户自建**」
+ * 为 true; 管理端口径是 DRAFT / PENDING_CONFIRM 两态, 门户端被后端收窄)。
  * 前端自己判状态就等于在前端复制一份状态口径, 漏改就会出现
  * 「亮着编辑按钮、点下去 409」。
+ *
+ * <p>4.8 起还多一条「**我方代建**」的单的提示 (见 `adminCreated`) —— 客户自助编辑
+ * 会把我方填的供应商与成本额永久抹掉, 这类单客户改不了, 要告诉客户该找谁。
  */
 
 import React, { useEffect, useState } from 'react';
 import {
+  Alert,
   Button,
   Card,
   Descriptions,
@@ -114,9 +118,14 @@ const FreightOrderDetailPage: React.FC = () => {
 
   const canConfirm = detail.allowedNextStates.includes('CONFIRMED');
   const canCancel = detail.allowedNextStates.includes('CANCELLED');
-  // 4.7 — 「能不能编辑」由后端算好的 `editable` 决定 (门户端只有 DRAFT 为 true),
-  // 前端**不自己判状态**; 字段缺省 (老后端) 时按「不可编辑」处理。
+  // 4.7 / 4.8 — 「能不能编辑」由后端算好的 `editable` 决定 (门户端是「DRAFT **且
+  // 门户自建**」为 true), 前端**不自己判状态**; 字段缺省 (老后端) 时按「不可编辑」处理。
   const canEdit = detail.editable === true;
+  // 4.8 — 「这张单是我方代建的」提示。
+  // 客户自助编辑会把我方填的供应商与成本额永久抹掉 (后端明细是「删旧行 + 插新行」,
+  // 客户送不回成本字段) ⇒ 这类单 editable=false, 前端要告诉客户为什么改不了、该找谁。
+  // ⚠️ 「能不能编辑」只由 detail.editable 决定 —— 前端**不自己判状态、也不自己判来源**。
+  const adminCreated = detail.editable === false && detail.createdChannel === 'ADMIN';
 
   return (
     <Card
@@ -155,6 +164,15 @@ const FreightOrderDetailPage: React.FC = () => {
         </span>
       }
     >
+      {adminCreated ? (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={zhCN.freightOrder.adminCreatedHint}
+        />
+      ) : null}
+
       <Descriptions bordered column={2} size="small">
         <Descriptions.Item label={zhCN.freightOrder.column.businessType}>
           {detail.businessType ?? '—'}

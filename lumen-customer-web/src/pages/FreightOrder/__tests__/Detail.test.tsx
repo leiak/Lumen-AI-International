@@ -196,6 +196,44 @@ describe('FreightOrder 详情页', () => {
   }, 30000);
 
   /**
+   * 4.8 — 「我方代建」的单: **不渲染编辑按钮** + **渲染提示文案**。
+   *
+   * <p>客户自助编辑会把我方填的供应商与成本额永久抹掉 (后端明细是「删旧行 + 插新行」,
+   * 客户送不回成本字段) ⇒ 后端把这类单的 `editable` 下成 false, 前端据此隐藏按钮,
+   * 并告诉客户「为什么改不了、该找谁」。
+   */
+  it('editable=false 且 createdChannel=ADMIN 时: 不渲染编辑按钮 + 渲染「我方代建」提示', async () => {
+    mockDetail.mockResolvedValue({
+      ...makeDetail(['CANCELLED']),
+      editable: false,
+      createdChannel: 'ADMIN',
+    });
+
+    renderDetail();
+
+    await waitFor(() => {
+      expect(screen.getByText('FO-2026-0001')).toBeInTheDocument();
+    });
+    expect(buttonByText('编辑')).toBeNull();
+    expect(screen.getByText('本委托单由我方代建，如需修改请联系客服')).toBeInTheDocument();
+  }, 30000);
+
+  /**
+   * 门户自建的单 (或老后端没给 createdChannel) ⇒ **不渲染**提示 ——
+   * 提示只对「我方代建」这一种情况有意义。
+   */
+  it('editable=false 且 createdChannel 缺省 → 不渲染「我方代建」提示', async () => {
+    mockDetail.mockResolvedValue({ ...makeDetail(['CANCELLED']), editable: false });
+
+    renderDetail();
+
+    await waitFor(() => {
+      expect(screen.getByText('FO-2026-0001')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('本委托单由我方代建，如需修改请联系客服')).toBeNull();
+  }, 30000);
+
+  /**
    * 4.7 Task 7 —— 货物明细表的**危险品列**。
    *
    * <p>`isDangerous` 是响应侧的 Integer (0/1) —— 详情页**只认 1** (与

@@ -41,6 +41,13 @@ export const enUS = {
     cancelReasonPlaceholder: 'Please provide a cancellation reason (at least 5 characters)',
     /** 4.7 — 单号检索框的 placeholder。后端走的是 LIKE (模糊匹配), 不能写「精确查找」。 */
     orderNoPlaceholder: 'Search by order no.',
+    /**
+     * 4.8 — 「这张单是我方代建的」提示。
+     *
+     * <p>客户自助编辑会把我方填的供应商与成本额永久抹掉 ⇒ 这类单客户改不了,
+     * 前端要告诉客户**为什么**改不了、该找谁。
+     */
+    adminCreatedHint: 'This order was created by our team. Please contact customer service to make changes.',
     backToList: 'Back to List',
     cargoTitle: 'Cargo Items',
     serviceTitle: 'Service Items / Charges',

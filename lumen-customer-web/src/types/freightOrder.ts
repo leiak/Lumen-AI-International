@@ -181,11 +181,11 @@ export interface FreightOrderRow {
 }
 
 /**
- * 详情 —— 对应后端 `OrderDetailView` (40 个组件的 record)。
+ * 详情 —— 对应后端 `OrderDetailView` (41 个组件的 record)。
  *
  * 下面这些字段与后端 record **逐个对应** (名字与类型), 别再少写:
  * `isDangerous` / `closeReason` / `voidReason` / `settledAt` / `closedAt` /
- * `createdBy` / `updatedBy`。
+ * `createdBy` / `updatedBy` / `createdChannel`。
  */
 export interface FreightOrderDetail extends FreightOrderRow {
   cargoReadyDate?: string | null;
@@ -211,13 +211,22 @@ export interface FreightOrderDetail extends FreightOrderRow {
   serviceItems: FreightOrderServiceItem[];
   allowedNextStates: string[];
   /**
-   * 4.7 — 当前状态是否可编辑 (后端算好: 门户端只有 DRAFT 为 true;
-   * 管理端口径是 DRAFT / PENDING_CONFIRM 两态)。
+   * 4.7 / 4.8 — 当前状态是否可编辑 (后端算好: 门户端是「DRAFT **且门户自建**」
+   * 为 true; 管理端口径是 DRAFT / PENDING_CONFIRM 两态, **不受建单来源限制**)。
    *
    * <p>声明成可选 (`?`) 是为了容忍**还没升到 4.7 的后端** —— 字段缺省时按
    * 「不可编辑」处理 (前端一律用 `detail.editable === true` 判, 缺省就是 false)。
    */
   editable?: boolean;
+  /**
+   * 4.8 — 建单来源: `ADMIN`(我方代建) / `PORTAL`(门户自助建单)。
+   *
+   * <p>声明成可选 (`?`) 是为了容忍**还没升到 4.8 的后端** —— 字段缺省时按
+   * 「不是我方代建」处理 (不显示提示)。前端**不自己判来源** ——
+   * 「能不能编辑」由后端下发的 `editable` 说了算, 这个字段只用来区分
+   * 「不可编辑」的**原因**。
+   */
+  createdChannel?: string;
 }
 
 /** 列表响应 —— 后端 `PageResult<T>`。 */

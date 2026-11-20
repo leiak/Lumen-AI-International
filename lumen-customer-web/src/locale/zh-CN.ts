@@ -203,6 +203,13 @@ export const zhCN = {
     cancelReasonPlaceholder: '请填写取消原因（至少 5 个字）',
     /** 4.7 — 单号检索框的 placeholder。后端走的是 LIKE (模糊匹配), 不能写「精确查找」。 */
     orderNoPlaceholder: '按单号查找',
+    /**
+     * 4.8 — 「这张单是我方代建的」提示。
+     *
+     * <p>客户自助编辑会把我方填的供应商与成本额永久抹掉 ⇒ 这类单客户改不了,
+     * 前端要告诉客户**为什么**改不了、该找谁。
+     */
+    adminCreatedHint: '本委托单由我方代建，如需修改请联系客服',
     backToList: '返回列表',
     cargoTitle: '货物明细',
     serviceTitle: '服务项 / 费用',
