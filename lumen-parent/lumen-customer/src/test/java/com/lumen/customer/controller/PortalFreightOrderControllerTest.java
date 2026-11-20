@@ -574,6 +574,33 @@ class PortalFreightOrderControllerTest {
         assertThat(got.editable()).isTrue();
     }
 
+    /**
+     * 4.8 — <b>建单来源为 null ⇒ editable=false</b> (读侧的「失败即安全」)。
+     *
+     * <p><b>为什么读侧也要锁这一条</b> —— 来源闸的判据必须写成
+     * {@code CHANNEL_PORTAL.equals(...)} 而不是 {@code createdChannel().equals(CHANNEL_PORTAL)}:
+     * 后者在来源为 null 时会 NPE ⇒ 走 catch-all 变成 HTTP 500,
+     * 而不是安全的 {@code editable=false}。写侧已有这条性质的测试
+     * ({@code OrderServiceImplTest.updateOwned_unknownChannel_throwsNotEditableAndWritesNothing}),
+     * 读侧此前只有 ADMIN / PORTAL 两个取值, 没锁住 null 这一档。
+     *
+     * <p><b>生产上 channel 不会是 null</b> —— {@code t_order.created_channel} 是
+     * {@code NOT NULL DEFAULT 'ADMIN'} (V45), 而这一列<b>没有 CHECK 约束</b>
+     * ⇒ 种子库 / 人工改库能塞进词表外的乱值。null 这一档在库层面不可达,
+     * 这里纯防御 —— 与写侧 {@code OrderServiceImpl.updateInternal} 对
+     * {@code status == null} 的兜底同一性质: 不许把「来源未知」变成 HTTP 500。
+     */
+    @Test
+    @DisplayName("detail: 建单来源为 null → editable=false (失败即安全, 不抛异常)")
+    void detail_nullChannel_returnsEditableFalse() {
+        when(orderService.getOwned(1L, CUSTOMER_ID)).thenReturn(
+                detailWithStatusAndChannel("DRAFT", List.of("PENDING_CONFIRM", "CANCELLED"), null));
+
+        OrderDetailView got = controller.detail(1L).getData();
+
+        assertThat(got.editable()).isFalse();
+    }
+
     // ------------------------------------------------------------ fixtures
 
     private static OrderDetailView detailWithCost() {
@@ -617,7 +644,8 @@ class PortalFreightOrderControllerTest {
                         new BigDecimal("3000.00"), "CNY", 77L, new BigDecimal("1200.00"), 1,
                         "INTERNAL", "整柜")),
                 allowedNextStates,
-                // 管理端口径的可编辑标志 (DRAFT / PENDING_CONFIRM) —— 门户视图会再收窄成只有 DRAFT
+                // 管理端口径的可编辑标志 (DRAFT / PENDING_CONFIRM) —— 门户视图会再收窄成
+                // 「DRAFT 且门户自建」(4.8 起多了来源闸)
                 OrderConstants.EDITABLE_STATES.contains(status));
     }
 
