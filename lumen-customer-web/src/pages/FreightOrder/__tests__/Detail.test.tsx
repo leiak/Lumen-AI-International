@@ -1,11 +1,14 @@
 /**
- * 4.6 / 4.7 — 门户端货运委托单详情页测试。
+ * 4.6 / 4.7 / 4.8 — 门户端货运委托单详情页测试。
  *
- * 重点守住四件事:
+ * 重点守住五件事:
  *   1. 按钮显隐由后端返回的 `allowedNextStates` 决定, 前端不自己判断状态机。
  *   2. 取消原因不足 5 个字时**不发请求** (后端 `OrderConstants.REASON_MIN_LENGTH` = 5)。
  *   3. 4.7 起「编辑」按钮的显隐由后端返回的 `editable` 决定 (不是 `allowedNextStates`)。
- *   4. 4.7 Task 7 —— 货物明细表的**危险品列**: 非危险品渲染 `-`; 是危险品但
+ *   4. 4.8 —— 门户端的**来源闸**: 「我方代建 (ADMIN)」的单客户改不了, 详情页要显示
+ *      「我方代建」的提示; 门户自建 (PORTAL) 但状态不允许的单**不显示**该提示
+ *      (不可编辑的两类原因: 状态不允许 / 我方代建)。
+ *   5. 4.7 Task 7 —— 货物明细表的**危险品列**: 非危险品渲染 `-`; 是危险品但
  *      UN 编号与类别都空时渲染兜底文案; `isDangerous` **只认 1**。
  *
  * 用例超时统一放宽到 30s —— antd Modal / Table 在 jsdom 下渲染很重, 本机高负载时
@@ -224,6 +227,30 @@ describe('FreightOrder 详情页', () => {
    */
   it('editable=false 且 createdChannel 缺省 → 不渲染「我方代建」提示', async () => {
     mockDetail.mockResolvedValue({ ...makeDetail(['CANCELLED']), editable: false });
+
+    renderDetail();
+
+    await waitFor(() => {
+      expect(screen.getByText('FO-2026-0001')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('本委托单由我方代建，如需修改请联系客服')).toBeNull();
+  }, 30000);
+
+  /**
+   * 4.8 — 门户自建但**状态不允许** (editable=false 且 createdChannel=PORTAL) ⇒
+   * **不渲染**提示。
+   *
+   * <p>这条锁的是「不可编辑」的**「状态不允许」那一类原因** —— 后端 4.8 把门户端的
+   * 可编辑口径收窄成「DRAFT **且门户自建**」两个条件 (来源闸 + 状态闸), 所以门户自建
+   * 但状态不对的单同样 editable=false。提示只对「我方代建」有意义 ⇒ 状态不允许的单
+   * 不该被说成「我方代建」。
+   */
+  it('editable=false 且 createdChannel=PORTAL → 不渲染「我方代建」提示', async () => {
+    mockDetail.mockResolvedValue({
+      ...makeDetail(['CANCELLED']),
+      editable: false,
+      createdChannel: 'PORTAL',
+    });
 
     renderDetail();
 

@@ -124,7 +124,9 @@ const FreightOrderDetailPage: React.FC = () => {
   // 4.8 — 「这张单是我方代建的」提示。
   // 客户自助编辑会把我方填的供应商与成本额永久抹掉 (后端明细是「删旧行 + 插新行」,
   // 客户送不回成本字段) ⇒ 这类单 editable=false, 前端要告诉客户为什么改不了、该找谁。
-  // ⚠️ 「能不能编辑」只由 detail.editable 决定 —— 前端**不自己判状态、也不自己判来源**。
+  // ⚠️ 「能不能编辑」只由 detail.editable 决定 —— 前端**不自己判状态、也不拿来源去判
+  // 能不能编辑**; createdChannel 只用来区分「不可编辑」的**原因**。
+  // 来源字面量与后端 `OrderConstants.CHANNEL_ADMIN` / `CHANNEL_PORTAL` 一致 (防漂移)。
   const adminCreated = detail.editable === false && detail.createdChannel === 'ADMIN';
 
   return (
@@ -168,7 +170,7 @@ const FreightOrderDetailPage: React.FC = () => {
         <Alert
           type="info"
           showIcon
-          style={{ marginBottom: 12 }}
+          style={{ marginBottom: 16 }}
           message={zhCN.freightOrder.adminCreatedHint}
         />
       ) : null}
