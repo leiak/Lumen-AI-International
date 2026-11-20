@@ -1,8 +1,8 @@
 /**
  * 4.6 / 4.7 / 4.8 — 门户端货运委托单详情。
  *
- * 客户能做的动作有三个: 编辑 (4.7 起, 仅 DRAFT)、确认 (PENDING_CONFIRM → CONFIRMED)
- * 与 取消 (DRAFT / PENDING_CONFIRM → CANCELLED)。
+ * 客户能做的动作有三个: 编辑 (4.7 起, 门户端是「DRAFT **且门户自建**」)、
+ * 确认 (PENDING_CONFIRM → CONFIRMED) 与 取消 (DRAFT / PENDING_CONFIRM → CANCELLED)。
  *
  * <p>**按钮显隐由后端说了算, 前端不自己判断状态机** —— 确认 / 取消看后端返回的
  * `allowedNextStates`; **编辑看后端返回的 `editable`** (门户端是「DRAFT **且门户自建**」

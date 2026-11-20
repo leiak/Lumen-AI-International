@@ -167,11 +167,11 @@ describe('FreightOrder 详情页', () => {
   }, 30000);
 
   /**
-   * 4.7 — 「编辑」按钮的显隐由**后端返回的 `editable`** 决定, 不是前端自己判状态。
+   * 4.7 / 4.8 — 「编辑」按钮的显隐由**后端返回的 `editable`** 决定, 不是前端自己判状态。
    *
-   * <p>管理端口径是 DRAFT / PENDING_CONFIRM 两态可编辑, 门户端被后端收窄成
-   * **只有 DRAFT**; 前端**不自己判状态机** —— 自己判就等于在前端复制一份状态口径,
-   * 漏改就会出现「亮着编辑按钮、点下去 409」。
+   * <p>管理端口径是 DRAFT / PENDING_CONFIRM 两态可编辑, 门户端是「DRAFT **且门户自建**」
+   * 两个条件 (来源闸 + 状态闸) 才可编辑; 前端**不自己判状态机** —— 自己判就等于在前端
+   * 复制一份状态口径, 漏改就会出现「亮着编辑按钮、点下去 409」。
    */
   it('editable=true 时渲染「编辑」按钮', async () => {
     mockDetail.mockResolvedValue({ ...makeDetail(['CANCELLED']), editable: true });
