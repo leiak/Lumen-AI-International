@@ -601,6 +601,33 @@ class PortalFreightOrderControllerTest {
         assertThat(got.editable()).isFalse();
     }
 
+    /**
+     * 4.8 — <b>状态为 null 一律按「不可编辑」处理</b>, 且**不抛异常**。
+     *
+     * <p><b>为什么这条重要</b> —— {@code List.of(...).contains(null)} 抛 NPE
+     * ⇒ 走 catch-all 变成 HTTP 500, 而「这张单现在改不了」应当是 {@code editable=false}。
+     * 写侧有对应的回归锁 ({@code OrderServiceImplTest.updateOwned_nullStatus_...}),
+     * 读侧不能没有 —— 没有测试的防御分支会被下一个人当成多余的直接删掉。
+     *
+     * <p><b>顺带锁住 {@code portalNextStates(null)}</b> —— 它在同一个链上**更早**执行,
+     * status 为 null 时会先在它那里 NPE ⇒ 光给 editable 加守卫没用。
+     *
+     * <p><b>建单来源给 PORTAL (不是 null)</b> —— 目的是让来源闸**放行**,
+     * 从而单独验状态那一侧的 null 兜底 (来源闸的 null 那一档由
+     * {@code detail_nullChannel_returnsEditableFalse} 验)。
+     */
+    @Test
+    @DisplayName("detail: 状态为 null → editable=false (不抛 NPE)")
+    void detail_nullStatus_returnsEditableFalse() {
+        when(orderService.getOwned(1L, CUSTOMER_ID)).thenReturn(
+                detailWithStatusAndChannel(null, List.of("PENDING_CONFIRM", "CANCELLED"),
+                        OrderConstants.CHANNEL_PORTAL));
+
+        OrderDetailView got = controller.detail(1L).getData();
+
+        assertThat(got.editable()).isFalse();
+    }
+
     // ------------------------------------------------------------ fixtures
 
     private static OrderDetailView detailWithCost() {
@@ -646,7 +673,11 @@ class PortalFreightOrderControllerTest {
                 allowedNextStates,
                 // 管理端口径的可编辑标志 (DRAFT / PENDING_CONFIRM) —— 门户视图会再收窄成
                 // 「DRAFT 且门户自建」(4.8 起多了来源闸)
-                OrderConstants.EDITABLE_STATES.contains(status));
+                // ⚠️ 这行自己也要碰 status ⇒ status 为 null 时 List.of(...).contains(null) 会 NPE,
+                // fixture 就先炸了, 根本测不到 controller 里的 null 守卫 ⇒ 这里显式挡 null。
+                // (这个值只是起点 —— toPortalView 无条件用 withEditable(...) 覆盖它,
+                //  所以改成 null-safe 不影响任何既有断言。)
+                (status != null && OrderConstants.EDITABLE_STATES.contains(status)));
     }
 
     /**
