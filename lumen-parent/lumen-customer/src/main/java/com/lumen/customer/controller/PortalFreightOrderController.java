@@ -60,12 +60,12 @@ import java.util.List;
  * / {@link OrderConstants#PORTAL_CONFIRMABLE_STATES} / {@link OrderConstants#PORTAL_EDITABLE_STATES};
  * 放行闸与按钮可见性都从它派生。
  *
- * <p><b>门户自助编辑只允许 {@code DRAFT}</b> (4.7) —— {@code PENDING_CONFIRM}
- * 是「已提交待客户确认」, 销售手上已经有一版; 客户此刻改动会让销售手上的版本失效。
- * 销售把单 {@code return} 回 {@code DRAFT} 后, 客户才能再改
- * (且必须是**门户自建**的单 —— 见下一段)。
+ * <p><b>门户自助编辑只允许 {@code DRAFT}</b> (4.7) <b>且门户自建</b> (4.8) ——
+ * {@code PENDING_CONFIRM} 是「已提交待客户确认」, 销售手上已经有一版;
+ * 客户此刻改动会让销售手上的版本失效。
+ * 销售把单 {@code return} 回 {@code DRAFT} 后, 客户才能再改 (来源那一半见下一段)。
  *
- * <p><b>而且只允许客户自己在门户建的单</b> (4.8) —— 我方代建的单客户改一次,
+ * <p><b>而且只允许客户自己在门户建的单</b> (4.8) —— 4.8 之前, 客户改一次我方代建的单,
  * 我方的成本数据就**永久丢失** (成因见 {@code toUpdateRequest} 的说明);
  * 写侧由 {@code OrderServiceImpl.requirePortalChannel} 挡掉这条路,
  * 读侧的 editable 也一并收窄 (见 {@code toPortalView})。
@@ -299,7 +299,8 @@ public class PortalFreightOrderController {
      * <p><b>第二件: 收窄 allowedNextStates</b> —— 见 {@link #portalNextStates(String)}。
      *
      * <p><b>第三件 (4.7 / 4.8): 收窄 editable</b> —— 管理端的 editable 是
-     * {@code EDITABLE_STATES} (DRAFT / PENDING_CONFIRM), 门户的自助编辑只允许 DRAFT。
+     * {@code EDITABLE_STATES} (DRAFT / PENDING_CONFIRM), 门户的自助编辑只允许 DRAFT
+     * **且门户自建**。
      * 「能不能编辑」由后端下发, 前端不自己判状态 —— 前端自己判就等于复制一份状态口径,
      * 漏改就会出现「亮着编辑按钮、点下去 409」。
      *

@@ -626,6 +626,9 @@ class PortalFreightOrderControllerTest {
         OrderDetailView got = controller.detail(1L).getData();
 
         assertThat(got.editable()).isFalse();
+        // 顺带锁住 portalNextStates 的 null 分支 —— 它返回**空 list**:
+        // 若被改成返回非空 (例如误加 CONFIRMED), 下面这条断言立刻红。
+        assertThat(got.allowedNextStates()).isEmpty();
     }
 
     // ------------------------------------------------------------ fixtures
@@ -642,7 +645,15 @@ class PortalFreightOrderControllerTest {
         return detailWithStatusAndChannel(status, allowedNextStates, OrderConstants.CHANNEL_PORTAL);
     }
 
-    /** 同上, 但指定建单来源 —— ADMIN = 我方代建 (4.8)。 */
+    /**
+     * 同上, 但指定建单来源 —— ADMIN = 我方代建 (4.8)。
+     *
+     * <p><b>status 与 channel 两个形参都允许传 null</b> —— 那是**防御性档**, 不是笔误:
+     * {@code portalEditable} 对 null 的 channel 按「来源未知 ⇒ 不放行」处理,
+     * 对 null 的 status 按「不可编辑」处理; {@code portalNextStates(null)} 返回空 list。
+     * 三处都不许变成 NPE ⇒ HTTP 500 (用例见 {@code detail_nullChannel_...} 与
+     * {@code detail_nullStatus_...})。
+     */
     private static OrderDetailView detailWithStatusAndChannel(String status, List<String> allowedNextStates,
                                                                String channel) {
         return new OrderDetailView(
