@@ -519,15 +519,15 @@ class PortalFreightOrderIT extends IntegrationBase {
                 .isEqualTo("该委托单由我方代建, 无法自助编辑, 请联系客服修改");
 
         // ---- 内部成本没被动过 (这才是本用例的重点) ----
-        Map<String, Object> item = jdbc.queryForMap(
-                "SELECT supplier_id, cost_amount, deleted FROM t_order_service_item WHERE order_id = ?",
-                id);
-        assertThat(((Number) item.get("supplier_id")).longValue())
-                .as("我方供应商没被动过").isEqualTo(999L);
-        assertThat((BigDecimal) item.get("cost_amount"))
-                .as("我方成本额没被动过").isEqualByComparingTo(BigDecimal.valueOf(800));
-        assertThat(((Number) item.get("deleted")).intValue())
-                .as("服务项没被软删").isEqualTo(0);
+        //
+        // 断言顺序是刻意的: **先查「行没被动过」, 再查「行里的值没被动过」**。
+        // 「编辑真落库」时 (软删旧行 + 插新行), 下面那条不带 deleted 过滤的
+        // queryForMap 会拿到 **2 行** ⇒ 先抛 IncorrectResultSizeDataAccessException;
+        // 就算只拿到 1 行, supplier_id 也是 null ⇒ 拆箱 NPE。
+        // ⇒ 把「主键未变 + 总行数 (含软删) 未变」这两组断言提到**前面**:
+        // 编辑真落库时**第一道就红**, 报的是设计好的那句
+        // 「服务项没被删掉重插 (主键应与操作前一致)」, 后面的行数异常 / NPE 根本走不到。
+        //
         // 服务项: 主键未变 ⇒ 行没被删掉重插; 总行数 (含软删) 未变 ⇒ 没有多出被软删的旧行
         assertThat(jdbc.queryForObject(
                 "SELECT id FROM t_order_service_item WHERE order_id = ? AND deleted = 0", Long.class, id))
@@ -542,6 +542,16 @@ class PortalFreightOrderIT extends IntegrationBase {
         assertThat(jdbc.queryForObject(
                 "SELECT COUNT(*) FROM t_order_cargo WHERE order_id = ?", Integer.class, id))
                 .as("货物明细总行数没变 (含已被软删的行)").isEqualTo(1);
+        // 走到这里才说明「行还是原来那一行」 ⇒ 接着查行里的内部成本
+        Map<String, Object> item = jdbc.queryForMap(
+                "SELECT supplier_id, cost_amount, deleted FROM t_order_service_item WHERE order_id = ?",
+                id);
+        assertThat(((Number) item.get("supplier_id")).longValue())
+                .as("我方供应商没被动过").isEqualTo(999L);
+        assertThat((BigDecimal) item.get("cost_amount"))
+                .as("我方成本额没被动过").isEqualByComparingTo(BigDecimal.valueOf(800));
+        assertThat(((Number) item.get("deleted")).intValue())
+                .as("服务项没被软删").isEqualTo(0);
         // 主表也没动 (状态没变、version 没被顶)
         assertThat(statusOf(id)).isEqualTo("DRAFT");
         Integer versionAfter = jdbc.queryForObject(
@@ -669,8 +679,17 @@ class PortalFreightOrderIT extends IntegrationBase {
      * 在等**任意**表的行锁, **不是**「我们这条门户请求」。
      * ⇒ 计数 ≥ 1 只说明「**有**事务卡在行锁上」;
      * 之所以能断定**就是我们的门户请求**, 靠的是发请求**之前**的前置断言
-     * ({@link #rowLockWaitCount()} 此刻必须为 0) —— 那时本实例上没有别的等锁事务,
-     * 此后出现的等锁者只能是我们的请求。
+     * ({@link #update_concurrentModification_returns409_103} 里那条
+     * 「此刻计数必须为 0」) —— 那时本实例上没有别的等锁事务。
+     *
+     * <p><b>为什么我们自己的锁不会把计数顶成 1</b> —— 用例里那条连接是**持锁方**
+     * (它持着 t_order 那行的 X 锁), 持锁方**自己没在等** ⇒ 它不计入「等锁计数」;
+     * 真正在等锁的是门户请求那条 ⇒ 计数 ≥ 1 说的就是它。
+     *
+     * <p><b>唯一性是「几乎」不是「绝对」</b> —— 在本仓当前的**串行** IT 环境下,
+     * 前置断言之后新出现的等锁者**几乎只能是**我们的请求;
+     * 残留窗口 (前置断言之后**新起**的无关等锁) 的后果是**红**、**不是假绿**
+     * (那会让用例以「等锁判据不成立」失败, 而不是悄悄放过一次静默覆盖)。
      *
      * <p><b>残留风险</b>: 若将来把 IT 并行化、或同一容器里还有别的模块在跑 IT,
      * 这个判据就不再唯一 ⇒ 需要改成按行/按线程维度判定。
