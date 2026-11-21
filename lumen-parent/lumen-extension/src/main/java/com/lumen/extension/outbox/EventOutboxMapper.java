@@ -195,7 +195,11 @@ public interface EventOutboxMapper extends BaseMapper<EventOutbox> {
      * （回收器那条路径没有 LEFT, 每次回收追加 52 + 3 = 55 字符、<b>最多回收 max_retries 次</b>
      *   ⇒ 追加 ≤ 55 × max_retries 字符 ⇒ 全局上界 <b>~1000 + 55 × max_retries 字符</b>
      *   —— 默认 {@code max_retries = 3} ⇒ <b>~1165 字符</b>）
-     * ⇒ 不会撑爆 {@code TEXT} (MySQL 上限 65535 <b>字节</b>)。
+     * ⇒ 不会撑爆 {@code TEXT} (MySQL 上限 65535 <b>字节</b>) ——
+     * <b>前提</b>: utf8mb4 下 {@code (1000 + 55 × max_retries) × 4 ≤ 65535}
+     * ⇒ {@code max_retries ≤ 279}。{@code max_retries} 是每行可配、无 CHECK 约束的列
+     * ⇒ 理论上可以配到更大; 生产写侧 {@code DefaultEventBus} 写死 3
+     * ⇒ 实际 ~1165 字符 / 最坏 ~4.7KB ⇒ 安全。
      * <p><b>⚠ 单位</b>: 上面是<b>字符</b>口径; 字节口径最坏 ~4.7KB（utf8mb4 4 字节/字符）。
      * MySQL 的 {@code LEFT(str, 1000)} 按<b>字符</b>计数 ⇒ 1000 字符最坏 4000 字节 < 65535 ⇒ 安全。
      * 之所以需要这个上限: 「一次都没跑」的退回路径（dispatcher 的
@@ -235,7 +239,8 @@ public interface EventOutboxMapper extends BaseMapper<EventOutbox> {
      * 不受应用机时钟漂移影响。
      *
      * <p><b>回收 = 记一次失败</b>: 行卡在 PROCESSING 说明进程崩在「认领成功」与
-     * 「记账完成」之间 ⇒ 这一行<b>确实失败过一次</b> ⇒ {@code retry_count + 1}。
+     * 「记账完成」之间 ⇒ 这一行<b>记一次失败</b>（<b>未必是真失败</b> —— 任务体可能
+     * 压根没跑过）⇒ {@code retry_count + 1}。
      * <ul>
      *   <li>{@code retry_count + 1 >= max_retries} ⇒ 直接进 {@code DEAD_LETTER}
      *       (不再重投, 否则毒事件 —— 每次消费都把进程打死 —— 会无限重投、

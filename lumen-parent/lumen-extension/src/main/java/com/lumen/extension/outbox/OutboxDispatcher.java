@@ -259,7 +259,17 @@ public class OutboxDispatcher {
             // 再记一条 ⇒ 同一个异常两条 ERROR。
             // dispatch() 自己已经 log.error 过（含在飞任务数）⇒ 这里**不再重复记 error**,
             // 只补一条 debug 作为上下文。
-            log.debug("Outbox scheduled dispatch failed: {}", e.getMessage(), e);
+            // ⚠ 4.9 round 9: **不把 e 当 throwable 传** —— 同一个栈已经由
+            //   dispatch() 那条 log.error 打过了（dispatch() 的 catch 是先 log 再 rethrow
+            //   ⇒ 从 dispatch() 逸出的每个异常都已经打过 ERROR）⇒ 这里再带一份栈
+            //   就是同一个栈打两遍。
+            //   ⚠ round 9 之前这里是 log.debug("...", e.getMessage(), e) ⇒ 带着栈 ——
+            //   而本仓库**默认** logging.level.com.lumen=DEBUG
+            //   （lumen-bootstrap/src/main/resources/application.yml:13,
+            //     application-dev.yml 不覆盖, application-test.yml:28 同）
+            //   ⇒ DEBUG 本来就开着 ⇒ 同一个栈**默认就打两遍**（一条 ERROR + 一条 DEBUG）。
+            //   round 7 的「降为 warn」只解决了「两条 ERROR」, 没解决「ERROR + DEBUG」。
+            log.debug("Outbox scheduled dispatch failed: {}", e.getMessage());
         }
     }
 
@@ -405,7 +415,10 @@ public class OutboxDispatcher {
                 //   ⚠ 唯一的例外（4.9 round 8 订正）: await 期间**又来一次**中断
                 //   ⇒ awaitExit 自己的 catch (InterruptedException) 会
                 //   Thread.currentThread().interrupt() **重新置位** ⇒ 出来时标志是 set ——
-                //   那属于「调度器正在关停」的场景, 不是本分支要防的静默停摆。）
+                //   ⚠ 中断的**来源无法判定**（可能是调度器关停, 也可能是别处）——
+                //   若不是关停, 标志仍是 set ⇒ Spring 复用同一调度线程 ⇒ 下一轮 poll()
+                //   立刻抛 InterruptedException ⇒ **静默停摆仍可能复现**。
+                //   本分支只保证「不**主动**置位」, 不能保证「出来时一定是 clear」。）
                 log.warn("Outbox dispatch interrupted; settling {} in-flight task(s)",
                         inflight.size());
                 return;   // finally 会把在飞任务统一结算掉
@@ -534,7 +547,12 @@ public class OutboxDispatcher {
             // 任务一次都没跑 ⇒ **不算一次消费失败**, 原样退回 PENDING
             // ⚠ 4.9 round 8: 与下面那条 catch 一样, 结算自己抛异常（DB 抖动）不能顶掉
             //   「executor 拒收」这个真正的根因 ⇒ 自己包一层 try/catch。
-            //   结算失败 ⇒ 这一行停在 PROCESSING ⇒ 之后由回收器判龄回收 ⇒ 记一次失败。
+            //   结算失败 ⇒ 这一行停在 PROCESSING ⇒ 之后由回收器判龄回收 ⇒ 记一次失败
+            //   （**未必是真失败** —— 任务体压根没跑过）。
+            //   ⚠ 回收会 retry_count + 1 ⇒ **反复**这样会把「一次都没跑过」的行
+            //     推进 DEAD_LETTER（与下面 generic 分支那条「假失败推进死信」是同一个 hazards）。
+            //   ⚠ 爆炸半径: 现在整批**继续**跑 ⇒ 每轮最多 batchSize（默认 50）行
+            //     会认领成功却停在 PROCESSING ⇒ 等回收器判龄后重投（可恢复）。
             try {
                 releaseWithoutAttempt(row, snapshotVersion,
                         "executor rejected the task: " + rex.getMessage());
@@ -543,17 +561,27 @@ public class OutboxDispatcher {
                                 + "eventId={} id={}",
                         row.getEventId(), row.getId(), settleFailure);
             }
+            // ⚠ 4.9 round 9 补记: 这一条 catch 住结算异常后**继续往下走**（批次不中断）,
+            //   而下面 generic 那条 catch 住后是 `throw e`（批次会中断）。
+            //   **这个不对称是有意的**: 规格 §3.2 明写「RejectedExecutionException
+            //   不能冒泡」—— 冒泡会让 dispatch() 整批中断、这一 tick 的进度白丢。
+            //   两处都 catch 住 settlement 的 `Error`（不让它顶掉原始异常）;
+            //   差别只在**原始异常**要不要继续往上抛。
             return null;
         } catch (RuntimeException | Error e) {
             // ⚠ 4.9 round 6: 认领**已成功**但任务没进队列 ⇒ 这一行停在 PROCESSING
             // ⇒ 必须在异常逸出前先结算（原样退回 PENDING, 不计一次失败）,
             // 否则只能等回收器判龄（120s）⇒ 一个「一次都没跑」的任务被记成一次失败
-            // ⇒ 毒丸行可能被 3 次这种假失败推进死信。
+            // ⇒ 毒丸行可能被 max_retries 次这种假失败推进死信（默认 3 次）。
             // ⚠ 4.9 round 7: 降为 warn —— 同一个异常的**栈**由 dispatch() 那条 ERROR 打一次
             //   ⇒ 这里只打 message（不把 e 当 throwable 传）, 避免同一个栈打两遍。
-            //   ⚠ 4.9 round 8 补记: DEBUG 打开时 scheduledDispatch 那条
-            //   log.debug("...", e.getMessage(), e) 会把同一个栈**再打一遍**
-            //   ⇒ 生产默认关 DEBUG ⇒ 只一条; 这只是 DEBUG 级别的重复, 不是生产噪音。
+            //   ⚠ 4.9 round 9 订正: 上一版这里写「生产默认关 DEBUG ⇒ 只一条」——
+            //   **那是假的**: 本仓库默认 logging.level.com.lumen=DEBUG
+            //   （lumen-bootstrap/src/main/resources/application.yml:13;
+            //     application-dev.yml 不覆盖; application-test.yml:28 同）
+            //   ⇒ DEBUG 本来就开着 ⇒ 同一个栈**默认就打两遍**（ERROR + DEBUG）。
+            //   ⇒ 已改成: scheduledDispatch 那条 debug **不传 throwable**（见那处）
+            //   ⇒ 无论 DEBUG 开关如何, 同一个栈都只由 dispatch() 的 ERROR 打一次。
             log.warn("Outbox executor failed to accept task: eventId={} id={} cause={}",
                     row.getEventId(), row.getId(), e.toString());
             // ⚠ 结算必须自己包一层 try/catch: 结算自己抛异常（DB 抖动）会把**原始异常 e 顶掉**
@@ -659,7 +687,8 @@ public class OutboxDispatcher {
      * 「一次都没跑」的行退回 PENDING —— <b>不增加 retry_count</b>。
      *
      * <p>{@code markFailed} 的 SQL 是 {@code SET retry_count = #{retryCount}}（显式赋值）,
-     * 所以传<b>原值</b>就等于「不改计数」⇒ 不会因为「排不上队」把事件推进死信。
+     * 所以传<b>原值</b>就等于「不改计数」⇒ <b>这条路径</b>不会因为「排不上队」把事件推进死信
+     * （⚠ 但整行<b>未必</b>永远不进死信 —— 见下面那段「⚠ 但这不等于…」）。
      *
      * <p><b>⚠ 退避阶梯不会前进</b>: 退避取的是 {@code backoffSeconds(retryCount + 1)},
      * 而 {@code retryCount} 就是行里<b>原来那个</b>计数（本方法不递增它）⇒
@@ -672,7 +701,10 @@ public class OutboxDispatcher {
      * <p><b>⚠ 但这不等于「这一行永远不会进死信」</b>（4.9 round 8 订正）: 若进程恰好崩在
      * 「认领成功」与「退回 PENDING」之间, 那一行停在 {@code PROCESSING}
      * ⇒ 回收器判龄后回收时**会**累加 {@code retry_count}
-     * ⇒ 累加到 {@code max_retries} ⇒ 那一行照样会进 {@code DEAD_LETTER}。
+     * ⇒ <b>反复</b>崩在同一个位置 ⇒ 反复被回收 ⇒ 反复 +1
+     * ⇒ 累加到 {@code max_retries} ⇒ 那一行会进 {@code DEAD_LETTER}。
+     * <p>⚠ 而且「反复」这个前提不必成立: 若这一行<b>此前已因真实失败</b>攒到
+     * {@code retry_count = max_retries - 1}, 则<b>一次</b>崩溃就够 ⇒ 进死信。
      * <p>那道退避闸的作用: 避免变成「每 2s 轮询一次、每次都把一批行认领了又退回去」
      * 的热循环 —— 退避把重试间隔拉到 <b>至少 30s</b>。
      */

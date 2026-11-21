@@ -41,9 +41,15 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 「后台任务正常跑过」的运行里成立。若容器被 reuse 且上一次运行<b>被杀</b>、
  * 留下一行 &gt;1 小时没被动过的 PROCESSING 行, 这一条无行级过滤的回收 SQL
  * <b>会连它一起回收</b>（把它退回 PENDING / DEAD_LETTER）。
- * <p><b>实测影响范围有限</b>: 全仓库<b>只有本 IT</b> 会留下 PROCESSING 行
- * ⇒ 被波及的行只可能是「上一次被杀的本 IT 自己插的行」⇒ 它带 {@code vg-} 前缀
- * ⇒ 本类的 {@code @AfterEach} 会把它删掉。
+ * <p><b>实测影响范围有限</b>（但不是「只可能」）:
+ * <ul>
+ *   <li>全仓库<b>只有本 IT</b> 会**显式**把行写成 PROCESSING;</li>
+ *   <li>⚠ 但<b>后台 dispatcher</b> 也会把行推进 PROCESSING ⇒ 容器恰在消费窗口被杀时,
+ *       <b>别的 IT 插的行</b>也会以 PROCESSING 残留（仓库里有 14 个 IT 涉及 outbox,
+ *       其中绝大多数会往 {@code t_event_outbox} 插行）⇒
+ *       那些行<b>不带 {@code vg-} 前缀</b> ⇒ 本类的 {@code @AfterEach} <b>删不掉</b>;</li>
+ *   <li>能被本类 {@code @AfterEach} 清掉的, 只有本 IT 自己插的那些（带 {@code vg-} 前缀）。</li>
+ * </ul>
  * ⇒ 保留为已知残留风险, 不为此改动生产 SQL。
  *
  * <p><b>⚠ 把 next_retry_at 推到未来</b>: 后台 {@code @Scheduled} poller 与 IT 共享

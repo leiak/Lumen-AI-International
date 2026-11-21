@@ -111,7 +111,8 @@ public class OutboxStaleProcessingReaper {
                 outboxMapper.reclaimStaleProcessing(LocalDateTime.now(), timeoutSeconds));
         if (reclaimed != null && reclaimed > 0) {
             log.warn("Reclaimed {} stale PROCESSING outbox row(s) (timeout={}ms) —— "
-                    + "回收时 retry_count+1 (记一次失败); 达到 max_retries 的行直接进 DEAD_LETTER, "
+                    + "回收时 retry_count+1 (记一次失败, 未必是真失败 —— 任务体可能压根没跑过); "
+                    + "达到 max_retries 的行直接进 DEAD_LETTER, "
                     + "其余退回 PENDING 重投。通常是进程在「认领成功」与「记账完成」之间挂掉",
                     reclaimed, props.getProcessingTimeoutMs());
         }
