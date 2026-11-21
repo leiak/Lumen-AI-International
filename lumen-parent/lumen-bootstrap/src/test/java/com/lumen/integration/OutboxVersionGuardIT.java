@@ -26,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   <li>认领成功后, 用<b>认领时的快照版本</b>记账 ⇒ 成功（闸放行）;</li>
  *   <li>版本被推进过之后, 用<b>旧的快照版本</b>记账 ⇒ 失败（闸拦住）;</li>
  *   <li>回收器回收后（<b>真跑</b> {@code reclaimStaleProcessing}）, 旧快照记账 ⇒ 失败。</li>
+ *   <li>回收 → 被别人重新认领 ⇒ 迟到的那次记账<b>只被版本闸</b>挡住（status 闸放行）;</li>
  * </ol>
  *
  * <p><b>⚠ 回收器的 WHERE 没有行级过滤</b> ⇒ 它会回收表里<b>所有</b>满足判龄条件的
@@ -35,6 +36,15 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 留下的行是几分钟前 ⇒ <b>不满足 1 小时的判龄</b> ⇒ 不会被碰到。
  * （而且后台回收器自己的阈值只有 120 秒、每 60 秒跑一次 ⇒ 表里任何「超过 2 分钟还是
  * PROCESSING」的行早就被它回收过了 ⇒ 1 小时这个窗口里<b>本来就只剩本行</b>。）
+ * <p><b>⚠ reuse 容器模式下的残留风险</b>（4.9 round 8 登记）: 上面那个「1 小时窗口里
+ * 本来就只剩本行」的论证<b>依赖后台回收器一直在跑</b>（阈值 120s）⇒ 只在
+ * 「后台任务正常跑过」的运行里成立。若容器被 reuse 且上一次运行<b>被杀</b>、
+ * 留下一行 &gt;1 小时没被动过的 PROCESSING 行, 这一条无行级过滤的回收 SQL
+ * <b>会连它一起回收</b>（把它退回 PENDING / DEAD_LETTER）。
+ * <p><b>实测影响范围有限</b>: 全仓库<b>只有本 IT</b> 会留下 PROCESSING 行
+ * ⇒ 被波及的行只可能是「上一次被杀的本 IT 自己插的行」⇒ 它带 {@code vg-} 前缀
+ * ⇒ 本类的 {@code @AfterEach} 会把它删掉。
+ * ⇒ 保留为已知残留风险, 不为此改动生产 SQL。
  *
  * <p><b>⚠ 把 next_retry_at 推到未来</b>: 后台 {@code @Scheduled} poller 与 IT 共享
  * 同一张表 ⇒ 若本行的 next_retry_at 已经到期, poller 可能抢先认领它
@@ -105,10 +115,15 @@ class OutboxVersionGuardIT extends IntegrationBase {
         // ⚠ 这条是**生产的**回收 SQL —— 它没有行级过滤, 靠上面那个「很大的阈值」把范围收窄。
         outboxMapper.reclaimStaleProcessing(LocalDateTime.now(), 3600);
 
-        // 回收推了 version（1 → 2）⇒ 旧快照（0）的记账判据 `version = 0 + 1` = 1 ≠ 2 ⇒ 被挡住
+        // 回收推了 version（1 → 2）
         assertThat(currentVersion(id)).isEqualTo(2);
         assertThat(statusOf(id)).isEqualTo(OutboxStatus.DEAD_LETTER.name());
         assertThat(retryCountOf(id)).isEqualTo(1);
+        // ⚠ 这一行的 status 现在是 DEAD_LETTER ⇒ 记账 SQL 里那道 status 闸
+        //   （WHERE status = 'PROCESSING'）**已经**会挡住它 ⇒ 这条断言
+        //   **不能单独**证明「版本闸在挡」（4.9 round 8 订正）。
+        //   ⇒ 「挡住它的只可能是版本闸」的那条证明在下面第 4 个用例
+        //   staleSnapshot_isRejected_afterReclaimAndReclaim（那里 status 仍是 PROCESSING）。
         assertThat(outboxMapper.markFailed(id, 0, OutboxStatus.PENDING.name(), 1,
                 "boom", LocalDateTime.now())).isZero();
     }

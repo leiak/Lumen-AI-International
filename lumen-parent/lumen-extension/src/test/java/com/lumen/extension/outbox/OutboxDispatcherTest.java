@@ -16,6 +16,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -713,5 +714,55 @@ class OutboxDispatcherTest {
         public void execute(Runnable command) {
             throw new IllegalStateException("executor boom");
         }
+    }
+
+    // ------------------------------------------------------------------
+    // 4.9 round 8: RejectedExecutionException 分支的结算加固。
+    //
+    // 背景: 那条分支原来**裸调** releaseWithoutAttempt ⇒ 结算自己抛异常（DB 抖动）
+    //   ⇒ 异常从 claimAndSubmit 逸出 ⇒ 冒到 dispatch0 ⇒ dispatch() 的 catch
+    //   ⇒ **整批 dispatch 中止** ⇒ 那一轮剩下的候选行白跑一轮。
+    //   现在那条分支自己包了一层 try/catch ⇒ 结算失败只记一条 ERROR,
+    //   剩下的候选行继续被认领。
+    // ------------------------------------------------------------------
+
+    /**
+     * 用例 I —— executor 拒收 + <b>结算自己失败</b> ⇒
+     * ① {@code dispatch()} <b>不抛</b>异常（结算异常不能顶掉「executor 拒收」这个根因）;
+     * ② <b>整批没有被中断</b> —— 第二行候选<b>仍然被认领</b>。
+     *
+     * <p>怎么造「executor 拒收」: {@code ThreadPoolTaskExecutor} 内部那个
+     * {@link java.util.concurrent.ThreadPoolExecutor} 在 <b>shutdown 之后</b>再
+     * {@code submit} 会抛 {@link java.util.concurrent.RejectedExecutionException}
+     * ⇒ 这里直接 {@code executor.shutdown()}（不是 mock —— dispatcher 拿的是
+     * {@code getThreadPoolExecutor()} 返回的真池, 它从不返回 null）。
+     *
+     * <p>怎么造「结算失败」: mock 的 {@code markFailed} 抛一个 {@link RuntimeException}
+     * （{@code claimForProcessing} 仍要返回 1, 否则根本走不到 submit）。
+     *
+     * <p>⚠ 候选放<b>两行</b>且两行都认领成功 ⇒ 两行都会撞上拒收 ⇒ 两行都会走结算
+     * ⇒ 结算对第 2 行也失败, 但那**不影响**本用例的两条断言。
+     */
+    @Test
+    void dispatch_keepsProcessingTheBatch_whenSettlementFailsAfterExecutorRejection() {
+        // executor 已关 ⇒ submit 抛 RejectedExecutionException
+        executor.shutdown();
+        props.setDispatchTimeoutMs(1000);
+        EventOutbox row1 = pendingRow(1L, "country.state_changed", COUNTRY_PAYLOAD, 0, 3);
+        EventOutbox row2 = pendingRow(2L, "country.state_changed", COUNTRY_PAYLOAD, 0, 3);
+        when(mapper.selectPendingBatch(anyInt(), any(LocalDateTime.class)))
+                .thenReturn(List.of(row1, row2));
+        // 两行都认领成功 ⇒ 都会走到 submit ⇒ 都会撞上拒收
+        when(mapper.claimForProcessing(anyLong(), any())).thenReturn(1);
+        // 结算自己失败（DB 抖动）
+        when(mapper.markFailed(anyLong(), any(), any(), anyInt(), any(), any()))
+                .thenThrow(new RuntimeException("db down"));
+
+        // ① 结算异常不能顶掉「executor 拒收」这个根因 ⇒ dispatch() 不抛
+        assertThatCode(() -> dispatcher.dispatch()).doesNotThrowAnyException();
+
+        // ② 整批没有被中断 ⇒ 第二行候选**仍然被认领**
+        verify(mapper).claimForProcessing(eq(1L), any());
+        verify(mapper).claimForProcessing(eq(2L), any());
     }
 }

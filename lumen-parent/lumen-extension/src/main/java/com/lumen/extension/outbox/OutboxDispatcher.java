@@ -312,10 +312,18 @@ public class OutboxDispatcher {
     /**
      * 真正干活的方法 —— 被 {@link #dispatch()} 调用。
      *
-     * <p><b>为什么拆成两个</b>（4.9 round 6）: 入口的两道校验（超时下界、executor
-     * 未初始化）必须落在<b>同一个 catch</b> 里 ⇒ 同一次失败只记<b>一条</b> ERROR。
-     * 若这两道校验留在 {@code dispatch()} 之外, 异常会绕过 {@code dispatch()} 的
-     * catch ⇒ 既漏记 ERROR、又在调度入口被 Spring 记第二条。
+     * <p><b>为什么拆成两个</b>（4.9 round 6）: 入口的校验必须落在<b>同一个 catch</b> 里
+     * ⇒ 同一次失败只记<b>一条</b> ERROR。若这些校验留在 {@code dispatch()} 之外,
+     * 异常会绕过 {@code dispatch()} 的 catch ⇒ 既漏记 ERROR、又在调度入口被 Spring 记第二条。
+     * <p><b>入口一共有两处校验</b>（4.9 round 8 订正）:
+     * <ul>
+     *   <li><b>超时下界</b> —— 本方法里<b>显式</b>的 {@code if};</li>
+     *   <li><b>executor 未初始化</b> —— <b>隐式</b>: {@code getThreadPoolExecutor()} 自己
+     *       抛 {@code IllegalStateException}（Spring 的 {@code Assert.state}）——
+     *       源码里<b>没有</b>对应的 {@code if}（round 7 已删掉那个 null 分支,
+     *       因为它<b>永远走不到</b>: {@code getThreadPoolExecutor()} 从不返回 null）。</li>
+     * </ul>
+     * 两处都在 {@code dispatch()} 的 try 里 ⇒ 走同一条 catch ⇒ 只记一条 ERROR。
      *
      * @param inflight 在飞任务表 —— 由 {@link #dispatch()} 创建并持有,
      *                 这里只往里加 ⇒ {@code dispatch()} 的 finally 结算得到。
@@ -393,7 +401,11 @@ public class OutboxDispatcher {
                 // （补: 为什么删掉置位之后线程是干净的: awaitExit 只在「任务体还没退出」那条支路被调用,
                 //   它进入时先 Thread.interrupted() 清一次标志并记住原值, 只在「进入时已置位」才恢复;
                 //   而 poll() 抛 InterruptedException 时**已经把标志清掉了** ⇒ 进入 awaitExit 时标志是 clear
-                //   ⇒ 不会被恢复; 「一次都没跑」那条支路根本不碰标志 ⇒ 两条路出来标志都是 clear。）
+                //   ⇒ 不会被恢复; 「一次都没跑」那条支路根本不碰标志 ⇒ 两条路出来标志都是 clear。
+                //   ⚠ 唯一的例外（4.9 round 8 订正）: await 期间**又来一次**中断
+                //   ⇒ awaitExit 自己的 catch (InterruptedException) 会
+                //   Thread.currentThread().interrupt() **重新置位** ⇒ 出来时标志是 set ——
+                //   那属于「调度器正在关停」的场景, 不是本分支要防的静默停摆。）
                 log.warn("Outbox dispatch interrupted; settling {} in-flight task(s)",
                         inflight.size());
                 return;   // finally 会把在飞任务统一结算掉
@@ -520,8 +532,17 @@ public class OutboxDispatcher {
         } catch (RejectedExecutionException rex) {
             log.warn("Outbox executor rejected task: eventId={}", row.getEventId(), rex);
             // 任务一次都没跑 ⇒ **不算一次消费失败**, 原样退回 PENDING
-            releaseWithoutAttempt(row, snapshotVersion,
-                    "executor rejected the task: " + rex.getMessage());
+            // ⚠ 4.9 round 8: 与下面那条 catch 一样, 结算自己抛异常（DB 抖动）不能顶掉
+            //   「executor 拒收」这个真正的根因 ⇒ 自己包一层 try/catch。
+            //   结算失败 ⇒ 这一行停在 PROCESSING ⇒ 之后由回收器判龄回收 ⇒ 记一次失败。
+            try {
+                releaseWithoutAttempt(row, snapshotVersion,
+                        "executor rejected the task: " + rex.getMessage());
+            } catch (RuntimeException | Error settleFailure) {
+                log.error("Outbox row settlement failed after the executor rejected the task: "
+                                + "eventId={} id={}",
+                        row.getEventId(), row.getId(), settleFailure);
+            }
             return null;
         } catch (RuntimeException | Error e) {
             // ⚠ 4.9 round 6: 认领**已成功**但任务没进队列 ⇒ 这一行停在 PROCESSING
@@ -530,6 +551,9 @@ public class OutboxDispatcher {
             // ⇒ 毒丸行可能被 3 次这种假失败推进死信。
             // ⚠ 4.9 round 7: 降为 warn —— 同一个异常的**栈**由 dispatch() 那条 ERROR 打一次
             //   ⇒ 这里只打 message（不把 e 当 throwable 传）, 避免同一个栈打两遍。
+            //   ⚠ 4.9 round 8 补记: DEBUG 打开时 scheduledDispatch 那条
+            //   log.debug("...", e.getMessage(), e) 会把同一个栈**再打一遍**
+            //   ⇒ 生产默认关 DEBUG ⇒ 只一条; 这只是 DEBUG 级别的重复, 不是生产噪音。
             log.warn("Outbox executor failed to accept task: eventId={} id={} cause={}",
                     row.getEventId(), row.getId(), e.toString());
             // ⚠ 结算必须自己包一层 try/catch: 结算自己抛异常（DB 抖动）会把**原始异常 e 顶掉**
@@ -542,6 +566,10 @@ public class OutboxDispatcher {
                                 + "eventId={} id={}",
                         row.getEventId(), row.getId(), settleFailure);
             }
+            // ⚠ 结算失败的后果（4.9 round 8 补记）: 这一行会**停在 PROCESSING**
+            //   ⇒ 之后由回收器判龄回收 ⇒ 它会被记**一次失败**（可能是「假失败」）。
+            //   这是「不让结算异常顶掉根因」要付的代价 —— 与 expireAll() 里那条
+            //   「记账失败 ⇒ 交给回收器」是同一套兜底。
             throw e;
         }
         return task;
@@ -637,10 +665,14 @@ public class OutboxDispatcher {
      * 而 {@code retryCount} 就是行里<b>原来那个</b>计数（本方法不递增它）⇒
      * 阶梯<b>停在原地</b>: 一次都没失败过的行恒是第一档 30s, 已经失败过一次的行
      * 保持第二档 120s ⇒ 池被占满时行会按这个<b>固定</b>间隔反复重试。
-     * <p><b>⇒ 也永远不会进死信</b>: 进死信靠的是 {@code retry_count} 累加到
+     * <p><b>⇒ 这条路径自己不会把行推进死信</b>: 进死信靠的是 {@code retry_count} 累加到
      * {@code max_retries}, 而这条路径<b>不累加</b> ⇒ 被池反复拒收的行
-     * <b>永远到不了 {@code DEAD_LETTER}</b>。这正是「排不上队<b>不算</b>一次消费失败」
+     * <b>不会因为「排不上队」而进 {@code DEAD_LETTER}</b>。这正是「排不上队<b>不算</b>一次消费失败」
      * 的设计（代价: 这种行会一直留在 outbox 表里, 直到池腾出位置把它投出去）。
+     * <p><b>⚠ 但这不等于「这一行永远不会进死信」</b>（4.9 round 8 订正）: 若进程恰好崩在
+     * 「认领成功」与「退回 PENDING」之间, 那一行停在 {@code PROCESSING}
+     * ⇒ 回收器判龄后回收时**会**累加 {@code retry_count}
+     * ⇒ 累加到 {@code max_retries} ⇒ 那一行照样会进 {@code DEAD_LETTER}。
      * <p>那道退避闸的作用: 避免变成「每 2s 轮询一次、每次都把一批行认领了又退回去」
      * 的热循环 —— 退避把重试间隔拉到 <b>至少 30s</b>。
      */
@@ -693,7 +725,7 @@ public class OutboxDispatcher {
         // (显式 new IllegalStateException() 那种无参构造) 是 null ⇒ last_error 会变 NULL ⇒
         // 事后完全看不出失败原因。
         // (JDK 15+ **默认开启** helpful NPE —— JEP 358 在 JDK 14 还要显式加
-        //  -XX:+ShowCodeDetailsInExceptionMessages; 本仓库 JDK 17 ⇒ 运行时抛出的
+        //  -XX:+ShowCodeDetailsInExceptionMessages; 本仓库 JDK 17 ⇒ JVM 隐式抛出的
         //  NullPointerException 自带 helpful message, getMessage() 不为 null
         //  —— 这里统一用 toString() 是为了**保证带上异常类型**。)
         String lastError = truncate(root.toString(), 1000);

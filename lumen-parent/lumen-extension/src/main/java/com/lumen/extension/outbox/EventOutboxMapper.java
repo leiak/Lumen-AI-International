@@ -192,8 +192,9 @@ public interface EventOutboxMapper extends BaseMapper<EventOutbox> {
      * {@code CONCAT('abc', NULL)} 返回 <b>NULL</b> ⇒ 那样会把 {@code last_error}
      * 整个抹成 NULL。
      * <p><b>长度上界</b>: 外层 {@code LEFT(..., 1000)} ⇒ <b>经本语句写入后, 列值 ≤ 1000 字符</b>
-     * （回收器那条路径没有 LEFT, 每次回收追加 52 + 3 = 55 字符、最多回收 3 次
-     *   ⇒ 追加 ≤ ~165 字符 ⇒ 全局上界 <b>~1165 字符</b>）
+     * （回收器那条路径没有 LEFT, 每次回收追加 52 + 3 = 55 字符、<b>最多回收 max_retries 次</b>
+     *   ⇒ 追加 ≤ 55 × max_retries 字符 ⇒ 全局上界 <b>~1000 + 55 × max_retries 字符</b>
+     *   —— 默认 {@code max_retries = 3} ⇒ <b>~1165 字符</b>）
      * ⇒ 不会撑爆 {@code TEXT} (MySQL 上限 65535 <b>字节</b>)。
      * <p><b>⚠ 单位</b>: 上面是<b>字符</b>口径; 字节口径最坏 ~4.7KB（utf8mb4 4 字节/字符）。
      * MySQL 的 {@code LEFT(str, 1000)} 按<b>字符</b>计数 ⇒ 1000 字符最坏 4000 字节 < 65535 ⇒ 安全。
@@ -255,12 +256,16 @@ public interface EventOutboxMapper extends BaseMapper<EventOutbox> {
      *
      * <p><b>这条路径不经 dispatcher 的 1000 字符截断</b>: {@code last_error} 列是
      * {@code TEXT} (MySQL 上限 65535 字节; utf8mb4 下约 16K 字符), 而这里每次只追加
-     * 一句固定文本 (约 52 字符) + 一个分隔符、且 {@code max_retries} 默认 3
-     * (DefaultEventBus 建行时写死 3) ⇒ 一行最多被回收 3 次 (第 3 次即进 DEAD_LETTER)
-     * ⇒ 这里追加的量 ≤ ~165 字符。
+     * 一句固定文本 (52 字符) + 一个分隔符 (3 字符) = <b>55 字符</b>。
+     * <p><b>⚠ 「一行最多被回收几次」取决于那一行的 {@code max_retries} 列</b>
+     * （V7 的默认值是 3; 生产写侧 {@code DefaultEventBus} 建行时写死 3,
+     *  但<b>这一列是每行可配的</b> ⇒ 上界应写成 <b>max_retries 次</b>,
+     *  不是「3 次」—— 只有那行的 max_retries 恰好是 3 时才是 3 次）
+     * ⇒ 这里追加的量 ≤ <b>55 × max_retries</b> 字符。
      * <p><b>叠加 dispatcher 那边的量</b>: 4.9 round 5 起 {@code markFailed} 也是
      * <b>追加</b>语义, 但它的 SQL 用 {@code LEFT(..., 1000)} 把<b>列值</b>截到
-     * ≤1000 字符 ⇒ 这里再追加 ≤ ~165 ⇒ 实际 ≤ ~1.2KB ⇒ 长度有界, 不会膨胀。
+     * ≤1000 字符 ⇒ 这里再追加 ≤ 55 × max_retries ⇒ 实际 ≤ <b>~1000 + 55 × max_retries 字符</b>
+     * （默认 max_retries = 3 ⇒ ~1165 字符; utf8mb4 最坏 ~4.7KB）⇒ 长度有界, 不会膨胀。
      *
      * <p>{@code next_retry_at = #{now}} 是 <b>JVM 时钟</b> (退回 PENDING 后立即可重投)
      * ⇒ 与 {@link #selectPendingBatch} 的比较同源。
