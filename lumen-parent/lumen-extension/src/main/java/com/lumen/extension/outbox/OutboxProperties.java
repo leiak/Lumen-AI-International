@@ -36,6 +36,8 @@ public class OutboxProperties {
      * <p><b>必须 &gt; 0</b>: 构造 {@code OutboxDispatcher} 时 fail-fast 校验 ——
      * 配成 0 或负数 ⇒ 认领预算恒为过期 ⇒ dispatcher <b>一行也认领不到</b>,
      * 且没有任何告警。
+     * <p>（运行期 props 被改成非正数时, {@code dispatch()} 每轮会再校验一次并抛
+     * {@code IllegalStateException} —— props 是可变 bean。）
      *
      * <p>超时后的记账:
      * <ul>

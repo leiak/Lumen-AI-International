@@ -339,13 +339,11 @@ public class OutboxDispatcher {
         // 每批只构建一次类型表（原来每行构建一次）
         Map<String, Class<? extends DomainEvent>> typeMap = resolveEventTypeMap();
 
+        // ⚠ 这里**不需要** null 判断: Spring 的 ThreadPoolTaskExecutor.getThreadPoolExecutor()
+        //   在 executor 未 initialize() 时**直接抛** IllegalStateException
+        //   ("ThreadPoolTaskExecutor not initialized") —— 字节码里是 Assert.state(...),
+        //   它**从不返回 null** ⇒ 加 null 分支只是死代码。
         ThreadPoolExecutor pool = outboxExecutor.getThreadPoolExecutor();
-        if (pool == null) {
-            // executor 还没 initialize()（手工 new 的场景）⇒ 明确报错, 而不是 NPE。
-            throw new IllegalStateException(
-                    "outboxExecutor 尚未初始化 (getThreadPoolExecutor() 返回 null) —— "
-                    + "ThreadPoolTaskExecutor 必须先 initialize()");
-        }
         // 在飞任务数上限 = 线程池的 **core** 线程数。
         // ThreadPoolExecutor 在「队列没满」时**不会**涨到 max ⇒ 有效并发度 = core。
         int maxInflight = Math.max(1, pool.getCorePoolSize());
@@ -392,6 +390,10 @@ public class OutboxDispatcher {
                 // ⇒ 下一轮 poll() 立刻抛 InterruptedException
                 // ⇒ dispatcher 每轮「认领 → 立刻中止 → 退回 PENDING」
                 // ⇒ outbox **静默停摆**（只有 warn 日志, 没有 ERROR）。
+                // （补: 为什么删掉置位之后线程是干净的: awaitExit 只在「任务体还没退出」那条支路被调用,
+                //   它进入时先 Thread.interrupted() 清一次标志并记住原值, 只在「进入时已置位」才恢复;
+                //   而 poll() 抛 InterruptedException 时**已经把标志清掉了** ⇒ 进入 awaitExit 时标志是 clear
+                //   ⇒ 不会被恢复; 「一次都没跑」那条支路根本不碰标志 ⇒ 两条路出来标志都是 clear。）
                 log.warn("Outbox dispatch interrupted; settling {} in-flight task(s)",
                         inflight.size());
                 return;   // finally 会把在飞任务统一结算掉
@@ -526,9 +528,20 @@ public class OutboxDispatcher {
             // ⇒ 必须在异常逸出前先结算（原样退回 PENDING, 不计一次失败）,
             // 否则只能等回收器判龄（120s）⇒ 一个「一次都没跑」的任务被记成一次失败
             // ⇒ 毒丸行可能被 3 次这种假失败推进死信。
-            log.error("Outbox executor failed to accept task: eventId={}", row.getEventId(), e);
-            releaseWithoutAttempt(row, snapshotVersion,
-                    "executor failed to accept the task: " + e);
+            // ⚠ 4.9 round 7: 降为 warn —— 同一个异常的**栈**由 dispatch() 那条 ERROR 打一次
+            //   ⇒ 这里只打 message（不把 e 当 throwable 传）, 避免同一个栈打两遍。
+            log.warn("Outbox executor failed to accept task: eventId={} id={} cause={}",
+                    row.getEventId(), row.getId(), e.toString());
+            // ⚠ 结算必须自己包一层 try/catch: 结算自己抛异常（DB 抖动）会把**原始异常 e 顶掉**
+            //   ⇒ 调用方看到的是 DB 异常, 而不是「executor 拒收」这个真正的根因。
+            try {
+                releaseWithoutAttempt(row, snapshotVersion,
+                        "executor failed to accept the task: " + e);
+            } catch (RuntimeException | Error settleFailure) {
+                log.error("Outbox row settlement failed after the executor refused the task: "
+                                + "eventId={} id={}",
+                        row.getEventId(), row.getId(), settleFailure);
+            }
             throw e;
         }
         return task;
@@ -620,9 +633,16 @@ public class OutboxDispatcher {
      * <p>{@code markFailed} 的 SQL 是 {@code SET retry_count = #{retryCount}}（显式赋值）,
      * 所以传<b>原值</b>就等于「不改计数」⇒ 不会因为「排不上队」把事件推进死信。
      *
-     * <p>退避用 {@code backoffSeconds(retryCount + 1)}（不递增计数, 但退避阶梯照走）——
-     * 池被占满时行会每隔 30s / 120s / 600s 重试一次, 而不是**立刻**被重新选中
-     * ⇒ 不会变成「每 2s 轮询一次、每次都把一批行认领了又退回去」的热循环。
+     * <p><b>⚠ 退避阶梯不会前进</b>: 退避取的是 {@code backoffSeconds(retryCount + 1)},
+     * 而 {@code retryCount} 就是行里<b>原来那个</b>计数（本方法不递增它）⇒
+     * 阶梯<b>停在原地</b>: 一次都没失败过的行恒是第一档 30s, 已经失败过一次的行
+     * 保持第二档 120s ⇒ 池被占满时行会按这个<b>固定</b>间隔反复重试。
+     * <p><b>⇒ 也永远不会进死信</b>: 进死信靠的是 {@code retry_count} 累加到
+     * {@code max_retries}, 而这条路径<b>不累加</b> ⇒ 被池反复拒收的行
+     * <b>永远到不了 {@code DEAD_LETTER}</b>。这正是「排不上队<b>不算</b>一次消费失败」
+     * 的设计（代价: 这种行会一直留在 outbox 表里, 直到池腾出位置把它投出去）。
+     * <p>那道退避闸的作用: 避免变成「每 2s 轮询一次、每次都把一批行认领了又退回去」
+     * 的热循环 —— 退避把重试间隔拉到 <b>至少 30s</b>。
      */
     private void releaseWithoutAttempt(EventOutbox row, Integer claimVersion, String reason) {
         int retryCount = row.getRetryCount() == null ? 0 : row.getRetryCount();
@@ -672,8 +692,10 @@ public class OutboxDispatcher {
         // root.toString() 而不是 root.getMessage(): 后者在**没有 message** 的异常上
         // (显式 new IllegalStateException() 那种无参构造) 是 null ⇒ last_error 会变 NULL ⇒
         // 事后完全看不出失败原因。
-        // (JDK 14+ 运行时抛出的 NullPointerException 反而**自带** helpful message,
-        //  getMessage() 不为 null —— 这里统一用 toString() 是为了**保证带上异常类型**。)
+        // (JDK 15+ **默认开启** helpful NPE —— JEP 358 在 JDK 14 还要显式加
+        //  -XX:+ShowCodeDetailsInExceptionMessages; 本仓库 JDK 17 ⇒ 运行时抛出的
+        //  NullPointerException 自带 helpful message, getMessage() 不为 null
+        //  —— 这里统一用 toString() 是为了**保证带上异常类型**。)
         String lastError = truncate(root.toString(), 1000);
         log.warn("Outbox dispatch failed: eventId={} retryCount={} status={}",
                 row.getEventId(), retryCount, status, root);
@@ -733,7 +755,9 @@ public class OutboxDispatcher {
         if (s.length() <= max) return s;
         // 按**码点**截断（4.9 round 6）⇒ 不劈开代理对: 异常消息里可能有 BMP 外字符
         // (emoji 等), 按 UTF-16 code unit 截会把代理对劈成两个孤立代理
-        // ⇒ 写 utf8mb4 列时变成 '?'（非 strict）或直接报错（strict）。
+        // ⇒ 孤立代理在 JDBC 客户端编码成 UTF-8 时会被替换成 '?'（MySQL 收到的是合法的 '?',
+        //   utf8mb4 列**不报错**, strict 模式也不报错 —— strict 只在「列字符集装不下该字符」时才报)
+        //   ⇒ 也就是说, 这个坑过去没炸不是因为「utf8mb4 能装下孤立代理」, 而是因为它被悄悄换掉了。
         int codePoints = s.codePointCount(0, s.length());
         int end = s.offsetByCodePoints(0, Math.min(max, codePoints));
         return s.substring(0, end);

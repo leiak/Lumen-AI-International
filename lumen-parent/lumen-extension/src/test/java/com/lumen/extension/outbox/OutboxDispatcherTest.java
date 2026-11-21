@@ -578,6 +578,9 @@ class OutboxDispatcherTest {
 
         // **不能**猜 0 去认领（猜 0 ⇒ 版本永不匹配 ⇒ 该行静默永不投递）
         verify(mapper, never()).claimForProcessing(anyLong(), any());
+        // 跳过的一行**也不能**被记账（防「跳过前顺手记了一次失败」）
+        verify(mapper, never()).markDone(anyLong(), any(), any());
+        verify(mapper, never()).markFailed(anyLong(), any(), any(), anyInt(), any(), any());
         verify(publisher, never()).publishEvent(ArgumentMatchers.<Object>any());
     }
 
@@ -592,9 +595,10 @@ class OutboxDispatcherTest {
         when(mapper.claimForProcessing(1L, 0)).thenReturn(1);
         // 不是 RejectedExecutionException ⇒ 走 round 6 新增的那一支。
         // ⚠ 不能用 Mockito 去 stub ThreadPoolTaskExecutor.submit():
-        //    Spring 的 submit() 内部**直接**调内层 executor.execute(...), 绕过了可重写的
-        //    execute(); 且 submit 的 final 性不该靠猜 ⇒ 改成「mock 掉
-        //    getThreadPoolExecutor(), 返回一个 execute() 会抛的真 ThreadPoolExecutor」。
+        //    dispatcher 根本不调它 —— 它拿的是 getThreadPoolExecutor() 返回的
+        //    java.util.concurrent.ThreadPoolExecutor, 直接调那个对象的 submit();
+        //    而 ThreadPoolExecutor.submit(Runnable) 内部调的 execute(Runnable)
+        //    是**可重写的** ⇒ 覆盖 execute() 就能让 submit 抛出我们想要的异常。
         ThreadPoolTaskExecutor brokenExecutor = mock(ThreadPoolTaskExecutor.class);
         when(brokenExecutor.getThreadPoolExecutor()).thenReturn(new ExplodingPool());
         OutboxDispatcher brokenDispatcher = new OutboxDispatcher(
@@ -641,8 +645,10 @@ class OutboxDispatcherTest {
      * <p>⚠ 消息要<b>真的超过截断上限</b>（1000）才会走截断分支 —— 短消息根本不会被截,
      * 那样的用例等于什么都没验。
      * <p>构造: 让代理对的<b>高位</b>正好落在 UTF-16 下标 999 ⇒ 按 code unit 截
-     * ({@code substring(0, 1000)}) 会把代理对劈成两个孤立代理 ⇒ 写 utf8mb4 列时
-     * 变成 '?'（非 strict）或直接报错（strict）; 按**码点**截则原样保留整个 emoji。
+     * ({@code substring(0, 1000)}) 会把代理对劈成两个孤立代理 ⇒ 孤立代理在 JDBC 客户端
+     * 编码成 UTF-8 时会被替换成 '?'（MySQL 收到的是**合法**的 '?', utf8mb4 列不报错,
+     * strict 模式也不报错 —— strict 只在「列字符集装不下该字符」时才报）⇒ 也就是说,
+     * 旧实现不会炸, 只是**悄悄把 emoji 写成了 '?'**; 按**码点**截则原样保留整个 emoji。
      * <p>a 的个数按异常前缀长度动态算 ⇒ 前缀变了也不会悄悄退化成「不截断」。
      */
     @Test

@@ -3,6 +3,7 @@ package com.lumen.integration;
 import com.lumen.extension.outbox.EventOutbox;
 import com.lumen.extension.outbox.EventOutboxMapper;
 import com.lumen.extension.outbox.OutboxStatus;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -24,17 +25,25 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <ol>
  *   <li>认领成功后, 用<b>认领时的快照版本</b>记账 ⇒ 成功（闸放行）;</li>
  *   <li>版本被推进过之后, 用<b>旧的快照版本</b>记账 ⇒ 失败（闸拦住）;</li>
- *   <li>回收器回收后, 旧快照记账 ⇒ 失败。</li>
+ *   <li>回收器回收后（<b>真跑</b> {@code reclaimStaleProcessing}）, 旧快照记账 ⇒ 失败。</li>
  * </ol>
  *
- * <p><b>⚠ 不用回收器做「版本推进」</b>: 回收器的 WHERE 没有行级过滤 ⇒
- * 会把<b>别的 IT</b> 留在表里的 PROCESSING 行一起回收 ⇒ 污染共享的 outbox 表。
- * ⇒ 这里用 {@link JdbcTemplate} 精确地只推<b>自己这一行</b>的 version。
+ * <p><b>⚠ 回收器的 WHERE 没有行级过滤</b> ⇒ 它会回收表里<b>所有</b>满足判龄条件的
+ * PROCESSING 行 ⇒ 理论上会波及别的 IT 留在共享表里的行。
+ * ⇒ 这里用<b>很大的判龄阈值</b>（{@code timeoutSeconds = 3600}, 即 1 小时）来把范围收窄到
+ * <b>自己这一行</b>: 本行的 {@code updated_at} 被推到 2 小时前（满足判龄）, 而别的 IT
+ * 留下的行是几分钟前 ⇒ <b>不满足 1 小时的判龄</b> ⇒ 不会被碰到。
+ * （而且后台回收器自己的阈值只有 120 秒、每 60 秒跑一次 ⇒ 表里任何「超过 2 分钟还是
+ * PROCESSING」的行早就被它回收过了 ⇒ 1 小时这个窗口里<b>本来就只剩本行</b>。）
  *
  * <p><b>⚠ 把 next_retry_at 推到未来</b>: 后台 {@code @Scheduled} poller 与 IT 共享
  * 同一张表 ⇒ 若本行的 next_retry_at 已经到期, poller 可能抢先认领它
  * （⇒ version 被推高 ⇒ 本用例的断言变成假红）。⇒ 插行时就把 next_retry_at
  * 放到 +1 小时, 让 poller 看不见它。
+ *
+ * <p><b>⚠ 清理自己插入的行</b>: 停在 PROCESSING 的行 120s 后会被后台回收器判龄回收
+ * ⇒ 退回 PENDING ⇒ 被后台 dispatcher 认领 ⇒ <b>真的发布一条 country.state_changed</b>
+ * ⇒ 污染共享表（也污染别的 IT 的世界）。⇒ 每个用例结束后把自己插的行删掉。
  */
 class OutboxVersionGuardIT extends IntegrationBase {
 
@@ -70,31 +79,96 @@ class OutboxVersionGuardIT extends IntegrationBase {
                 "boom", LocalDateTime.now())).isZero();
         // 行不能被这次失败的记账改掉
         assertThat(statusOf(id)).isEqualTo(OutboxStatus.PROCESSING.name());
+        // 一个列都不能被改（MySQL 单条 UPDATE 原子 ⇒ 0 行 ⇒ 完全没写）
+        assertThat(retryCountOf(id)).isEqualTo(0);
+        assertThat(lastErrorOf(id)).isNull();
     }
 
+    /**
+     * <b>真跑</b>回收器 —— 验生产 SQL 里那条 {@code version = version + 1}。
+     *
+     * <p>⚠ {@code max_retries = 1} ⇒ 回收时 {@code retry_count + 1 >= max_retries}
+     * ⇒ 这一行直接进 {@code DEAD_LETTER} ⇒ <b>后台 poller 不会再选中它</b>
+     * （DEAD_LETTER 不在候选查询的 {@code status = 'PENDING'} 里）⇒ 不会与本用例抢行。
+     */
     @Test
     void reclaim_bumpsTheVersion() {
-        long id = insertPendingRow();
+        long id = insertPendingRow(1);
         assertThat(outboxMapper.claimForProcessing(id, 0)).isEqualTo(1);
         assertThat(currentVersion(id)).isEqualTo(1);
 
-        // 只回收**自己这一行**（不用 mapper 的批量回收 —— 那会波及别的 IT 的行）
-        // ⚠ next_retry_at 也推到未来 ⇒ 后台 poller 不会把这行当成到期候选。
+        // 把本行的 updated_at 推到 2 小时前 ⇒ 只有本行满足「判龄 1 小时」的回收条件。
+        // ⚠ updated_at 有 ON UPDATE CURRENT_TIMESTAMP —— 这里**显式赋值** ⇒ 显式值生效。
         jdbcTemplate.update(
-                "UPDATE t_event_outbox SET status = 'PENDING', version = version + 1, "
-                + "retry_count = retry_count + 1, next_retry_at = DATE_ADD(NOW(), INTERVAL 1 HOUR) "
-                + "WHERE id = ? AND status = 'PROCESSING'", id);
+                "UPDATE t_event_outbox SET updated_at = DATE_SUB(NOW(), INTERVAL 2 HOUR) WHERE id = ?", id);
 
+        // ⚠ 这条是**生产的**回收 SQL —— 它没有行级过滤, 靠上面那个「很大的阈值」把范围收窄。
+        outboxMapper.reclaimStaleProcessing(LocalDateTime.now(), 3600);
+
+        // 回收推了 version（1 → 2）⇒ 旧快照（0）的记账判据 `version = 0 + 1` = 1 ≠ 2 ⇒ 被挡住
         assertThat(currentVersion(id)).isEqualTo(2);
-        // 旧快照记账被挡住
+        assertThat(statusOf(id)).isEqualTo(OutboxStatus.DEAD_LETTER.name());
+        assertThat(retryCountOf(id)).isEqualTo(1);
         assertThat(outboxMapper.markFailed(id, 0, OutboxStatus.PENDING.name(), 1,
                 "boom", LocalDateTime.now())).isZero();
     }
 
+    /**
+     * 迟到的那次记账**只被版本闸挡住**（不是被 status 闸挡住）。
+     *
+     * <p>时序: A 认领（快照 0 ⇒ version 1）→ 回收器把行退回 PENDING 并推进世代
+     * （version 2）→ B 用快照 2 重新认领（version 3）⇒ A 的那次迟到记账
+     * （判据 {@code version = 0 + 1} = 1）此刻面对的是 version 3 ⇒ 不匹配 ⇒ 被拒。
+     * <p><b>为什么这条能证明「是版本闸在挡」</b>: 此刻这一行的 status 是 {@code PROCESSING}
+     * （B 刚认领）⇒ status 闸<b>放行</b> ⇒ 唯一能挡住 A 的就是版本闸。
+     */
+    @Test
+    void staleSnapshot_isRejected_afterReclaimAndReclaim() {
+        long id = insertPendingRow();
+        // A 认领: 快照 0 ⇒ DB version = 1
+        assertThat(outboxMapper.claimForProcessing(id, 0)).isEqualTo(1);
+        assertThat(currentVersion(id)).isEqualTo(1);
+
+        // 模拟「回收器回收」: 退回 PENDING + 世代推进（1 → 2）+ 记一次失败（retry_count → 1）。
+        // ⚠ 这里用 JdbcTemplate 而不是真跑 reclaimStaleProcessing: 生产的回收语句会把
+        //   next_retry_at 设成 now ⇒ 这一行**立刻**变成后台 poller 的候选 ⇒ 会被抢跑认领
+        //   ⇒ 断言变成假红。这里只借用它的「世代推进 + 退回 PENDING」语义, 并把
+        //   next_retry_at 推到未来, 让 poller 看不见它。
+        jdbcTemplate.update(
+                "UPDATE t_event_outbox SET status = 'PENDING', version = version + 1, "
+                + "retry_count = retry_count + 1, next_retry_at = DATE_ADD(NOW(), INTERVAL 1 HOUR) "
+                + "WHERE id = ? AND status = 'PROCESSING'", id);
+        assertThat(currentVersion(id)).isEqualTo(2);
+
+        // B 重新认领: 快照 2 ⇒ DB version = 3
+        assertThat(outboxMapper.claimForProcessing(id, 2)).isEqualTo(1);
+        assertThat(currentVersion(id)).isEqualTo(3);
+
+        // A 的迟到记账（快照 0）⇒ 判据 `version = 0 + 1` = 1 ≠ 3 ⇒ 被挡住
+        // ⚠ 此刻 status = PROCESSING ⇒ status 闸放行 ⇒ 挡住它的**只可能是版本闸**
+        assertThat(statusOf(id)).isEqualTo(OutboxStatus.PROCESSING.name());
+        assertThat(outboxMapper.markFailed(id, 0, OutboxStatus.PENDING.name(), 1,
+                "boom", LocalDateTime.now())).isZero();
+        // 一个列都不能被改
+        assertThat(statusOf(id)).isEqualTo(OutboxStatus.PROCESSING.name());
+        assertThat(retryCountOf(id)).isEqualTo(1);
+        assertThat(lastErrorOf(id)).isNull();
+
+        // B 的那次记账（快照 2）⇒ 判据 `version = 2 + 1` = 3 ⇒ 命中
+        assertThat(outboxMapper.markFailed(id, 2, OutboxStatus.PENDING.name(), 2,
+                "boom", LocalDateTime.now().plusHours(1))).isEqualTo(1);
+        assertThat(retryCountOf(id)).isEqualTo(2);
+    }
+
     // ---------------------------------------------------------------- helpers
 
-    /** 插一行 PENDING 的 outbox（version = 0）并返回它的 id。 */
+    /** 插一行 PENDING 的 outbox（version = 0, max_retries = 3）并返回它的 id。 */
     private long insertPendingRow() {
+        return insertPendingRow(3);
+    }
+
+    /** 插一行 PENDING 的 outbox（version = 0）并返回它的 id。 */
+    private long insertPendingRow(int maxRetries) {
         EventOutbox row = new EventOutbox();
         // ⚠ event_id 列是 VARCHAR(36) ⇒ UUID 不加前缀（加了会超长报错）。
         row.setEventId(UUID.randomUUID().toString());
@@ -106,7 +180,7 @@ class OutboxVersionGuardIT extends IntegrationBase {
         row.setPayload("{\"eventId\":\"x\",\"tenantId\":1,\"countryId\":1}");
         row.setStatus(OutboxStatus.PENDING.name());
         row.setRetryCount(0);
-        row.setMaxRetries(3);
+        row.setMaxRetries(maxRetries);
         // 推到未来 ⇒ 后台 poller 不会与本用例抢这一行。
         row.setNextRetryAt(LocalDateTime.now().plusHours(1));
         outboxMapper.insert(row);
@@ -121,5 +195,28 @@ class OutboxVersionGuardIT extends IntegrationBase {
     private String statusOf(long id) {
         return jdbcTemplate.queryForObject(
                 "SELECT status FROM t_event_outbox WHERE id = ?", String.class, id);
+    }
+
+    private Integer retryCountOf(long id) {
+        return jdbcTemplate.queryForObject(
+                "SELECT retry_count FROM t_event_outbox WHERE id = ?", Integer.class, id);
+    }
+
+    private String lastErrorOf(long id) {
+        return jdbcTemplate.queryForObject(
+                "SELECT last_error FROM t_event_outbox WHERE id = ?", String.class, id);
+    }
+
+    /**
+     * 删掉本 IT 插的行 —— 不留在共享表里。
+     *
+     * <p>停在 PROCESSING 的行 120s 后会被后台回收器判龄回收 ⇒ 退回 PENDING ⇒
+     * 被后台 dispatcher 认领 ⇒ <b>真的发布一条 country.state_changed</b>
+     * ⇒ 污染共享表, 也污染别的 IT 的世界。
+     */
+    @AfterEach
+    void cleanUp() {
+        jdbcTemplate.update("DELETE FROM t_event_outbox WHERE aggregate_type = 'SysCountry' "
+                + "AND aggregate_id LIKE 'vg-%'");
     }
 }

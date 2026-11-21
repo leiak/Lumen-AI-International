@@ -26,7 +26,8 @@ import java.util.List;
  * {@code EventOutboxMapper extends BaseMapper<EventOutbox>} ⇒ 仓库里注册了
  * {@code OptimisticLockerInnerInterceptor} ⇒ <b>MP 实体更新路径</b>（{@code updateById} 等）
  * 同样会推 {@code version}。生产代码目前<b>没有</b>这条路径（写侧只有
- * {@code DefaultEventBus.insert}）⇒ 「令牌只由认领驱动」在<b>生产</b>上成立;
+ * {@code DefaultEventBus.insert}）⇒ 「<b>除认领与回收之外，没有别的路径推 version</b>」
+ * 在<b>生产</b>上成立;
  * 但 IT 里用 {@code updateById} 会推版本（现有 {@code OutboxConcurrencyIT} /
  * {@code OutboxRetryIT} 就在用）。
  * <p><b>认领闸</b>: {@code WHERE ... AND version = #{version}}（快照）⇒ 认领成功时
@@ -191,7 +192,8 @@ public interface EventOutboxMapper extends BaseMapper<EventOutbox> {
      * {@code CONCAT('abc', NULL)} 返回 <b>NULL</b> ⇒ 那样会把 {@code last_error}
      * 整个抹成 NULL。
      * <p><b>长度上界</b>: 外层 {@code LEFT(..., 1000)} ⇒ <b>经本语句写入后, 列值 ≤ 1000 字符</b>
-     * （回收器那条路径没有 LEFT, 可再追加 ≤ ~165 字符 ⇒ 全局上界 ~1110 字符）
+     * （回收器那条路径没有 LEFT, 每次回收追加 52 + 3 = 55 字符、最多回收 3 次
+     *   ⇒ 追加 ≤ ~165 字符 ⇒ 全局上界 <b>~1165 字符</b>）
      * ⇒ 不会撑爆 {@code TEXT} (MySQL 上限 65535 <b>字节</b>)。
      * <p><b>⚠ 单位</b>: 上面是<b>字符</b>口径; 字节口径最坏 ~4.7KB（utf8mb4 4 字节/字符）。
      * MySQL 的 {@code LEFT(str, 1000)} 按<b>字符</b>计数 ⇒ 1000 字符最坏 4000 字节 < 65535 ⇒ 安全。
