@@ -28,8 +28,20 @@ public class OutboxProperties {
     private long pollIntervalMs = 2000;
 
     /**
-     * 单个事件的消费超时 (ms) —— dispatcher 等 {@code Future.get} 的上限。
-     * 超时 ⇒ 取消该任务 + 记一次失败 (走退避重试)。
+     * 单个事件的消费超时 (ms) —— dispatcher 等这一行消费结果的上限。
+     *
+     * <p>扮演两个角色: <b>认领预算</b>（这一轮最多认领多久）与
+     * <b>行级预算</b>（每一行各自享有的消费时间, 从它提交那一刻起算）。
+     *
+     * <p>超时后的记账:
+     * <ul>
+     *   <li>「一次都没跑」的任务 ⇒ 原样退回 {@code PENDING}, <b>不计入失败</b>
+     *       （{@code retry_count} 不变）;</li>
+     *   <li>跑了并成功 ⇒ 记 {@code DONE}, <b>不重投</b>;</li>
+     *   <li>跑了并失败 ⇒ 记一次失败（退避重投）;</li>
+     *   <li>消费方不理会中断、还在跑 ⇒ 这一行留在 {@code PROCESSING},
+     *       由 {@code OutboxStaleProcessingReaper} 判龄后重投。</li>
+     * </ul>
      */
     private long dispatchTimeoutMs = 30000;
 

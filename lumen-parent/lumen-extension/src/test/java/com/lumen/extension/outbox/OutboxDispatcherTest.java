@@ -12,6 +12,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -270,9 +271,16 @@ class OutboxDispatcherTest {
 
     /**
      * 用例 2 —— 任务<b>已经在跑</b>但超时 ⇒ 照常记一次失败（retry_count + 1）。
+     *
+     * <p>⚠ 新语义下「被中断后<b>正常返回</b>」的消费者会被记成 <b>DONE</b>
+     * （消费方跑完了 ⇒ 不重投 ⇒ 避免「消费成功了却被记失败 ⇒ 重复消费」）
+     * ⇒ 要测「跑了并失败 ⇒ 记一次失败」, 必须让消费方在<b>被中断时抛异常</b>。
+     *
+     * <p>超时预算取 <b>1000ms</b>（不是 200ms）—— 200ms 在负载高的机器上会 flake:
+     * 任务体可能还没被 worker 取走, 于是走「一次都没跑」那条路而不是超时路径。
      */
     @Test
-    void dispatch_countsFailure_whenConsumerStartedButTimedOut() {
+    void dispatch_countsFailure_whenConsumerStartedThenFailed() {
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         doAnswer(inv -> {
@@ -281,10 +289,12 @@ class OutboxDispatcherTest {
                 release.await();
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+                // 被 dispatcher 中断 ⇒ 消费**真的**失败了 ⇒ 应当记一次失败
+                throw new IllegalStateException("boom");
             }
             return null;
         }).when(publisher).publishEvent(ArgumentMatchers.<Object>any());
-        props.setDispatchTimeoutMs(200);
+        props.setDispatchTimeoutMs(1000);
         EventOutbox row = pendingRow(1L, "country.state_changed", COUNTRY_PAYLOAD, 0, 3);
         when(mapper.selectPendingBatch(anyInt(), any(LocalDateTime.class))).thenReturn(List.of(row));
         when(mapper.claimForProcessing(1L)).thenReturn(1);
@@ -296,9 +306,9 @@ class OutboxDispatcherTest {
 
         // 消费确实开跑了（任务体的 CAS QUEUED->RUNNING 已经发生）
         assertThat(entered.getCount()).isZero();
-        // 已经在跑 ⇒ 超时**照常记一次失败**: retry_count 0 -> 1
+        // 已经在跑**且失败** ⇒ 照常记一次失败: retry_count 0 -> 1
         verify(mapper).markFailed(eq(1L), eq(OutboxStatus.PENDING.name()), eq(1),
-                contains("timeout"), any(LocalDateTime.class));
+                contains("boom"), any(LocalDateTime.class));
         verify(mapper, never()).markDone(anyLong(), any());
     }
 
@@ -340,6 +350,10 @@ class OutboxDispatcherTest {
         verify(mapper, never()).claimForProcessing(3L);
         verify(mapper, never()).claimForProcessing(4L);
         verify(mapper, never()).claimForProcessing(5L);
+        // 没被认领的 3 行**也没有**被记成失败（否则 3 轮就被推进死信 ⇒ 丢事件）
+        verify(mapper, never()).markFailed(eq(3L), anyString(), anyInt(), any(), any());
+        verify(mapper, never()).markFailed(eq(4L), anyString(), anyInt(), any(), any());
+        verify(mapper, never()).markFailed(eq(5L), anyString(), anyInt(), any(), any());
     }
 
     /**
@@ -360,5 +374,76 @@ class OutboxDispatcherTest {
         verify(mapper).markFailed(eq(1L), eq(OutboxStatus.PENDING.name()), eq(0),
                 any(), any(LocalDateTime.class));
         verify(publisher, never()).publishEvent(ArgumentMatchers.<Object>any());
+    }
+
+    // ------------------------------------------------------------------
+    // 4.9 第二轮代码质量修复: 超时路径按「真实结果」记账。
+    //
+    // 这 3 条用例靠真实线程时序**造不出来**（要恰好在「isDone 检查之后、
+    // cancel 之前」跑完 / 要让消费方在宽限期内**不**退出）⇒ 直接打桩
+    // {@link OutboxDispatcher.DeliveryTask} 调用包级可见的
+    // {@link OutboxDispatcher#expire(OutboxDispatcher.DeliveryTask)}。
+    // ------------------------------------------------------------------
+
+    /**
+     * 用例 5 —— 任务在超时边界<b>刚好跑完</b> ⇒ <b>必须按成功记账</b>（记 DONE）, 不能记失败。
+     *
+     * <p>这条路径靠真实线程时序<b>造不出来</b> ⇒ 直接打桩 {@link OutboxDispatcher.DeliveryTask}
+     * 调用包级可见的 {@link OutboxDispatcher#expire(OutboxDispatcher.DeliveryTask)}。
+     */
+    @Test
+    void expire_marksDone_whenConsumerFinishedRightAtTimeout() {
+        EventOutbox row = pendingRow(1L, "country.state_changed", COUNTRY_PAYLOAD, 0, 3);
+        OutboxDispatcher.DeliveryTask task = new OutboxDispatcher.DeliveryTask(row);
+        Future<?> stub = mock(Future.class);
+        // ⚠ 实现**不再**看 isDone（cancel(true) 之后它立刻就是 true, 回答不了
+        //   「消费方到底跑完没有」）⇒ 这里留着只是为了把这个场景写完整。
+        when(stub.isDone()).thenReturn(true);
+        task.future = stub;
+        task.tryStart();            // 任务体已经开跑
+        task.finished.countDown();  // 任务体已经成功退出
+
+        dispatcher.expire(task);
+
+        verify(mapper).markDone(eq(1L), any(LocalDateTime.class));
+        verify(mapper, never()).markFailed(anyLong(), anyString(), anyInt(), any(), any());
+    }
+
+    /**
+     * 用例 6 —— 任务体<b>还没开始</b>就到期 ⇒ 取消它 ⇒ 原样退回 PENDING, <b>不计失败</b>。
+     */
+    @Test
+    void expire_releasesRowWithoutAttempt_whenTaskNeverStarted() {
+        EventOutbox row = pendingRow(1L, "country.state_changed", COUNTRY_PAYLOAD, 0, 3);
+        OutboxDispatcher.DeliveryTask task = new OutboxDispatcher.DeliveryTask(row);
+        Future<?> stub = mock(Future.class);
+        task.future = stub;
+
+        dispatcher.expire(task);
+
+        verify(stub).cancel(false);
+        verify(mapper).markFailed(eq(1L), eq(OutboxStatus.PENDING.name()), eq(0),
+                any(), any(LocalDateTime.class));
+        verify(mapper, never()).markDone(anyLong(), any());
+    }
+
+    /**
+     * 用例 7 —— 消费方<b>不理会中断</b>（宽限期内没退出）⇒ <b>不动这一行</b>
+     * ⇒ 留在 PROCESSING, 由回收任务判龄后重投。
+     */
+    @Test
+    void expire_leavesRowProcessing_whenConsumerIgnoresInterrupt() {
+        EventOutbox row = pendingRow(1L, "country.state_changed", COUNTRY_PAYLOAD, 0, 3);
+        OutboxDispatcher.DeliveryTask task = new OutboxDispatcher.DeliveryTask(row);
+        Future<?> stub = mock(Future.class);
+        task.future = stub;
+        task.tryStart();   // 已经在跑, 但不会退出
+
+        dispatcher.expire(task);
+
+        verify(stub).cancel(true);
+        // **既不记成功也不记失败** —— 留在 PROCESSING
+        verify(mapper, never()).markDone(anyLong(), any());
+        verify(mapper, never()).markFailed(anyLong(), anyString(), anyInt(), any(), any());
     }
 }

@@ -22,18 +22,19 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.lang.reflect.UndeclaredThrowableException;
 import java.time.LocalDateTime;
-import java.util.ArrayDeque;
-import java.util.Deque;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CancellationException;
-import java.util.concurrent.ExecutionException;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -54,9 +55,23 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * <p><b>为什么要把消费放到另一个线程 + 另一个事务</b>: 4.8 的 dispatcher 在
  * 「一个大事务」里 for 循环消费, 消费方抛异常会把整批的状态更新一起回滚
- * ⇒ 一条坏事件能拖垮整批; 而且消费方自己的事务边界被 dispatcher 的事务包住,
- * 没法独立提交。4.9 改成: 认领单独提交（消费期间行处于 PROCESSING, 别的 dispatcher 抢不走 —— 只有回收器在判龄超时后才会把它退回 PENDING, 而回收阈值恒大于本类的等待超时）,
+ * ⇒ 一条坏事件能拖垮整批。4.9 改成: 认领单独提交（消费期间行处于 PROCESSING,
+ * 别的 dispatcher 抢不走 —— 只有回收器在判龄超时后才会把它退回 PENDING,
+ * 而 {@code OutboxStaleProcessingReaper} 的<b>构造期校验</b>保证
+ * {@code processing-timeout-ms > dispatch-timeout-ms}）,
  * 消费在独立事务里跑, 记账也独立提交 ⇒ 三段互不牵连。
+ * <p><b>⚠️「独立事务」的准确含义</b>: 是「<b>每条事件一个独立事务</b>（消费一个、
+ * 记账一个）」, <b>不是</b>「消费方自己的 {@code @Transactional} 边界独立」——
+ * 同步 listener 若自己带 {@code @Transactional}（默认 REQUIRED）会<b>加入</b>
+ * dispatcher 的事务, 而不是自己开事务。
+ * <p>（本仓库现有的 4 个生产 listener —— {@code BusinessEventListener} /
+ * {@code ExceptionEscalatedEventListener} /
+ * {@code DeliveryExceptionStateChangedEventListener} /
+ * {@code CountryEditApprovedListener} —— 都带 {@code @Async("outboxExecutor")},
+ * <b>不带</b> {@code @Transactional} ⇒ 它们在<b>另一个线程</b>上跑,
+ * 它们的写<b>不在</b> dispatcher 的事务里 ⇒ listener 失败<b>不会</b>回滚
+ * dispatcher 的消费事务, 异常也<b>回不到</b> dispatcher ⇒ 它们的失败
+ * 只体现在各自的日志里。）
  *
  * <p><b>状态迁移</b>:
  * <ul>
@@ -66,13 +81,25 @@ import java.util.concurrent.atomic.AtomicReference;
  *   <li>失败且达到 maxRetries → {@code DEAD_LETTER}</li>
  * </ul>
  *
+ * <p><b>等待预算</b>: {@code dispatch-timeout-ms}（默认 30s）扮演<b>两个</b>角色:
+ * <ul>
+ *   <li><b>认领预算</b> —— 从 {@code dispatch()} 起点算起, 超过就不再认领新行
+ *       （已认领的行保持 {@code PENDING}, 下一轮再来）;</li>
+ *   <li><b>行级预算</b> —— 每一行<b>各自</b>享有完整的 {@code dispatch-timeout-ms}
+ *       消费时间（从它<b>提交</b>那一刻起算）⇒ 迟认领的行不会被饿死。</li>
+ * </ul>
+ * ⇒ 一批的墙钟上限 ≈ 2 × {@code dispatch-timeout-ms}（认领预算 + 最后一行的行级预算）,
+ * <b>不会</b>退化成「50 行 × 30s」。
+ * <p>dispatcher 等的是「<b>任意一个</b>任务完成」（完成信号队列）, 不是逐行串行等
+ * ⇒ 一个慢消费者不会把整个窗口堵住。
+ *
  * <p><b>时钟</b>: {@code next_retry_at} 的写侧（{@code DefaultEventBus.publish} 的
  * {@code event.getOccurredAt()} 与本类的退避计算）和读侧（候选查询的 {@code #{now}}）
  * <b>都是 JVM 时钟</b> ⇒ 同源, 不受应用机与 DB 机时钟漂移影响。
  *
  * <p><b>JSON 反序列化</b>: 用 Jackson（不是 Hutool）—— 事件类是不可变的
  * （Lombok {@code @Getter}, 没有 setter, 字段全是 {@code private final}）。
- * Hutool 的 {@code JSONUtil.toBean} 依赖 JavaBean 约定（<b>无参构造器 + setter</b>）,
+ * Hutool 的 {@code JSONUtil.toBean} 依赖 JavaBean 约定（<b>无参构造器 + setter</b>),
  * 对这些只有 {@code @JsonCreator} 构造器的事件类<b>根本造不出对象</b> ——
  * 实测直接抛 {@code cn.hutool.core.convert.ConvertException}。
  * Jackson 走 {@code @JsonCreator} 的<b>构造器参数绑定</b>还原业务字段;
@@ -80,19 +107,24 @@ import java.util.concurrent.atomic.AtomicReference;
  * <b>没有构造器参数</b>的 final 字段（用反射写入）。
  *
  * <p><b>⚠ {@code DomainEvent.occurredAt} 在反序列化时会被重新生成</b>:
- * {@code DomainEvent.occurredAt} 带 {@code @JsonIgnore} ⇒ 不进 payload ⇒
- * dispatcher 反序列化出的事件, 它的 {@code occurredAt} 是<b>反序列化那一刻</b>,
+ * {@code DomainEvent.occurredAt} 带 {@code @JsonIgnore} ⇒ <b>Jackson 反序列化时不读它</b>
+ * ⇒ dispatcher 反序列化出的事件, 它的 {@code occurredAt} 是<b>反序列化那一刻</b>,
  * 不是事件真正发生的时刻。
- * 4.9 删掉直发之后, outbox 事件<b>唯一</b>的投递路径是本类 ⇒ listener 拿到的
- * {@code occurredAt} 一律是<b>派发时刻</b>。
+ * （payload 里其实<b>有</b> {@code occurredAt} —— 那是 Hutool 写的 epoch millis,
+ * 只是被 {@code @JsonIgnore} 忽略了。）
+ * <p>4.9 的 <b>Task 3</b>（删掉 {@code DefaultEventBus} 的直发）落地后,
+ * outbox 事件的<b>唯一</b>投递路径是本类 ⇒ listener 拿到的 {@code occurredAt}
+ * 一律是<b>派发时刻</b>。（Task 3 落地前, 直发路径仍存在 ⇒ listener 会被投递两次:
+ * 一次直发（{@code occurredAt} = 真实发生时刻）、一次经本类（= 派发时刻）。）
  * <p>影响面: {@code DeliveryExceptionStateChangedEventListener} 用
  * {@code e.getOccurredAt()} 写 {@code t_sla_event.occurred_at}, 而
  * {@code EscalationServiceImpl.resolveStart()} <b>正是拿它当 SLA 计时起点</b>
  * ⇒ SLA 计时基准比真实发生时刻晚「一个 poll 周期(2s) + 队列积压」。
  * <p><b>本轮只记录、不修</b>: 修它要改 payload 格式（{@code occurredAt} 往返）,
- * 而 {@code t_event_outbox} 的<b>存量行</b> payload 是 Hutool 写的 epoch millis,
+ * 而 {@code t_event_outbox} 的<b>存量行</b> payload 是 Hutool 写的 <b>epoch millis</b>,
  * Jackson 默认拒收裸时间戳给 {@code LocalDateTime}
- * ({@code MismatchedInputException: raw timestamp ... not allowed for java.time.LocalDateTime})
+ * ({@code MismatchedInputException: raw timestamp (...) not allowed for
+ * java.time.LocalDateTime: need additional information such as an offset or time-zone})
  * ⇒ 改格式会让存量行全部变成毒丸 ⇒ 有丢事件的风险。
  * ⇒ 登记为 4.10 的第一优先项。
  *
@@ -103,6 +135,9 @@ import java.util.concurrent.atomic.AtomicReference;
 @Slf4j
 @Component
 public class OutboxDispatcher {
+
+    /** 中断之后, 等消费方真正退出的宽限时间 (ms)。 */
+    private static final long CANCEL_GRACE_MS = 5_000L;
 
     /**
      * outbox 事件专用的 Jackson mapper。
@@ -117,9 +152,13 @@ public class OutboxDispatcher {
             .setVisibility(PropertyAccessor.IS_GETTER, JsonAutoDetect.Visibility.NONE)
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
             // 注册 JavaTimeModule 才能反序列化 LocalDateTime。
-            // WRITE_DATES_AS_TIMESTAMPS=false 让 LocalDateTime 以 ISO 字符串写入;
-            // Reader 会把 epoch millis (Long) 也当成 LocalDateTime 处理, 与
-            // DefaultEventBus 用 Hutool 写出的 payload 兼容。
+            // WRITE_DATES_AS_TIMESTAMPS=false 让 LocalDateTime 以 ISO 字符串写入。
+            // ⚠️ occurredAt 带 @JsonIgnore ⇒ Jackson **根本不读它** ⇒ 存量 payload 里
+            //    Hutool 写的那个 epoch millis 对解析没有任何影响。
+            //    （若哪天去掉 @JsonIgnore, 必须先给 LocalDateTime 注册一个能吃
+            //    epoch millis 的自定义反序列化器 —— Jackson 默认拒收裸时间戳:
+            //    MismatchedInputException: raw timestamp (...) not allowed for
+            //    java.time.LocalDateTime ⇒ 否则存量 outbox 行会全部变成毒丸。）
             .registerModule(new JavaTimeModule())
             .configure(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS, false);
 
@@ -197,7 +236,7 @@ public class OutboxDispatcher {
      * <ul>
      *   <li>选候选 —— 独立事务（只是一条 SELECT, 但要有确定的可见性快照）</li>
      *   <li>认领 —— 独立事务（必须立刻提交, 否则消费期间行还是 PENDING, 会被别人抢）</li>
-     *   <li>消费 —— 独立事务（消费方自己的边界, 失败只回滚消费方）</li>
+     *   <li>消费 —— 独立事务（<b>每条事件一个</b>, 失败只回滚这一条的消费）</li>
      *   <li>记账 —— 独立事务（标 DONE / 记失败）</li>
      * </ul>
      *
@@ -207,6 +246,14 @@ public class OutboxDispatcher {
      * 取 core 而不是 max 是因为 {@code ThreadPoolExecutor.execute()} 在
      * 「队列没满」时<b>不涨池</b> ⇒ 生产配置 (core=2 / max=8 / queue=200) 的
      * <b>有效并发度是 2</b>。
+     *
+     * <p><b>两个预算</b>: 认领预算（从本方法起点算起, 只管「还认不认领新行」）
+     * 与行级预算（每一行各自享有的完整超时, 从它提交那一刻起算）——
+     * <b>分开算</b> ⇒ 迟认领的行不会被饿死, 而一批的墙钟上限 ≈ 2 × 超时。
+     *
+     * <p><b>等「任意一个」完成</b>: 任务体退出时往一个完成信号队列里发信号,
+     * 本方法用 {@code completions.poll(wait, NANOSECONDS)} 等任意一个 ——
+     * <b>不是</b>逐行 {@code future.get()} ⇒ 一个慢消费者不会把整个窗口堵住。
      */
     public void dispatch() {
         LocalDateTime now = LocalDateTime.now();
@@ -218,43 +265,101 @@ public class OutboxDispatcher {
         // 每批只构建一次类型表（原来每行构建一次）
         Map<String, Class<? extends DomainEvent>> typeMap = resolveEventTypeMap();
 
+        ThreadPoolExecutor pool = outboxExecutor.getThreadPoolExecutor();
         // 在飞任务数上限 = 线程池的 **core** 线程数。
         // ThreadPoolExecutor 在「队列没满」时**不会**涨到 max ⇒ 有效并发度 = core。
-        int maxInflight = Math.max(1,
-                outboxExecutor.getThreadPoolExecutor().getCorePoolSize());
+        int maxInflight = Math.max(1, pool.getCorePoolSize());
         long timeoutNanos = TimeUnit.MILLISECONDS.toNanos(props.getDispatchTimeoutMs());
-        long deadlineNanos = System.nanoTime() + timeoutNanos;
 
-        Deque<Claimed> inflight = new ArrayDeque<>();
+        // **认领预算** —— 只管「还认不认领新行」, 不管已认领行的等待
+        long claimDeadlineNanos = System.nanoTime() + timeoutNanos;
+
+        List<DeliveryTask> inflight = new ArrayList<>(maxInflight);
+        // 完成信号队列 —— 任何任务结束（成功 / 失败 / 被取消）都往这里放一个信号。
+        // 用它而不是逐个 future.get() 是为了**不等最慢的那个**:
+        // 逐行串行等 ⇒ 一个慢消费者会把整个窗口堵住 ⇒ 吞吐掉到 1/窗口大小。
+        BlockingQueue<DeliveryTask> completions = new LinkedBlockingQueue<>();
+
         int next = 0;
         while (true) {
-            // ① 补满窗口 —— **只有腾出空位才认领下一行**
-            //    ⇒ 没轮到的候选行保持 PENDING, 不会被误记, 也不会被反复 claim/release。
-            while (inflight.size() < maxInflight && next < candidates.size()) {
-                Claimed c = claimAndSubmit(candidates.get(next++), typeMap);
-                if (c != null) {
-                    inflight.addLast(c);
+            // ---- 补窗口: 只有腾出空位 **且** 认领预算没耗尽 才认领下一行 ----
+            //    ⇒ 没轮到的候选行保持 PENDING, 不会被误记失败, 也不会被反复 claim/release。
+            while (inflight.size() < maxInflight
+                    && next < candidates.size()
+                    && System.nanoTime() < claimDeadlineNanos) {
+                DeliveryTask t = claimAndSubmit(candidates.get(next++), typeMap, pool,
+                        completions, timeoutNanos);
+                if (t != null) {
+                    inflight.add(t);
                 }
             }
             if (inflight.isEmpty()) {
                 return;
             }
-            // ② 等任意一个出结果并记账
-            if (!awaitAndAccount(inflight, deadlineNanos, timeoutNanos)) {
-                // 预算耗尽 —— 在飞任务已按超时处理, 剩下的候选行保持 PENDING
+            // ---- 等**任意一个**完成（或最早到期的时刻到达）----
+            long wait = earliestRemainingNanos(inflight);
+            if (wait <= 0) {
+                expireOverdue(inflight);
+                continue;
+            }
+            DeliveryTask done;
+            try {
+                done = completions.poll(wait, TimeUnit.NANOSECONDS);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                expireAll(inflight);
                 return;
             }
+            if (done != null) {
+                inflight.remove(done);
+                accountCompleted(done);
+                continue;
+            }
+            // poll 超时 ⇒ 最早到期的那个到点了
+            expireOverdue(inflight);
         }
+    }
+
+    /** 最早到期的那一行还剩多久（ns）。 */
+    private long earliestRemainingNanos(List<DeliveryTask> inflight) {
+        long earliest = Long.MAX_VALUE;
+        for (DeliveryTask t : inflight) {
+            earliest = Math.min(earliest, t.rowDeadlineNanos);
+        }
+        return earliest - System.nanoTime();
+    }
+
+    /** 把所有「已过行级预算」的任务按超时处理。 */
+    private void expireOverdue(List<DeliveryTask> inflight) {
+        long now = System.nanoTime();
+        for (Iterator<DeliveryTask> it = inflight.iterator(); it.hasNext(); ) {
+            DeliveryTask t = it.next();
+            if (t.rowDeadlineNanos <= now) {
+                it.remove();
+                expire(t);
+            }
+        }
+    }
+
+    /** 全部按超时处理（dispatcher 被中断时）。 */
+    private void expireAll(List<DeliveryTask> inflight) {
+        for (DeliveryTask t : inflight) {
+            expire(t);
+        }
+        inflight.clear();
     }
 
     /**
      * 认领一行 + 提交消费任务。
      *
-     * @return 认领并提交成功返回 {@link Claimed}; 认领失败（被别人抢走）/ 毒丸消息 /
+     * @return 认领并提交成功返回 {@link DeliveryTask}; 认领失败（被别人抢走）/ 毒丸消息 /
      *         executor 拒收 ⇒ 返回 {@code null}（内部已完成相应记账）。
      */
-    private Claimed claimAndSubmit(EventOutbox row,
-                                   Map<String, Class<? extends DomainEvent>> typeMap) {
+    private DeliveryTask claimAndSubmit(EventOutbox row,
+                                        Map<String, Class<? extends DomainEvent>> typeMap,
+                                        ThreadPoolExecutor pool,
+                                        BlockingQueue<DeliveryTask> completions,
+                                        long timeoutNanos) {
         Integer affected = txNew.execute(status ->
                 outboxMapper.claimForProcessing(row.getId()));
         if (affected == null || affected != 1) {
@@ -269,125 +374,107 @@ public class OutboxDispatcher {
             bookkeepFailure(row, ex);
             return null;
         }
-        AtomicReference<TaskState> state = new AtomicReference<>(TaskState.QUEUED);
+        DeliveryTask task = new DeliveryTask(row);
+        task.submitNanos = System.nanoTime();
+        // 行级预算 = 从**提交时刻**起算的完整 timeout（**不**与批级 deadline 取 min ——
+        // 那会让迟认领的行被饿死 ⇒ 迟认领的行只剩批末那一点点预算）
+        task.rowDeadlineNanos = task.submitNanos + timeoutNanos;
         try {
-            Future<?> future = outboxExecutor.getThreadPoolExecutor().submit((Runnable) () -> {
-                // 只有抢到 QUEUED -> RUNNING 的线程才消费 ——
-                // dispatcher 已在超时路径把状态改成 CANCELLED ⇒ 这里直接返回, 一次都没消费。
-                if (!state.compareAndSet(TaskState.QUEUED, TaskState.RUNNING)) {
-                    return;
+            task.future = pool.submit((Runnable) () -> {
+                try {
+                    // 只有抢到 QUEUED -> RUNNING 的线程才消费 ——
+                    // dispatcher 已在超时路径把状态改成 CANCELLED ⇒ 这里直接返回, 一次都没消费。
+                    if (!task.tryStart()) {
+                        return;
+                    }
+                    txNew.executeWithoutResult(s -> publisher.publishEvent(event));
+                } catch (RuntimeException | Error t) {
+                    task.failure = t;
+                    throw t;
+                } finally {
+                    // 记账用的信号: **先**记录结果（failure / consumed 已在上面赋值）,
+                    // **再**放信号 + 计数退出 ⇒ latch 的 happens-before 保证
+                    // dispatcher 读到的 failure / consumed 是最终值。
+                    task.finished.countDown();
+                    completions.offer(task);
                 }
-                txNew.executeWithoutResult(s -> publisher.publishEvent(event));
             });
-            return new Claimed(row, future, state, System.nanoTime());
         } catch (RejectedExecutionException rex) {
             log.warn("Outbox executor rejected task: eventId={}", row.getEventId(), rex);
             // 任务一次都没跑 ⇒ **不算一次消费失败**, 原样退回 PENDING
             releaseWithoutAttempt(row, "executor rejected the task: " + rex.getMessage());
             return null;
         }
+        return task;
     }
 
     /**
-     * 等在飞任务里**任意一个**出结果, 并立刻记账。
+     * 一个任务到了等待上限 —— 按<b>真实结果</b>记账。
      *
-     * @param deadlineNanos 整批的墙钟上限（{@code System.nanoTime()} 基准）
-     * @param timeoutNanos  单行的等待上限
-     * @return true = 有进展（继续循环）; false = 预算耗尽（在飞任务已全部按超时处理）
-     */
-    private boolean awaitAndAccount(Deque<Claimed> inflight, long deadlineNanos, long timeoutNanos) {
-        long remaining = deadlineNanos - System.nanoTime();
-        if (remaining <= 0) {
-            expireAll(inflight);
-            return false;
-        }
-        for (Iterator<Claimed> it = inflight.iterator(); it.hasNext(); ) {
-            Claimed c = it.next();
-            // 每行的等待上限 = 「从它提交那一刻起算的 timeout」与「整批的墙钟上限」
-            // 取更早的那个 ⇒ 后提交的行不会因为排队而拿到更少的等待时间,
-            // 但整批的总墙钟仍受 dispatchTimeoutMs 约束。
-            long rowDeadline = Math.min(deadlineNanos, c.submitNanos() + timeoutNanos);
-            long wait = rowDeadline - System.nanoTime();
-            if (wait <= 0) {
-                continue;
-            }
-            try {
-                c.future().get(wait, TimeUnit.NANOSECONDS);
-                it.remove();
-                bookkeepSuccess(c.row());
-                return true;
-            } catch (TimeoutException te) {
-                // 这个还没完 —— 换下一个试试; 预算还剩就继续等
-                remaining = deadlineNanos - System.nanoTime();
-                if (remaining <= 0) {
-                    break;
-                }
-            } catch (ExecutionException ee) {
-                it.remove();
-                bookkeepFailure(c.row(), ee.getCause() == null ? ee : ee.getCause());
-                return true;
-            } catch (InterruptedException ie) {
-                it.remove();
-                Thread.currentThread().interrupt();
-                bookkeepFailure(c.row(), ie);
-                return true;
-            } catch (CancellationException ce) {
-                it.remove();
-                releaseWithoutAttempt(c.row(), "task was cancelled before it started");
-                return true;
-            }
-        }
-        expireAll(inflight);
-        return false;
-    }
-
-    /** 预算耗尽 —— 把在飞任务全部按超时处理。 */
-    private void expireAll(Deque<Claimed> inflight) {
-        for (Claimed c : inflight) {
-            expire(c);
-        }
-        inflight.clear();
-    }
-
-    /**
-     * 单个任务超时 —— 分两种情况:
+     * <p>三种结局, 互斥:
      * <ul>
-     *   <li><b>一次都没跑</b>（还排在队列里）⇒ <b>不算一次消费失败</b>,
-     *       把行原样退回 PENDING（{@code retry_count} 不变）;</li>
-     *   <li><b>已经在跑</b> ⇒ 取消（中断）它并照常记一次失败。</li>
+     *   <li><b>一次都没跑</b>（任务体还没开始）⇒ 取消它 ⇒ 原样退回 {@code PENDING},
+     *       {@code retry_count} <b>不变</b> ⇒ 不算一次尝试;</li>
+     *   <li><b>跑了并且成功</b>（哪怕被中断过）⇒ 记 {@code DONE} ⇒ <b>不重投</b>
+     *       ⇒ 避免「消费成功了却被记失败 ⇒ 30s 后重投 ⇒ 重复消费」;</li>
+     *   <li><b>跑了并且失败</b> ⇒ 照常记一次失败（退避重投）。</li>
      * </ul>
+     *
+     * <p><b>还有第四种</b>: 消费方<b>不理会中断、还在跑</b>（宽限期内没退出）⇒
+     * <b>不动这一行</b> —— 留在 {@code PROCESSING} ⇒ 由 {@code OutboxStaleProcessingReaper}
+     * 判龄后重投。理由: 现在就记失败 ⇒ 30s 后重投 ⇒ 会与这个<b>还在跑的</b>消费者
+     * <b>并发</b>消费同一行 ⇒ 重复消费。（这一条是 at-least-once 的固有代价,
+     * 前提是消费侧幂等 —— 规格 §十.2 已经写明。）
+     *
+     * <p><b>包级可见</b>（不是 private）—— 单元测试要能直接驱动这条记账路径。
      */
-    private void expire(Claimed c) {
-        // 刚好在超时边界跑完的 —— 按正常结果记账, **不要**当成超时
-        // (当成超时 ⇒「消费成功了却被记失败」⇒ 事件重投 ⇒ 重复消费)
-        if (c.future().isDone()) {
-            accountCompleted(c);
+    void expire(DeliveryTask t) {
+        // 结算闸: 同一个任务只允许被记一次账
+        // （任务体退出时也会往完成队列里发信号 ⇒ 可能被收割两次）
+        if (!t.settle()) {
             return;
         }
-        c.future().cancel(true);
-        if (c.state().compareAndSet(TaskState.QUEUED, TaskState.CANCELLED)) {
-            // 任务一次都没跑 ⇒ 不算一次尝试, 原样退回 PENDING
-            releaseWithoutAttempt(c.row(),
+        // ① 任务体还没开始跑 ⇒ 取消它 ⇒ 一次都没消费 ⇒ 原样退回 PENDING, 不计失败
+        if (t.tryCancelBeforeStart()) {
+            t.future.cancel(false);
+            releaseWithoutAttempt(t.row,
                     "dispatch budget exhausted before the consumer started");
             return;
         }
-        bookkeepFailure(c.row(), new TimeoutException(
-                "Outbox dispatch timeout after " + props.getDispatchTimeoutMs() + "ms"));
+        // ② 已经在跑（或恰好刚开始跑）⇒ 中断它, 然后**等它真的退出**
+        if (t.finished.getCount() != 0) {
+            t.future.cancel(true);
+            if (!t.awaitExit(CANCEL_GRACE_MS)) {
+                log.error("Outbox consumer did not exit within {}ms after interrupt; "
+                                + "leaving the row PROCESSING for the stale-processing reaper: "
+                                + "eventId={} id={}",
+                        CANCEL_GRACE_MS, t.row.getEventId(), t.row.getId());
+                return;
+            }
+        }
+        // ③ 任务体已退出 ⇒ 按**真实结果**记账
+        accountOutcome(t);
     }
 
-    /** 任务已完成 —— 按结果记账（成功 ⇒ DONE, 异常 ⇒ 记一次失败）。 */
-    private void accountCompleted(Claimed c) {
-        try {
-            c.future().get();
-            bookkeepSuccess(c.row());
-        } catch (ExecutionException ee) {
-            bookkeepFailure(c.row(), ee.getCause() == null ? ee : ee.getCause());
-        } catch (InterruptedException ie) {
-            Thread.currentThread().interrupt();
-            bookkeepFailure(c.row(), ie);
-        } catch (CancellationException ce) {
-            releaseWithoutAttempt(c.row(), "task was cancelled before it started");
+    /** 任务体已退出 ⇒ 按它自己的结果记账。 */
+    private void accountOutcome(DeliveryTask t) {
+        if (t.failure != null) {
+            bookkeepFailure(t.row, t.failure);
+        } else if (t.consumed) {
+            // 消费方跑完了（哪怕中途被中断过）⇒ 记 DONE, **不重投** ⇒ 避免重复消费
+            bookkeepSuccess(t.row);
+        } else {
+            // 一次都没跑（被 dispatcher 在启动前取消了）
+            releaseWithoutAttempt(t.row, "task was cancelled before it started");
         }
+    }
+
+    /** 正常完成（任务体发来了完成信号）⇒ 按真实结果记账。 */
+    private void accountCompleted(DeliveryTask t) {
+        if (!t.settle()) {
+            return;
+        }
+        accountOutcome(t);
     }
 
     /**
@@ -510,16 +597,78 @@ public class OutboxDispatcher {
      * {@code QUEUED -> CANCELLED}（dispatcher 的超时路径做）。
      * 两边只有一个能赢 ⇒ 不会出现「既没跑又记了失败」, 也不会「跑了却当成没跑」。
      */
-    private enum TaskState { QUEUED, RUNNING, CANCELLED }
+    enum TaskState { QUEUED, RUNNING, CANCELLED }
 
     /**
-     * 一行已认领的任务: 行本身 + 消费任务的 Future + 原子状态 + 提交时刻。
+     * 一个已认领的消费任务的运行时状态。
      *
-     * @param submitNanos 提交时刻（{@code System.nanoTime()}）—— 用来算「这一行的等待上限」,
-     *                    与「整批的墙钟上限」取更早的那个, 这样两者不会互相打架。
+     * <p><b>为什么不用 record</b>: 这里面有可变状态（状态机 / 失败原因 / 结算标志）。
+     *
+     * <p><b>为什么要有 {@code finished} 这个 latch</b>: {@code Future} 被
+     * {@code cancel(true)} 之后**立刻**就是 done, 但**任务体可能还在跑**
+     * ⇒ {@code future.isDone()} 回答不了「消费方到底跑完没有」。
+     * {@code finished} 由任务体的 {@code finally} 计数 ⇒ 它回答的正是
+     * 「消费方有没有真的退出」。
      */
-    private record Claimed(EventOutbox row,
-                           Future<?> future,
-                           AtomicReference<TaskState> state,
-                           long submitNanos) { }
+    static final class DeliveryTask {
+
+        final EventOutbox row;
+
+        /** QUEUED → RUNNING（任务体做） / QUEUED → CANCELLED（dispatcher 的超时路径做）。 */
+        final AtomicReference<TaskState> state = new AtomicReference<>(TaskState.QUEUED);
+
+        /** 任务体**真正退出**的信号。 */
+        final CountDownLatch finished = new CountDownLatch(1);
+
+        /** 「这个任务只允许被记账一次」的闸 —— 防止同一个任务被记两次账。 */
+        final AtomicBoolean settled = new AtomicBoolean(false);
+
+        /** 消费失败的原因（null = 没失败）。 */
+        volatile Throwable failure;
+
+        /** 任务体是否真的开始消费了。 */
+        volatile boolean consumed;
+
+        /** 用来中断任务。 */
+        Future<?> future;
+
+        /** 提交时刻（{@code System.nanoTime()}）。 */
+        long submitNanos;
+
+        /** 这一行的等待上限 = {@code submitNanos + dispatchTimeoutMs}。 */
+        long rowDeadlineNanos;
+
+        DeliveryTask(EventOutbox row) {
+            this.row = row;
+        }
+
+        /** 任务体第一句 —— 抢到 {@code QUEUED→RUNNING} 的那个线程才消费。 */
+        boolean tryStart() {
+            if (!state.compareAndSet(TaskState.QUEUED, TaskState.RUNNING)) {
+                return false;
+            }
+            consumed = true;
+            return true;
+        }
+
+        /** dispatcher 的超时路径 —— 抢到 {@code QUEUED→CANCELLED} ⇒ 这个任务一次都没跑。 */
+        boolean tryCancelBeforeStart() {
+            return state.compareAndSet(TaskState.QUEUED, TaskState.CANCELLED);
+        }
+
+        /** 「只结算一次」的闸。 */
+        boolean settle() {
+            return settled.compareAndSet(false, true);
+        }
+
+        /** 等任务体真正退出（返回 false = 宽限期内没退出）。 */
+        boolean awaitExit(long millis) {
+            try {
+                return finished.await(millis, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+    }
 }
