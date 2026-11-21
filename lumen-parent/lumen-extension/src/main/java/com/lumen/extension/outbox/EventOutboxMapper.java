@@ -24,6 +24,19 @@ public interface EventOutboxMapper extends BaseMapper<EventOutbox> {
      * ({@code DomainEvent.occurredAt = LocalDateTime.now()}) 与 dispatcher 的退避计算
      * (也是 {@code LocalDateTime.now()}) ⇒ 应用机与 DB 机的时钟漂移<b>不影响</b>派发时机。
      *
+     * <p><b>排序与索引</b>: {@code ORDER BY next_retry_at, id} —— V7 的索引是
+     * {@code KEY idx_status_next_retry (status, next_retry_at)}, 而 InnoDB 的二级索引叶子节点
+     * <b>隐含主键</b> ⇒ 该索引实际是 {@code (status, next_retry_at, id)} 有序的 ⇒
+     * WHERE 的范围扫描与 ORDER BY <b>共用同一个索引</b>, 不产生 filesort, 且 {@code LIMIT}
+     * 能提前终止扫描 (排 {@code id} 则拿不到顺序, 每次 poll 都要对全部到期行做一次排序)。
+     * 语义上也更对: <b>先派发到期最早</b>的行。
+     *
+     * <p><b>⚠ 多实例部署的 NTP 依赖</b>: 上面说的「同源」严格讲只保证
+     * 「<b>同一台机器内</b> JVM 时钟 vs DB 时钟」。多实例部署时 {@code next_retry_at}
+     * 可能由回收器所在的实例用<b>它自己的</b> JVM 时钟写入, 却被<b>另一台</b>实例的
+     * dispatcher 用<b>它自己的</b> JVM 时钟去比较 ⇒ 应用机之间需要 NTP 同步。
+     * (4.9 相比 4.8 的「拿 JVM 写的值去比 DB 的 {@code NOW()}」是改善。)
+     *
      * <p><b>关于 {@code @InterceptorIgnore(tenantLine = "true")}</b>:
      * {@code t_event_outbox.tenant_id} <b>可空</b> (V7 迁移里「跨租户事件留 NULL」),
      * 若租户拦截器生效会加上 {@code tenant_id = ?} 把跨租户事件全过滤掉。
@@ -36,7 +49,7 @@ public interface EventOutboxMapper extends BaseMapper<EventOutbox> {
     @Select("""
         SELECT * FROM t_event_outbox
         WHERE status = 'PENDING' AND next_retry_at <= #{now} AND deleted = 0
-        ORDER BY id
+        ORDER BY next_retry_at, id
         LIMIT #{batchSize}
     """)
     List<EventOutbox> selectPendingBatch(@Param("batchSize") int batchSize,
@@ -53,6 +66,16 @@ public interface EventOutboxMapper extends BaseMapper<EventOutbox> {
      * {@code ON UPDATE CURRENT_TIMESTAMP} 把它刷成 <b>DB 时钟</b>
      * ⇒ {@link OutboxStaleProcessingReaper} 的判龄 ({@code updated_at} vs {@code NOW()})
      * 两边同源。
+     *
+     * <p><b>前提: MySQL 只在「行真的变了」时才刷新 {@code ON UPDATE CURRENT_TIMESTAMP}
+     * 列</b>。这里成立是因为 {@code SET status = 'PROCESSING' WHERE status = 'PENDING'}
+     * <b>必然</b>改变 {@code status} 列 ⇒ 行确实变了 ⇒ {@code updated_at} 被刷成 DB 时钟。
+     *
+     * <p><b>⚠ 不得改用 MyBatis-Plus 的 {@code updateById} 之类路径推进到 PROCESSING</b>
+     * —— 那条路径会被 {@code MyMetaObjectHandler} 显式写入 <b>JVM</b> 时钟的 {@code updated_at},
+     * 破坏「判龄两边都是 DB 时钟」的同源性。
+     * (这是全仓库<b>第一处</b>依赖 {@code ON UPDATE CURRENT_TIMESTAMP} 自动刷新的地方 ——
+     * 仓库里既有的 MP 更新路径每次都显式写 {@code updated_at}, 所以将来最容易在这里踩坑。)
      */
     @InterceptorIgnore(tenantLine = "true")
     @Update("""
@@ -68,12 +91,14 @@ public interface EventOutboxMapper extends BaseMapper<EventOutbox> {
      * <p>{@code WHERE status = 'PROCESSING'} 是<b>最后一道闸</b>:
      * 只有还停在 PROCESSING 的行才能被改成 DONE ⇒ 已被回收任务退回 PENDING 的行
      * 不会被这里覆盖。
+     *
+     * <p>{@code AND deleted = 0} ⇒ 软删 (逻辑删除) 的行不会被标 DONE。
      */
     @InterceptorIgnore(tenantLine = "true")
     @Update("""
         UPDATE t_event_outbox
         SET status = 'DONE', processed_at = #{processedAt}
-        WHERE id = #{id} AND status = 'PROCESSING'
+        WHERE id = #{id} AND status = 'PROCESSING' AND deleted = 0
     """)
     int markDone(@Param("id") Long id, @Param("processedAt") LocalDateTime processedAt);
 
@@ -85,6 +110,12 @@ public interface EventOutboxMapper extends BaseMapper<EventOutbox> {
      *
      * <p>{@code next_retry_at} 是 <b>JVM 时钟</b> (退避计算的结果),
      * 与 {@link #selectPendingBatch} 的比较同源。
+     *
+     * <p><b>{@code last_error} 的长度由调用方负责</b>: 该列是 {@code TEXT},
+     * 非 strict 模式下会被 MySQL 静默截断、strict 模式下会直接报错 ⇒
+     * 调用方必须先截断 (dispatcher 截到 1000 字符)。
+     *
+     * <p>{@code AND deleted = 0} ⇒ 软删的行不会被记失败。
      */
     @InterceptorIgnore(tenantLine = "true")
     @Update("""
@@ -93,7 +124,7 @@ public interface EventOutboxMapper extends BaseMapper<EventOutbox> {
             retry_count = #{retryCount},
             last_error = #{lastError},
             next_retry_at = #{nextRetryAt}
-        WHERE id = #{id} AND status = 'PROCESSING'
+        WHERE id = #{id} AND status = 'PROCESSING' AND deleted = 0
     """)
     int markFailed(@Param("id") Long id,
                    @Param("status") String status,
@@ -109,13 +140,29 @@ public interface EventOutboxMapper extends BaseMapper<EventOutbox> {
      * 写成 DB 时钟, 这里拿 DB 自己的 {@code NOW()} 减阈值去比 ⇒ 同源,
      * 不受应用机时钟漂移影响。
      *
+     * <p><b>回收 = 记一次失败</b>: 行卡在 PROCESSING 说明进程崩在「认领成功」与
+     * 「记账完成」之间 ⇒ 这一行<b>确实失败过一次</b> ⇒ {@code retry_count + 1}。
+     * <ul>
+     *   <li>{@code retry_count + 1 >= max_retries} ⇒ 直接进 {@code DEAD_LETTER}
+     *       (不再重投, 否则毒事件 —— 每次消费都把进程打死 —— 会无限重投、
+     *       永远到不了死信);</li>
+     *   <li>否则退回 {@code PENDING} 继续重投。</li>
+     * </ul>
+     *
+     * <p><b>⚠ SET 的赋值顺序不能改</b>: {@code status} 必须写在 {@code retry_count}
+     * <b>前面</b>。MySQL 单表 UPDATE 的 SET 赋值自左向右生效, 所以 {@code CASE} 里读到的是
+     * <b>旧</b> {@code retry_count} (此时还没被改); 即使某个引擎按「全部旧值」求值,
+     * 结论也一样 ⇒ 语义确定。调换顺序会让判据变成 off-by-one。
+     *
      * <p>{@code next_retry_at = #{now}} 是 <b>JVM 时钟</b> (退回 PENDING 后立即可重投)
      * ⇒ 与 {@link #selectPendingBatch} 的比较同源。
      */
     @InterceptorIgnore(tenantLine = "true")
     @Update("""
         UPDATE t_event_outbox
-        SET status = 'PENDING', next_retry_at = #{now}
+        SET status = CASE WHEN retry_count + 1 >= max_retries THEN 'DEAD_LETTER' ELSE 'PENDING' END,
+            retry_count = retry_count + 1,
+            next_retry_at = #{now}
         WHERE status = 'PROCESSING'
           AND updated_at < DATE_SUB(NOW(), INTERVAL #{timeoutSeconds} SECOND)
           AND deleted = 0

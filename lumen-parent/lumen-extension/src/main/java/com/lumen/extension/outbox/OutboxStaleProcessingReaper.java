@@ -33,8 +33,8 @@ import java.time.LocalDateTime;
  *
  * <p><b>两个入口 (4.9)</b>: {@link #scheduledReclaim()} 是后台轮询入口
  * (受 {@code lumen.outbox.enabled} 控制), {@link #reclaimStaleProcessing()} 是
- * 真正干活的 (可被手工调用) —— 与 {@code OutboxDispatcher} 的
- * {@code scheduledDispatch()} / {@code dispatch()} 同款拆分。
+ * 真正干活的 (可被手工调用) —— 同样是「后台按周期触发」与「真正干活的方法」拆开,
+ * 后者可以随时被手工调用。
  */
 @Slf4j
 @Component
@@ -75,14 +75,26 @@ public class OutboxStaleProcessingReaper {
         reclaimStaleProcessing();
     }
 
-    /** 真正干活的方法 —— 把判龄超时的 {@code PROCESSING} 行退回 {@code PENDING}。 */
+    /**
+     * 真正干活的方法 —— 把判龄超时的 {@code PROCESSING} 行退回 {@code PENDING}
+     * (达到 {@code max_retries} 的行直接进 {@code DEAD_LETTER}, 由
+     * {@link EventOutboxMapper#reclaimStaleProcessing(LocalDateTime, int)} 的 SQL 判定)。
+     *
+     * <p><b>阈值必须向上取整</b>: 这里把毫秒换算成整秒时用 {@link Math#ceil(double)},
+     * 因为向下取整会让「实际回收阈值(秒)」≤「dispatcher 的单次等待超时(秒)」。
+     * 例如 {@code processing-timeout-ms=30500} / {@code dispatch-timeout-ms=30000}:
+     * 构造校验 (比毫秒) 通过, 但向下取整会把阈值截成 <b>30 秒 == dispatch 超时</b>
+     * ⇒ 还在跑的行正好在 dispatch 超时点被回收重投 ⇒ <b>同一个事件被投递两次</b>。
+     * 向上取整成 31 秒才能保证「回收阈值(秒) &gt; dispatch 等待超时(秒)」。
+     */
     public void reclaimStaleProcessing() {
-        int timeoutSeconds = (int) (props.getProcessingTimeoutMs() / 1000);
+        int timeoutSeconds = (int) Math.ceil(props.getProcessingTimeoutMs() / 1000.0);
         Integer reclaimed = txNew.execute(status ->
                 outboxMapper.reclaimStaleProcessing(LocalDateTime.now(), timeoutSeconds));
         if (reclaimed != null && reclaimed > 0) {
             log.warn("Reclaimed {} stale PROCESSING outbox row(s) (timeout={}ms) —— "
-                    + "通常是进程在「认领成功」与「记账完成」之间挂掉",
+                    + "通常是进程在「认领成功」与「记账完成」之间挂掉。"
+                    + "回收时 retry_count+1 (记一次失败), 达到 max_retries 的行直接进 DEAD_LETTER",
                     reclaimed, props.getProcessingTimeoutMs());
         }
     }

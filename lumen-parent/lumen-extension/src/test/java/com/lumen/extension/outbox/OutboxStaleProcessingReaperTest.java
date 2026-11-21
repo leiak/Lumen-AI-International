@@ -29,7 +29,7 @@ class OutboxStaleProcessingReaperTest {
     }
 
     @Test
-    void reclaim_marksStaleProcessingRowsBackToPending() {
+    void reclaim_callsMapperWithTimeoutSeconds() {
         EventOutboxMapper mapper = mock(EventOutboxMapper.class);
         when(mapper.reclaimStaleProcessing(any(LocalDateTime.class), anyInt())).thenReturn(2);
 
@@ -40,6 +40,22 @@ class OutboxStaleProcessingReaperTest {
 
         // processing-timeout-ms 默认 120000 ⇒ 120 秒
         verify(mapper).reclaimStaleProcessing(any(LocalDateTime.class), eq(120));
+    }
+
+    @Test
+    void reclaim_roundsTimeoutUp_soThresholdStaysAboveDispatchTimeout() {
+        EventOutboxMapper mapper = mock(EventOutboxMapper.class);
+        OutboxProperties props = new OutboxProperties();
+        props.setDispatchTimeoutMs(30_000);
+        props.setProcessingTimeoutMs(30_500);   // 30500ms ⇒ 向下取整会变成 30s == dispatch 超时
+
+        OutboxStaleProcessingReaper reaper = new OutboxStaleProcessingReaper(
+                mapper, props, new NoopTxManager());
+
+        reaper.reclaimStaleProcessing();
+
+        // 必须向上取整成 31 秒, 不能是 30 秒
+        verify(mapper).reclaimStaleProcessing(any(LocalDateTime.class), eq(31));
     }
 
     @Test
