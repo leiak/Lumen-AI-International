@@ -10,9 +10,14 @@ public class OutboxProperties {
     /**
      * 总开关 —— 只控制**后台轮询**, 不影响手工调用。
      *
-     * <p><b>4.9 的 dispatcher 三段式拆分落地后</b>，outbox 的两个后台轮询入口
-     * （派发 + 回收）都由它控制 —— 集成测试靠它把后台 poller 关掉, 自己做确定性派发
-     * （手工调用派发/回收入口仍然有效）。
+     * <p>被它关掉的有两个入口:
+     * <ul>
+     *   <li>{@code OutboxDispatcher.scheduledDispatch()} —— 手工调 {@code dispatch()} 仍有效;</li>
+     *   <li>{@code OutboxStaleProcessingReaper.scheduledReclaim()} —— 手工调
+     *       {@code reclaimStaleProcessing()} 仍有效。</li>
+     * </ul>
+     *
+     * <p>集成测试<b>可以</b>靠它把后台 poller 关掉, 自己做确定性派发。
      */
     private boolean enabled = true;
 
