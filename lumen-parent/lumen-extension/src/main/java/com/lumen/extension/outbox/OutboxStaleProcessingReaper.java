@@ -1,0 +1,89 @@
+package com.lumen.extension.outbox;
+
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.LocalDateTime;
+
+/**
+ * 回收「卡在 PROCESSING」的 outbox 行 (4.9)。
+ *
+ * <p><b>为什么需要它</b>: 4.9 的 dispatcher 用「条件 UPDATE 认领」把行推进到
+ * {@link OutboxStatus#PROCESSING}, 然后在<b>另一个事务</b>里消费 + 记账。
+ * 如果进程在这两段之间挂掉 (kill -9 / OOM / 部署滚动), 这一行就会<b>永远</b>
+ * 停在 {@code PROCESSING} ⇒ 事件永远不会被投递 ⇒ 静默丢单。
+ *
+ * <p><b>判龄用哪只时钟</b>: {@code updated_at} 与 {@code NOW()} <b>都是 DB 时钟</b> ⇒ 同源。
+ * <ul>
+ *   <li>只有 {@link EventOutboxMapper#claimForProcessing(Long)} 能把行推进到 PROCESSING,
+ *       而它是 raw SQL, <b>不显式写 updated_at</b> ⇒ MySQL 的
+ *       {@code ON UPDATE CURRENT_TIMESTAMP} 把它刷成 DB 时钟。</li>
+ *   <li>行被 insert 时 {@code updated_at} 由 {@code MyMetaObjectHandler} 填 <b>JVM</b> 时钟,
+ *       但那会儿它还是 PENDING ⇒ <b>回收任务的 WHERE 永远看不到 JVM 时钟的 updated_at</b>。</li>
+ * </ul>
+ *
+ * <p><b>⚠ 关键不变量: 回收阈值必须 &gt; dispatcher 的单次等待超时</b>
+ * ({@code processing-timeout-ms} &gt; {@code dispatch-timeout-ms}) —— 否则会
+ * 「一个还在跑的行被回收重投」⇒ 同一个事件被投递两次。构造时校验, 不满足直接抛异常
+ * (fail fast), 不让它在运行时才炸。
+ *
+ * <p><b>两个入口 (4.9)</b>: {@link #scheduledReclaim()} 是后台轮询入口
+ * (受 {@code lumen.outbox.enabled} 控制), {@link #reclaimStaleProcessing()} 是
+ * 真正干活的 (可被手工调用) —— 与 {@code OutboxDispatcher} 的
+ * {@code scheduledDispatch()} / {@code dispatch()} 同款拆分。
+ */
+@Slf4j
+@Component
+public class OutboxStaleProcessingReaper {
+
+    private final EventOutboxMapper outboxMapper;
+    private final OutboxProperties props;
+    private final TransactionTemplate txNew;
+
+    public OutboxStaleProcessingReaper(EventOutboxMapper outboxMapper,
+                                       OutboxProperties props,
+                                       PlatformTransactionManager txManager) {
+        if (props.getProcessingTimeoutMs() <= props.getDispatchTimeoutMs()) {
+            throw new IllegalStateException(String.format(
+                    "lumen.outbox.processing-timeout-ms (%d) 必须大于 dispatch-timeout-ms (%d) —— "
+                    + "否则一个还在跑的行会被回收重投 ⇒ 同一个事件被投递两次",
+                    props.getProcessingTimeoutMs(), props.getDispatchTimeoutMs()));
+        }
+        this.outboxMapper = outboxMapper;
+        this.props = props;
+        this.txNew = new TransactionTemplate(txManager);
+        this.txNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    }
+
+    /**
+     * 后台轮询入口 —— 只负责「按周期触发」, 真正的回收在
+     * {@link #reclaimStaleProcessing()}。
+     *
+     * <p>{@code lumen.outbox.enabled=false} 时<b>只关掉后台轮询</b>, 手工调
+     * {@code reclaimStaleProcessing()} 仍然有效 ⇒ 集成测试关掉后台 poller 后
+     * 不会被后台任务干扰。
+     */
+    @Scheduled(fixedDelayString = "${lumen.outbox.reclaim-interval-ms:60000}")
+    public void scheduledReclaim() {
+        if (!props.isEnabled()) {
+            return;
+        }
+        reclaimStaleProcessing();
+    }
+
+    /** 真正干活的方法 —— 把判龄超时的 {@code PROCESSING} 行退回 {@code PENDING}。 */
+    public void reclaimStaleProcessing() {
+        int timeoutSeconds = (int) (props.getProcessingTimeoutMs() / 1000);
+        Integer reclaimed = txNew.execute(status ->
+                outboxMapper.reclaimStaleProcessing(LocalDateTime.now(), timeoutSeconds));
+        if (reclaimed != null && reclaimed > 0) {
+            log.warn("Reclaimed {} stale PROCESSING outbox row(s) (timeout={}ms) —— "
+                    + "通常是进程在「认领成功」与「记账完成」之间挂掉",
+                    reclaimed, props.getProcessingTimeoutMs());
+        }
+    }
+}
