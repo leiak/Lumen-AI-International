@@ -14,7 +14,9 @@ package com.lumen.extension.outbox;
  * </pre>
  *
  * <p><b>FAILED 从不被使用</b> —— 4.9 起失败直接写回 {@code PENDING} (带退避) 或
- * {@code DEAD_LETTER}, 中间没有独立的 FAILED 态。枚举值保留是为了兼容历史数据。
+ * {@code DEAD_LETTER}, 中间没有独立的 FAILED 态。该枚举值保留在列里只是不删掉
+ * 已有常量 (当前代码路径从未写入过 {@code FAILED}, 4.8 的 dispatcher 也是直接写
+ * {@code PENDING}/{@code DEAD_LETTER})。
  */
 public enum OutboxStatus {
     /** 待派发。{@code next_retry_at <= now} 时可被认领。 */
@@ -23,7 +25,7 @@ public enum OutboxStatus {
     PROCESSING,
     /** 消费成功, 终态。 */
     DONE,
-    /** 保留枚举值, 4.9 起不再写入。 */
+    /** 保留枚举值, 当前无任何写入路径。 */
     FAILED,
     /** 重试次数用尽, 终态。需要人工介入。 */
     DEAD_LETTER
