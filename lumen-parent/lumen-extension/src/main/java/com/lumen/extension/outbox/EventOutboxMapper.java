@@ -17,12 +17,26 @@ import java.util.List;
  * <p><b>注意</b>: 这 4 条 UPDATE 都是 raw SQL, <b>不走</b> MyBatis-Plus 的实体更新路径
  * ⇒ 归属判据是 {@code WHERE} 里的 status 条件 + 认领那道 {@code version} 闸,
  * <b>不是</b> MyBatis-Plus 的乐观锁插件（{@code @Version} 对 raw SQL 不起作用）。
- * <p>{@code version} 列<b>只有「认领」这一条</b>会改 ({@code version = version + 1})
- * ⇒ 它是「<b>认领这一动作的独占令牌</b>」: 认领成功一次就把令牌换掉 ⇒ 手里握着
- * <b>旧快照</b>的 dispatcher 再来认领会 {@code rowsAffected == 0} ⇒ 直接跳过
- * ⇒ 它那份陈旧的 {@code retry_count} 快照<b>没有机会写回</b>。
- * <p>（{@code markDone} / {@code markFailed} / {@code reclaimStaleProcessing}
- * <b>都不改</b> {@code version} —— 这是有意的: 令牌只由「谁在处理这一行」驱动。）
+ * <p><b>{@code version} 列 = 「世代计数器」</b>（4.9 round 6 订正）:
+ * <b>认领</b>（{@code SET version = version + 1}）与<b>回收</b>
+ * （{@code reclaimStaleProcessing} 里的 {@code version = version + 1}）<b>两条都会推它</b>
+ * ⇒ 任何一次「这一行换人处理」都会把世代推进 ⇒ 手里握着旧世代快照的 dispatcher
+ * 既认领不到、也记不了账。
+ * <p><b>⚠ 范围限定</b>: 上面说的是「<b>这 5 条语句</b>里」的情形。
+ * {@code EventOutboxMapper extends BaseMapper<EventOutbox>} ⇒ 仓库里注册了
+ * {@code OptimisticLockerInnerInterceptor} ⇒ <b>MP 实体更新路径</b>（{@code updateById} 等）
+ * 同样会推 {@code version}。生产代码目前<b>没有</b>这条路径（写侧只有
+ * {@code DefaultEventBus.insert}）⇒ 「令牌只由认领驱动」在<b>生产</b>上成立;
+ * 但 IT 里用 {@code updateById} 会推版本（现有 {@code OutboxConcurrencyIT} /
+ * {@code OutboxRetryIT} 就在用）。
+ * <p><b>认领闸</b>: {@code WHERE ... AND version = #{version}}（快照）⇒ 认领成功时
+ * DB 侧 version 变成「快照 + 1」。
+ * <p><b>记账闸</b>（4.9 round 6 新增）: {@code markDone} / {@code markFailed} 的
+ * {@code WHERE ... AND version = #{claimVersion} + 1} ⇒ <b>只有本次认领的那一次能记账</b>。
+ * <p><b>⚠ 「没有机会写回」这句话只对<em>认领路径</em>成立</b>: 认领路径上, 手里握着
+ * 陈旧快照的 dispatcher 会被版本闸挡掉 ⇒ 它那份陈旧的 {@code retry_count} 快照确实
+ * 没机会写回。<b>但记账路径在 round 6 之前是没有闸的</b> ⇒ 迟到的那次记账会用陈旧
+ * 快照覆盖新的一次（见 {@link #markDone} 的时序说明）—— 这是 4.9 round 6 修掉的残留竞态。
  */
 @Mapper
 public interface EventOutboxMapper extends BaseMapper<EventOutbox> {
@@ -88,6 +102,13 @@ public interface EventOutboxMapper extends BaseMapper<EventOutbox> {
      * 而且 {@code next_retry_at} 的退避阶梯对「已选中未认领」的行<b>完全无效</b>。
      * <p>加上版本闸之后: B 的认领因为版本不匹配而失败（{@code rowsAffected == 0}）⇒
      * B 直接跳过这一行 ⇒ 它那份陈旧快照<b>没有机会写回</b>。
+     * <p><b>与记账闸的配合 (4.9 round 6)</b>: 认领成功 ⇒ DB 侧 version = 快照 + 1 ⇒
+     * 记账时 {@code markDone} / {@code markFailed} 的
+     * {@code AND version = #{claimVersion} + 1} 恰好匹配 ⇒ 正常路径记账成功。
+     * <p>而<b>迟到的</b>那次记账会被挡掉 —— 判据是「<b>各自认领时的快照</b>」:
+     * 假设 A 用快照 V 认领（DB 侧 V+1）、后来 B 用快照 V'（V' &gt; V）重新认领
+     * （DB 侧 V'+1）⇒ A 的记账判据是 {@code version = V + 1}，而 DB 侧现在是 V'+1
+     * ⇒ <b>不匹配</b> ⇒ A 的记账被拒（0 行）⇒ 不会覆盖 B 的记账。
      * <p>（{@code version} 列是 V7 迁移里就有的 {@code INT NOT NULL DEFAULT 0};
      * {@code BaseEntity} 里已有 {@code @Version private Integer version} ⇒
      * {@code SELECT *} 就能读到, 不需要改表。）
@@ -122,6 +143,19 @@ public interface EventOutboxMapper extends BaseMapper<EventOutbox> {
      * 只有还停在 PROCESSING 的行才能被改成 DONE ⇒ 已被回收任务退回 PENDING 的行
      * 不会被这里覆盖。
      *
+     * <p><b>⚠ 版本闸 (4.9 round 6)</b>: WHERE 里还有
+     * {@code AND version = #{claimVersion} + 1} —— {@code claimVersion} 是
+     * <b>本次认领时用的快照版本</b>（认领那句 {@code SET version = version + 1}
+     * 把 DB 侧 version 推成了「快照 + 1」）⇒ 只有<b>本次认领的那一次</b>能记账。
+     * <p><b>为什么必须有它</b>: 只靠 {@code status='PROCESSING'} 挡不住
+     * 「回收器退回 PENDING → 别的 dispatcher 重新认领（status 又变回 PROCESSING）」
+     * 这条路 ⇒ 迟到的那次记账会用<b>陈旧快照覆盖新的一次</b>（retry_count 被退还、
+     * 状态被改回 PENDING、下一轮能再认领一次 ⇒ 同一事件被并发消费三次）。
+     * <p><b>为什么「+1」写在 SQL 里而不是调用点</b>: 认领是 {@code version = version + 1}、
+     * 记账是 {@code version = #{claimVersion} + 1} —— 两个「+1」在<b>同一条链路上</b>;
+     * 若把算术放到 Java 调用点, 少传/多传 1 ⇒ <b>每一次记账都 0 行</b> ⇒ 所有行卡在
+     * PROCESSING ⇒ 回收器批量打死信 ⇒ <b>全量丢事件</b>。放进 SQL ⇒ 调用点无算术 ⇒ 不可能错。
+     *
      * <p>{@code AND deleted = 0} ⇒ 软删 (逻辑删除) 的行不会被标 DONE。
      */
     @InterceptorIgnore(tenantLine = "true")
@@ -129,14 +163,22 @@ public interface EventOutboxMapper extends BaseMapper<EventOutbox> {
         UPDATE t_event_outbox
         SET status = 'DONE', processed_at = #{processedAt}
         WHERE id = #{id} AND status = 'PROCESSING' AND deleted = 0
+          AND version = #{claimVersion} + 1
     """)
-    int markDone(@Param("id") Long id, @Param("processedAt") LocalDateTime processedAt);
+    int markDone(@Param("id") Long id,
+                 @Param("claimVersion") Integer claimVersion,
+                 @Param("processedAt") LocalDateTime processedAt);
 
     /**
      * ③-失败: 记一次失败。
      *
      * <p>{@code status} 由调用方决定: {@code PENDING} (还能重试) 或
      * {@code DEAD_LETTER} (达到 max_retries)。
+     *
+     * <p><b>⚠ 版本闸 (4.9 round 6)</b>: {@code AND version = #{claimVersion} + 1} ——
+     * 理由与 {@link #markDone} 完全相同（详见那里的时序说明）:
+     * {@code status='PROCESSING'} 单独<b>挡不住</b>「回收器退回 PENDING → 被重新认领」
+     * 这条路 ⇒ 迟到的那次失败会用陈旧快照覆盖新的一次。
      *
      * <p>{@code next_retry_at} 是 <b>JVM 时钟</b> (退避计算的结果),
      * 与 {@link #selectPendingBatch} 的比较同源。
@@ -148,8 +190,11 @@ public interface EventOutboxMapper extends BaseMapper<EventOutbox> {
      * <p><b>⚠ {@code COALESCE(#{lastError}, '')} 不能省</b>: MySQL 的
      * {@code CONCAT('abc', NULL)} 返回 <b>NULL</b> ⇒ 那样会把 {@code last_error}
      * 整个抹成 NULL。
-     * <p><b>长度上界</b>: 外层 {@code LEFT(..., 1000)} ⇒ <b>列值恒 ≤ 1000 字符</b>
-     * ⇒ 不会撑爆 {@code TEXT} (MySQL 上限 65535 字节; utf8mb4 下约 16K 字符)。
+     * <p><b>长度上界</b>: 外层 {@code LEFT(..., 1000)} ⇒ <b>经本语句写入后, 列值 ≤ 1000 字符</b>
+     * （回收器那条路径没有 LEFT, 可再追加 ≤ ~165 字符 ⇒ 全局上界 ~1110 字符）
+     * ⇒ 不会撑爆 {@code TEXT} (MySQL 上限 65535 <b>字节</b>)。
+     * <p><b>⚠ 单位</b>: 上面是<b>字符</b>口径; 字节口径最坏 ~4.7KB（utf8mb4 4 字节/字符）。
+     * MySQL 的 {@code LEFT(str, 1000)} 按<b>字符</b>计数 ⇒ 1000 字符最坏 4000 字节 < 65535 ⇒ 安全。
      * 之所以需要这个上限: 「一次都没跑」的退回路径（dispatcher 的
      * {@code releaseWithoutAttempt}）<b>不增加 retry_count</b> ⇒ 它可以重复任意多次
      * ⇒ 没有这个上限时 {@code last_error} 会被无限追加。
@@ -169,8 +214,10 @@ public interface EventOutboxMapper extends BaseMapper<EventOutbox> {
                                     COALESCE(#{lastError}, '')), 1000),
             next_retry_at = #{nextRetryAt}
         WHERE id = #{id} AND status = 'PROCESSING' AND deleted = 0
+          AND version = #{claimVersion} + 1
     """)
     int markFailed(@Param("id") Long id,
+                   @Param("claimVersion") Integer claimVersion,
                    @Param("status") String status,
                    @Param("retryCount") int retryCount,
                    @Param("lastError") String lastError,
@@ -215,12 +262,17 @@ public interface EventOutboxMapper extends BaseMapper<EventOutbox> {
      *
      * <p>{@code next_retry_at = #{now}} 是 <b>JVM 时钟</b> (退回 PENDING 后立即可重投)
      * ⇒ 与 {@link #selectPendingBatch} 的比较同源。
+     *
+     * <p><b>⚠ 回收也推 version (4.9 round 6)</b>: SET 里的 {@code version = version + 1}
+     * ⇒ 回收是一次「<b>这一行换人处理</b>」⇒ 世代推进 ⇒ 手里握着<b>回收前</b>那个世代快照的
+     * dispatcher 既认领不到、也记不了账 ⇒ 它那次迟到的记账不会覆盖重新认领后的那一次。
      */
     @InterceptorIgnore(tenantLine = "true")
     @Update("""
         UPDATE t_event_outbox
         SET status = CASE WHEN retry_count + 1 >= max_retries THEN 'DEAD_LETTER' ELSE 'PENDING' END,
             retry_count = retry_count + 1,
+            version = version + 1,
             last_error = CONCAT(COALESCE(CONCAT(last_error, ' | '), ''),
                                  'reclaimed: process died between claim and accounting'),
             next_retry_at = #{now}

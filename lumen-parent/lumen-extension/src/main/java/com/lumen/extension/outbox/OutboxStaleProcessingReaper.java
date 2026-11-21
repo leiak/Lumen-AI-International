@@ -68,7 +68,7 @@ public class OutboxStaleProcessingReaper {
         if (props.getProcessingTimeoutMs() <= props.getDispatchTimeoutMs()) {
             throw new IllegalStateException(String.format(
                     "lumen.outbox.processing-timeout-ms (%d) 必须大于 dispatch-timeout-ms (%d) —— "
-                    + "否则一个还在跑的行会被回收重投 ⇒ 同一个事件被投递两次",
+                    + "否则一个 dispatcher **还在等的**行会被回收重投 ⇒ 同一个事件被投递两次",
                     props.getProcessingTimeoutMs(), props.getDispatchTimeoutMs()));
         }
         this.outboxMapper = outboxMapper;
@@ -102,7 +102,7 @@ public class OutboxStaleProcessingReaper {
      * 因为向下取整会让「实际回收阈值(秒)」≤「dispatcher 的单次等待超时(秒)」。
      * 例如 {@code processing-timeout-ms=30500} / {@code dispatch-timeout-ms=30000}:
      * 构造校验 (比毫秒) 通过, 但向下取整会把阈值截成 <b>30 秒 == dispatch 超时</b>
-     * ⇒ 还在跑的行正好在 dispatch 超时点被回收重投 ⇒ <b>同一个事件被投递两次</b>。
+     * ⇒ dispatcher <b>还在等</b>的那一行正好在 dispatch 超时点被回收重投 ⇒ <b>同一个事件被投递两次</b>。
      * 向上取整成 31 秒才能保证「回收阈值(秒) &gt; dispatch 等待超时(秒)」。
      */
     public void reclaimStaleProcessing() {

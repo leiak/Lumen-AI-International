@@ -56,7 +56,7 @@ public class OutboxProperties {
     /**
      * PROCESSING 状态的判龄阈值 (ms) —— 超过这个时长还停在 PROCESSING 的行
      * 会被 {@code OutboxStaleProcessingReaper} 退回 PENDING 重投。
-     * <b>必须大于 {@link #dispatchTimeoutMs}</b>, 否则「还在跑的行被回收重投」
+     * <b>必须大于 {@link #dispatchTimeoutMs}</b>, 否则「一个 dispatcher <b>还在等的</b>行被回收重投」
      * ⇒ 同一个事件被投递两次。构造 {@code OutboxStaleProcessingReaper} 时校验。
      */
     private long processingTimeoutMs = 120000;

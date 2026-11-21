@@ -86,13 +86,13 @@ class OutboxDispatcherTest {
         when(mapper.claimForProcessing(1L, 0)).thenReturn(1);
         // markDone 的 rowsAffected = 1 ⇒ 行确实被标成 DONE（默认的 mock 返回 0
         // 会让 dispatcher 走「行已被回收 → 记账作废」分支，测不到 DONE 这条路）
-        when(mapper.markDone(anyLong(), any(LocalDateTime.class))).thenReturn(1);
+        when(mapper.markDone(anyLong(), any(), any(LocalDateTime.class))).thenReturn(1);
 
         dispatcher.dispatch();
 
         verify(publisher).publishEvent(any(CountryStateChangedEvent.class));
-        verify(mapper).markDone(eq(1L), any(LocalDateTime.class));
-        verify(mapper, never()).markFailed(anyLong(), any(), anyInt(), any(), any());
+        verify(mapper).markDone(eq(1L), any(), any(LocalDateTime.class));
+        verify(mapper, never()).markFailed(anyLong(), any(), any(), anyInt(), any(), any());
     }
 
     @Test
@@ -105,8 +105,8 @@ class OutboxDispatcherTest {
         dispatcher.dispatch();
 
         verify(publisher, never()).publishEvent(ArgumentMatchers.<Object>any());
-        verify(mapper, never()).markDone(anyLong(), any());
-        verify(mapper, never()).markFailed(anyLong(), any(), anyInt(), any(), any());
+        verify(mapper, never()).markDone(anyLong(), any(), any());
+        verify(mapper, never()).markFailed(anyLong(), any(), any(), anyInt(), any(), any());
     }
 
     @Test
@@ -120,7 +120,7 @@ class OutboxDispatcherTest {
         dispatcher.dispatch();
 
         ArgumentCaptor<LocalDateTime> nextAt = ArgumentCaptor.forClass(LocalDateTime.class);
-        verify(mapper).markFailed(eq(1L), eq(OutboxStatus.PENDING.name()), eq(1),
+        verify(mapper).markFailed(eq(1L), any(), eq(OutboxStatus.PENDING.name()), eq(1),
                 contains("boom"), nextAt.capture());
         // 退避表: 第 1 次失败 ⇒ +30s
         assertThat(nextAt.getValue())
@@ -138,7 +138,7 @@ class OutboxDispatcherTest {
         dispatcher.dispatch();
 
         ArgumentCaptor<LocalDateTime> nextAt = ArgumentCaptor.forClass(LocalDateTime.class);
-        verify(mapper).markFailed(eq(1L), eq(OutboxStatus.PENDING.name()), eq(2),
+        verify(mapper).markFailed(eq(1L), any(), eq(OutboxStatus.PENDING.name()), eq(2),
                 contains("boom"), nextAt.capture());
         // 退避表: 第 2 次失败 ⇒ +120s
         assertThat(nextAt.getValue())
@@ -155,9 +155,9 @@ class OutboxDispatcherTest {
 
         dispatcher.dispatch();
 
-        verify(mapper).markFailed(eq(1L), eq(OutboxStatus.DEAD_LETTER.name()), eq(3),
+        verify(mapper).markFailed(eq(1L), any(), eq(OutboxStatus.DEAD_LETTER.name()), eq(3),
                 contains("boom"), any(LocalDateTime.class));
-        verify(mapper, never()).markDone(anyLong(), any());
+        verify(mapper, never()).markDone(anyLong(), any(), any());
     }
 
     @Test
@@ -170,7 +170,7 @@ class OutboxDispatcherTest {
 
         // 毒丸消息: 事件类型没注册 ⇒ 根本不进消费阶段
         verify(publisher, never()).publishEvent(ArgumentMatchers.<Object>any());
-        verify(mapper).markFailed(eq(1L), eq(OutboxStatus.PENDING.name()), eq(1),
+        verify(mapper).markFailed(eq(1L), any(), eq(OutboxStatus.PENDING.name()), eq(1),
                 contains("Unknown event type"), any(LocalDateTime.class));
     }
 
@@ -195,12 +195,12 @@ class OutboxDispatcherTest {
         when(mapper.selectPendingBatch(anyInt(), any(LocalDateTime.class))).thenReturn(List.of(row));
         when(mapper.claimForProcessing(1L, 0)).thenReturn(1);
         // 行已被回收（退回 PENDING 并被别人重新认领）或已软删 ⇒ markDone 影响 0 行
-        when(mapper.markDone(anyLong(), any(LocalDateTime.class))).thenReturn(0);
+        when(mapper.markDone(anyLong(), any(), any(LocalDateTime.class))).thenReturn(0);
 
         dispatcher.dispatch();
 
         // 记账作废 ⇒ **不能**再记一次失败（会重复计数 / 重复记账）
-        verify(mapper, never()).markFailed(anyLong(), any(), anyInt(), any(), any());
+        verify(mapper, never()).markFailed(anyLong(), any(), any(), anyInt(), any(), any());
     }
 
     @Test
@@ -211,12 +211,12 @@ class OutboxDispatcherTest {
         doThrow(new IllegalStateException("boom"))
                 .when(publisher).publishEvent(ArgumentMatchers.<Object>any());
         // 行已被回收或软删 ⇒ markFailed 影响 0 行
-        when(mapper.markFailed(anyLong(), any(), anyInt(), any(), any())).thenReturn(0);
+        when(mapper.markFailed(anyLong(), any(), any(), anyInt(), any(), any())).thenReturn(0);
 
         dispatcher.dispatch();
 
         // 只记一次 —— 行已被回收时第二次记账会重复计数
-        verify(mapper, times(1)).markFailed(anyLong(), any(), anyInt(), any(), any());
+        verify(mapper, times(1)).markFailed(anyLong(), any(), any(), anyInt(), any(), any());
     }
 
     // ------------------------------------------------------------------
@@ -257,15 +257,15 @@ class OutboxDispatcherTest {
             EventOutbox row = pendingRow(1L, "country.state_changed", COUNTRY_PAYLOAD, 0, 3);
             when(mapper.selectPendingBatch(anyInt(), any(LocalDateTime.class))).thenReturn(List.of(row));
             when(mapper.claimForProcessing(1L, 0)).thenReturn(1);
-            when(mapper.markFailed(anyLong(), any(), anyInt(), any(), any())).thenReturn(1);
+            when(mapper.markFailed(anyLong(), any(), any(), anyInt(), any(), any())).thenReturn(1);
 
             blocked.dispatch();
 
             // 一次都没消费 ⇒ **不记一次失败**: retry_count 保持 0, 退回 PENDING
-            verify(mapper).markFailed(eq(1L), eq(OutboxStatus.PENDING.name()), eq(0),
+            verify(mapper).markFailed(eq(1L), any(), eq(OutboxStatus.PENDING.name()), eq(0),
                     any(), any(LocalDateTime.class));
             verify(publisher, never()).publishEvent(ArgumentMatchers.<Object>any());
-            verify(mapper, never()).markDone(anyLong(), any());
+            verify(mapper, never()).markDone(anyLong(), any(), any());
         } finally {
             release.countDown();
             blocking.shutdown();
@@ -311,9 +311,9 @@ class OutboxDispatcherTest {
         // 消费确实开跑了（任务体的 CAS QUEUED->RUNNING 已经发生）
         assertThat(entered.getCount()).isZero();
         // 已经在跑**且失败** ⇒ 照常记一次失败: retry_count 0 -> 1
-        verify(mapper).markFailed(eq(1L), eq(OutboxStatus.PENDING.name()), eq(1),
+        verify(mapper).markFailed(eq(1L), any(), eq(OutboxStatus.PENDING.name()), eq(1),
                 contains("boom"), any(LocalDateTime.class));
-        verify(mapper, never()).markDone(anyLong(), any());
+        verify(mapper, never()).markDone(anyLong(), any(), any());
     }
 
     /**
@@ -359,9 +359,9 @@ class OutboxDispatcherTest {
         verify(mapper, never()).claimForProcessing(eq(4L), any());
         verify(mapper, never()).claimForProcessing(eq(5L), any());
         // 没被认领的 3 行**也没有**被记成失败（否则 3 轮就被推进死信 ⇒ 丢事件）
-        verify(mapper, never()).markFailed(eq(3L), any(), anyInt(), any(), any());
-        verify(mapper, never()).markFailed(eq(4L), any(), anyInt(), any(), any());
-        verify(mapper, never()).markFailed(eq(5L), any(), anyInt(), any(), any());
+        verify(mapper, never()).markFailed(eq(3L), any(), any(), anyInt(), any(), any());
+        verify(mapper, never()).markFailed(eq(4L), any(), any(), anyInt(), any(), any());
+        verify(mapper, never()).markFailed(eq(5L), any(), any(), anyInt(), any(), any());
     }
 
     /**
@@ -379,7 +379,7 @@ class OutboxDispatcherTest {
 
         dispatcher.dispatch();
 
-        verify(mapper).markFailed(eq(1L), eq(OutboxStatus.PENDING.name()), eq(0),
+        verify(mapper).markFailed(eq(1L), any(), eq(OutboxStatus.PENDING.name()), eq(0),
                 any(), any(LocalDateTime.class));
         verify(publisher, never()).publishEvent(ArgumentMatchers.<Object>any());
     }
@@ -402,7 +402,7 @@ class OutboxDispatcherTest {
     @Test
     void expire_marksDone_whenConsumerFinishedRightAtTimeout() {
         EventOutbox row = pendingRow(1L, "country.state_changed", COUNTRY_PAYLOAD, 0, 3);
-        OutboxDispatcher.DeliveryTask task = new OutboxDispatcher.DeliveryTask(row);
+        OutboxDispatcher.DeliveryTask task = new OutboxDispatcher.DeliveryTask(row, 0);
         Future<?> stub = mock(Future.class);
         // ⚠ 实现**不再**看 isDone（cancel(true) 之后它立刻就是 true, 回答不了
         //   「消费方到底跑完没有」）⇒ 这里把它固化成一条断言。
@@ -412,8 +412,8 @@ class OutboxDispatcherTest {
 
         dispatcher.expire(task);
 
-        verify(mapper).markDone(eq(1L), any(LocalDateTime.class));
-        verify(mapper, never()).markFailed(anyLong(), any(), anyInt(), any(), any());
+        verify(mapper).markDone(eq(1L), any(), any(LocalDateTime.class));
+        verify(mapper, never()).markFailed(anyLong(), any(), any(), anyInt(), any(), any());
         verify(stub, never()).isDone();
     }
 
@@ -423,16 +423,16 @@ class OutboxDispatcherTest {
     @Test
     void expire_releasesRowWithoutAttempt_whenTaskNeverStarted() {
         EventOutbox row = pendingRow(1L, "country.state_changed", COUNTRY_PAYLOAD, 0, 3);
-        OutboxDispatcher.DeliveryTask task = new OutboxDispatcher.DeliveryTask(row);
+        OutboxDispatcher.DeliveryTask task = new OutboxDispatcher.DeliveryTask(row, 0);
         Future<?> stub = mock(Future.class);
         task.future = stub;
 
         dispatcher.expire(task);
 
         verify(stub).cancel(false);
-        verify(mapper).markFailed(eq(1L), eq(OutboxStatus.PENDING.name()), eq(0),
+        verify(mapper).markFailed(eq(1L), any(), eq(OutboxStatus.PENDING.name()), eq(0),
                 any(), any(LocalDateTime.class));
-        verify(mapper, never()).markDone(anyLong(), any());
+        verify(mapper, never()).markDone(anyLong(), any(), any());
     }
 
     /**
@@ -442,7 +442,7 @@ class OutboxDispatcherTest {
     @Test
     void expire_leavesRowProcessing_whenConsumerIgnoresInterrupt() {
         EventOutbox row = pendingRow(1L, "country.state_changed", COUNTRY_PAYLOAD, 0, 3);
-        OutboxDispatcher.DeliveryTask task = new OutboxDispatcher.DeliveryTask(row);
+        OutboxDispatcher.DeliveryTask task = new OutboxDispatcher.DeliveryTask(row, 0);
         Future<?> stub = mock(Future.class);
         task.future = stub;
         task.tryStart();   // 已经在跑, 但不会退出
@@ -451,8 +451,8 @@ class OutboxDispatcherTest {
 
         verify(stub).cancel(true);
         // **既不记成功也不记失败** —— 留在 PROCESSING
-        verify(mapper, never()).markDone(anyLong(), any());
-        verify(mapper, never()).markFailed(anyLong(), any(), anyInt(), any(), any());
+        verify(mapper, never()).markDone(anyLong(), any(), any());
+        verify(mapper, never()).markFailed(anyLong(), any(), any(), anyInt(), any(), any());
     }
 
     // ------------------------------------------------------------------
@@ -464,6 +464,10 @@ class OutboxDispatcherTest {
     /**
      * 用例 A —— 认领必须带<b>乐观版本闸</b> ⇒ 手里握着陈旧快照的 dispatcher
      * 认领不到这一行 ⇒ 不会用陈旧的 {@code retry_count} 覆盖新值。
+     *
+     * <p>⚠ 本用例<b>不覆盖 SQL 语义</b> —— 把 {@code claimForProcessing} 的 WHERE 改回
+     * 「只有 status='PENDING'」这条用例照样绿。认领/记账的<b>版本闸</b>由
+     * {@code OutboxVersionGuardIT}（跑真 MySQL）覆盖。
      */
     @Test
     void dispatch_claimsWithVersionGuard() {
@@ -505,7 +509,12 @@ class OutboxDispatcherTest {
         when(mapper.claimForProcessing(eq(1L), any())).thenReturn(1);
         when(mapper.claimForProcessing(eq(2L), any())).thenAnswer(inv -> {
             // 等第 1 行的消费方真的开跑了 ⇒ 保证它在飞
-            entered.await(2, TimeUnit.SECONDS);
+            // 预算放宽到 5s (4.9 round 6): 2s 在负载高的机器上可能不够 ⇒
+            // 消费方还没被 worker 取走 ⇒ dispatcher 的 expire() 会走「一次都没跑」
+            // 那一支 ⇒ 记账变成 (retry_count=0, "dispatch budget exhausted ...")
+            // ⇒ 下面断言里的 eq(1) 与 contains("boom") **同时**不成立
+            // ⇒ 失败会以「retry_count 是 0 而不是 1」这种看不懂的形式出现。
+            entered.await(5, TimeUnit.SECONDS);
             throw new IllegalStateException("db down");
         });
 
@@ -514,11 +523,189 @@ class OutboxDispatcherTest {
                     .isInstanceOf(IllegalStateException.class);
         } finally {
             release.countDown();
+            // 前置断言: 消费方必须**真的**开跑了 —— 否则本用例走的是「一次都没跑」
+            // 那一支, 下面的断言不成立（而且失败信息会误导）。
+            assertThat(entered.getCount())
+                    .as("消费方必须真的开跑了 —— 否则本用例走的是「一次都没跑」那一支, 断言不成立")
+                    .isZero();
         }
 
         // 第 1 行**被结算了**（既没被遗弃在 PROCESSING, 也没被静默丢掉）
-        verify(mapper).markFailed(eq(1L), eq(OutboxStatus.PENDING.name()), eq(1),
+        verify(mapper).markFailed(eq(1L), any(), eq(OutboxStatus.PENDING.name()), eq(1),
                 contains("boom"), any(LocalDateTime.class));
-        verify(mapper, never()).markDone(anyLong(), any());
+        verify(mapper, never()).markDone(anyLong(), any(), any());
+    }
+
+    // ------------------------------------------------------------------
+    // 4.9 round 6: 记账路径的版本闸 + 几处「不留痕就看不见」的问题。
+    // ------------------------------------------------------------------
+
+    /**
+     * 用例 C —— 记账时传的必须是<b>认领时用的那个快照</b>。
+     *
+     * <p>SQL 里的「+1」是 SQL 的事, Java 侧不做算术 ⇒ 调用点不可能 off-by-one。
+     */
+    @Test
+    void dispatch_passesClaimSnapshotVersion_toAccounting() {
+        EventOutbox row = pendingRow(1L, "country.state_changed", COUNTRY_PAYLOAD, 0, 3);
+        // 快照版本不是 0 —— 用一个「不平凡」的值, 否则「传错成 +1 / -1」都测不出来
+        // (42 与 round 5 那条 `dispatch_claimsWithVersionGuard` 用的 7 刻意不同,
+        //  免得两条用例看起来像重复)
+        row.setVersion(42);
+        when(mapper.selectPendingBatch(anyInt(), any(LocalDateTime.class))).thenReturn(List.of(row));
+        when(mapper.claimForProcessing(1L, 42)).thenReturn(1);
+        when(mapper.markDone(anyLong(), any(), any(LocalDateTime.class))).thenReturn(1);
+
+        dispatcher.dispatch();
+
+        // 记账时传的必须是**认领时用的那个快照**（42）—— SQL 里的 "+1" 是 SQL 的事,
+        // Java 侧不做算术 ⇒ 调用点不可能 off-by-one。
+        verify(mapper).markDone(eq(1L), eq(42), any(LocalDateTime.class));
+    }
+
+    /**
+     * 用例 D —— 候选查询<b>没读出 version</b> ⇒ 不能猜 0 去认领。
+     *
+     * <p>猜 0 ⇒ {@code AND version = 0} 永不匹配 ⇒ 该行每轮都被静默跳过、永不投递。
+     */
+    @Test
+    void dispatch_skipsRow_whenVersionSnapshotMissing() {
+        EventOutbox row = pendingRow(1L, "country.state_changed", COUNTRY_PAYLOAD, 0, 3);
+        row.setVersion(null);          // 候选查询没读出版本列
+        when(mapper.selectPendingBatch(anyInt(), any(LocalDateTime.class))).thenReturn(List.of(row));
+
+        dispatcher.dispatch();
+
+        // **不能**猜 0 去认领（猜 0 ⇒ 版本永不匹配 ⇒ 该行静默永不投递）
+        verify(mapper, never()).claimForProcessing(anyLong(), any());
+        verify(publisher, never()).publishEvent(ArgumentMatchers.<Object>any());
+    }
+
+    /**
+     * 用例 E —— 认领**已成功**但任务没能进队列（抛的不是 RejectedExecutionException）
+     * ⇒ 必须在异常逸出前先结算（退回 PENDING, 不计一次失败）。
+     */
+    @Test
+    void dispatch_releasesRow_whenSubmitThrowsUnexpectedRuntimeException() {
+        EventOutbox row = pendingRow(1L, "country.state_changed", COUNTRY_PAYLOAD, 0, 3);
+        when(mapper.selectPendingBatch(anyInt(), any(LocalDateTime.class))).thenReturn(List.of(row));
+        when(mapper.claimForProcessing(1L, 0)).thenReturn(1);
+        // 不是 RejectedExecutionException ⇒ 走 round 6 新增的那一支。
+        // ⚠ 不能用 Mockito 去 stub ThreadPoolTaskExecutor.submit():
+        //    Spring 的 submit() 内部**直接**调内层 executor.execute(...), 绕过了可重写的
+        //    execute(); 且 submit 的 final 性不该靠猜 ⇒ 改成「mock 掉
+        //    getThreadPoolExecutor(), 返回一个 execute() 会抛的真 ThreadPoolExecutor」。
+        ThreadPoolTaskExecutor brokenExecutor = mock(ThreadPoolTaskExecutor.class);
+        when(brokenExecutor.getThreadPoolExecutor()).thenReturn(new ExplodingPool());
+        OutboxDispatcher brokenDispatcher = new OutboxDispatcher(
+                mapper, publisher, props, List.of(), brokenExecutor, new NoopTxManager());
+
+        assertThatThrownBy(() -> brokenDispatcher.dispatch())
+                .isInstanceOf(IllegalStateException.class);
+
+        // 认领已成功 ⇒ 这一行必须在异常逸出前被结算（退回 PENDING, 不计一次失败）
+        verify(mapper).markFailed(eq(1L), eq(0), eq(OutboxStatus.PENDING.name()), eq(0),
+                contains("executor boom"), any(LocalDateTime.class));
+    }
+
+    /**
+     * 用例 F —— 运行期把 {@code dispatch-timeout-ms} 配成 0 ⇒ 必须**明确报错**,
+     * 而不是「一行也认领不到且没有任何告警」。
+     */
+    @Test
+    void dispatch_rejectsNonPositiveDispatchTimeout() {
+        props.setDispatchTimeoutMs(0);
+
+        assertThatThrownBy(() -> dispatcher.dispatch())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("dispatch-timeout-ms");
+
+        verify(mapper, never()).selectPendingBatch(anyInt(), any(LocalDateTime.class));
+    }
+
+    /**
+     * 用例 G —— 构造期就配错 ⇒ fail-fast（构造器抛异常）。
+     */
+    @Test
+    void constructor_rejectsNonPositiveDispatchTimeout() {
+        props.setDispatchTimeoutMs(0);
+        assertThatThrownBy(() -> new OutboxDispatcher(
+                mapper, publisher, props, List.of(), executor, new NoopTxManager()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("dispatch-timeout-ms");
+    }
+
+    /**
+     * 用例 H —— 截断<b>不能劈开代理对</b>。
+     *
+     * <p>⚠ 消息要<b>真的超过截断上限</b>（1000）才会走截断分支 —— 短消息根本不会被截,
+     * 那样的用例等于什么都没验。
+     * <p>构造: 让代理对的<b>高位</b>正好落在 UTF-16 下标 999 ⇒ 按 code unit 截
+     * ({@code substring(0, 1000)}) 会把代理对劈成两个孤立代理 ⇒ 写 utf8mb4 列时
+     * 变成 '?'（非 strict）或直接报错（strict）; 按**码点**截则原样保留整个 emoji。
+     * <p>a 的个数按异常前缀长度动态算 ⇒ 前缀变了也不会悄悄退化成「不截断」。
+     */
+    @Test
+    void truncate_doesNotSplitSurrogatePairs() {
+        String emoji = "😀";                       // 一个代理对（2 个 UTF-16 code unit）
+        // ⚠ 前缀长度必须按「<b>带 message</b>」的 toString() 算 —— dispatcher 记的是
+        // root.toString() = "类名: message" ⇒ 前缀含 ": "。
+        // （用无参构造算会少 2 个字符 ⇒ emoji 的高位就落不到下标 999 ⇒ 用例退化。）
+        int prefixLen = new IllegalStateException("x").toString().length() - 1;
+        int aCount = 999 - prefixLen;               // 让 emoji 的高位落在下标 999
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < aCount; i++) {
+            sb.append('a');
+        }
+        String message = sb.append(emoji).append('b').toString();
+
+        EventOutbox row = pendingRow(1L, "country.state_changed", COUNTRY_PAYLOAD, 0, 3);
+        when(mapper.selectPendingBatch(anyInt(), any(LocalDateTime.class))).thenReturn(List.of(row));
+        when(mapper.claimForProcessing(1L, 0)).thenReturn(1);
+        doThrow(new IllegalStateException(message))
+                .when(publisher).publishEvent(ArgumentMatchers.<Object>any());
+
+        dispatcher.dispatch();
+
+        ArgumentCaptor<String> err = ArgumentCaptor.forClass(String.class);
+        verify(mapper).markFailed(eq(1L), any(), any(), anyInt(), err.capture(), any(LocalDateTime.class));
+        String captured = err.getValue();
+        // 截断后那个 emoji 必须**完整**（代理对没被劈开）
+        assertThat(captured).contains(emoji);
+        // 并且整串里没有任何「孤立代理」
+        assertThat(hasLoneSurrogate(captured)).isFalse();
+    }
+
+    /** 整串里是否存在没配对的代理字符（被劈开的 emoji 会留下这种痕迹）。 */
+    private static boolean hasLoneSurrogate(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (Character.isHighSurrogate(c)) {
+                if (i + 1 >= s.length() || !Character.isLowSurrogate(s.charAt(i + 1))) {
+                    return true;
+                }
+            } else if (Character.isLowSurrogate(c)) {
+                if (i == 0 || !Character.isHighSurrogate(s.charAt(i - 1))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 一个「接到任务就抛非 Rejected 异常」的<b>真</b> {@link java.util.concurrent.ThreadPoolExecutor} ——
+     * {@code ThreadPoolExecutor.submit(Runnable)} 内部会调 {@code execute(Runnable)}
+     * ⇒ 覆盖它就能让 {@code submit} 抛出我们想要的异常。
+     */
+    private static final class ExplodingPool extends java.util.concurrent.ThreadPoolExecutor {
+        ExplodingPool() {
+            super(1, 1, 0L, TimeUnit.MILLISECONDS, new java.util.concurrent.LinkedBlockingQueue<>());
+        }
+
+        @Override
+        public void execute(Runnable command) {
+            throw new IllegalStateException("executor boom");
+        }
     }
 }
