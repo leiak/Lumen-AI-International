@@ -151,6 +151,7 @@ class OutboxVersionGuardIT extends IntegrationBase {
                 "boom", LocalDateTime.now())).isZero();
         // 一个列都不能被改
         assertThat(statusOf(id)).isEqualTo(OutboxStatus.PROCESSING.name());
+        assertThat(currentVersion(id)).isEqualTo(3);
         assertThat(retryCountOf(id)).isEqualTo(1);
         assertThat(lastErrorOf(id)).isNull();
 
