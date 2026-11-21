@@ -39,8 +39,11 @@ import java.time.LocalDateTime;
  * <p><b>⚠ at-least-once 的诚实说明 (重复投递的窗口消除不掉)</b>: 认领成功、记账之前进程崩掉
  * ⇒ 回收器会把行退回 {@code PENDING} 并<b>重投</b> ⇒ <b>同一个事件可能被投递两次</b>。
  * 这是 transactional outbox 的<b>固有窗口</b>, 消除不掉 ⇒ <b>消费侧必须幂等</b>
- * (本仓库由各表的 UNIQUE KEY 承担, 例如 {@code t_billing_accrual} 的
- * {@code uk_accrual (tenant_id, source_event_id, business_type, deleted)})。
+ * (本仓库由各表的 <b>UNIQUE KEY</b> 或<b>幂等写入语义</b>承担: 例如
+ * {@code t_billing_event_log} 的 {@code uk_event (tenant_id, source_event_id, deleted)}
+ * (第一道防线 —— 重复投递时 insert 直接被 DuplicateKeyException 挡掉) 与
+ * {@code t_billing_accrual} 的 {@code uk_accrual (tenant_id, source_event_id, business_type, deleted)};
+ * 另一类消费方 (closing 的重算 / 状态转移 / 幂等 UPDATE) 则靠写入语义本身幂等)。
  * 回收器的阈值恒大于 dispatcher 的等待超时 (构造期校验 + {@link Math#ceil(double)}
  * 向上取整) ⇒ <b>不会</b>重投「还在跑的行」, 即上面那个窗口只覆盖「进程已经死了」的情况。
  */

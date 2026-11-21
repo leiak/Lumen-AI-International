@@ -169,8 +169,10 @@ public interface EventOutboxMapper extends BaseMapper<EventOutbox> {
      * {@code reclaimed: process died between claim and accounting}。
      *
      * <p><b>这条路径不经 dispatcher 的 1000 字符截断</b>: {@code last_error} 列是
-     * {@code TEXT} (无长度上限), 而这里每次只追加一句固定文本、且 {@code max_retries}
-     * 默认 3 ⇒ 一行最多被回收 2 次 ⇒ 长度有界, 不会膨胀。
+     * {@code TEXT} (MySQL 上限 65535 字节; utf8mb4 下约 16K 字符), 而这里每次只追加
+     * 一句固定文本 (约 52 字符) + 一个分隔符、且 {@code max_retries} 默认 3
+     * ⇒ 一行最多被回收 3 次 (第 3 次即进 DEAD_LETTER) ⇒ 追加量 ≤ ~165 字符,
+     * 叠加 dispatcher 写入的 ≤1000 ⇒ 实际 ≤ ~1.2KB ⇒ 长度有界, 不会膨胀。
      *
      * <p>{@code next_retry_at = #{now}} 是 <b>JVM 时钟</b> (退回 PENDING 后立即可重投)
      * ⇒ 与 {@link #selectPendingBatch} 的比较同源。
