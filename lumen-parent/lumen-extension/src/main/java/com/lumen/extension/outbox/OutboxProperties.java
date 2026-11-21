@@ -33,6 +33,10 @@ public class OutboxProperties {
      * <p>扮演两个角色: <b>认领预算</b>（这一轮最多认领多久）与
      * <b>行级预算</b>（每一行各自享有的消费时间, 从它提交那一刻起算）。
      *
+     * <p><b>必须 &gt; 0</b>: 构造 {@code OutboxDispatcher} 时 fail-fast 校验 ——
+     * 配成 0 或负数 ⇒ 认领预算恒为过期 ⇒ dispatcher <b>一行也认领不到</b>,
+     * 且没有任何告警。
+     *
      * <p>超时后的记账:
      * <ul>
      *   <li>「一次都没跑」的任务 ⇒ 原样退回 {@code PENDING}, <b>不计入失败</b>
@@ -42,6 +46,10 @@ public class OutboxProperties {
      *   <li>消费方不理会中断、还在跑 ⇒ 这一行留在 {@code PROCESSING},
      *       由 {@code OutboxStaleProcessingReaper} 判龄后重投。</li>
      * </ul>
+     *
+     * <p>一批的墙钟上限 ≈ 2 × 本值（认领预算 + 最后一行的行级预算）；
+     * 严格说还要加上「每个过期任务最多阻塞 {@code CANCEL_GRACE_MS}(5s) 的中断宽限」,
+     * 最多加 {@code maxInflight} 倍。
      */
     private long dispatchTimeoutMs = 30000;
 

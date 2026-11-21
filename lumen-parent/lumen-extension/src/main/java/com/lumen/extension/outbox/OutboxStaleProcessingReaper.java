@@ -19,7 +19,7 @@ import java.time.LocalDateTime;
  *
  * <p><b>判龄用哪只时钟</b>: {@code updated_at} 与 {@code NOW()} <b>都是 DB 时钟</b> ⇒ 同源。
  * <ul>
- *   <li>只有 {@link EventOutboxMapper#claimForProcessing(Long)} 能把行推进到 PROCESSING,
+ *   <li>只有 {@link EventOutboxMapper#claimForProcessing(Long, Integer)} 能把行推进到 PROCESSING,
  *       而它是 raw SQL, <b>不显式写 updated_at</b> ⇒ MySQL 的
  *       {@code ON UPDATE CURRENT_TIMESTAMP} 把它刷成 DB 时钟。</li>
  *   <li>行被 insert 时 {@code updated_at} 由 {@code MyMetaObjectHandler} 填 <b>JVM</b> 时钟,
@@ -28,8 +28,9 @@ import java.time.LocalDateTime;
  *
  * <p><b>⚠ 关键不变量: 回收阈值必须 &gt; dispatcher 的单次等待超时</b>
  * ({@code processing-timeout-ms} &gt; {@code dispatch-timeout-ms}) —— 否则会
- * 「一个还在跑的行被回收重投」⇒ 同一个事件被投递两次。构造时校验, 不满足直接抛异常
- * (fail fast), 不让它在运行时才炸。
+ * 「一个 dispatcher <b>还在等</b>的行被回收重投」⇒ 同一个事件被投递两次。构造时校验,
+ * 不满足直接抛异常 (fail fast), 不让它在运行时才炸。
+ * （⚠ 这个不变量只保护「dispatcher <b>还在等</b>」的行 —— 见本类 javadoc 末尾的例外说明。）
  *
  * <p><b>两个入口 (4.9)</b>: {@link #scheduledReclaim()} 是后台轮询入口
  * (受 {@code lumen.outbox.enabled} 控制), {@link #reclaimStaleProcessing()} 是
@@ -45,7 +46,13 @@ import java.time.LocalDateTime;
  * {@code t_billing_accrual} 的 {@code uk_accrual (tenant_id, source_event_id, business_type, deleted)};
  * 另一类消费方 (closing 的重算 / 状态转移 / 幂等 UPDATE) 则靠写入语义本身幂等)。
  * 回收器的阈值恒大于 dispatcher 的等待超时 (构造期校验 + {@link Math#ceil(double)}
- * 向上取整) ⇒ <b>不会</b>重投「还在跑的行」, 即上面那个窗口只覆盖「进程已经死了」的情况。
+ * 向上取整) ⇒ <b>不会</b>重投「dispatcher <b>还在等</b>的行」, 即那个窗口覆盖的是
+ * 「进程已经死了」的情况。
+ * <p><b>⚠ 但有一个例外 (4.9 round 4 起)</b>: dispatcher 的超时路径里有一种结局是
+ * 「消费方<b>不理会中断、还在跑</b>」⇒ dispatcher <b>不动这一行</b>（不记成功也不记失败）
+ * ⇒ 留在 {@code PROCESSING} ⇒ <b>本回收器会在判龄后把它退回 PENDING 并重投</b>
+ * ⇒ 那个消费方<b>可能还在跑</b> ⇒ 与重投并发消费同一行 ⇒ 重复消费。
+ * 这是 at-least-once 的固有代价, 前提是消费侧幂等 (规格 §十.2)。
  */
 @Slf4j
 @Component

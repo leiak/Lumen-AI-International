@@ -47,7 +47,9 @@ import java.util.concurrent.atomic.AtomicReference;
  *       只挑出 {@code status='PENDING' AND next_retry_at <= now AND deleted = 0} 的行。</li>
  *   <li><b>认领</b> —— {@link EventOutboxMapper#claimForProcessing}: 条件 UPDATE
  *       ({@code WHERE status='PENDING' AND deleted = 0}), {@code rowsAffected==1} 才算认领到手。
- *       <b>这就是「同一行只会被一个 dispatcher 处理」的保证</b>。</li>
+ *       <b>这就是「同一行只会被一个 dispatcher 处理」的保证</b>;
+ *       并且带<b>乐观版本闸</b>（{@code AND version = ...}）⇒ 手里握着陈旧快照的
+ *       dispatcher 认领不到 ⇒ 不会用陈旧的 {@code retry_count} 覆盖新值。</li>
  *   <li><b>消费 + 记账</b> —— 认领成功的行被推进到 {@code PROCESSING}, 消费在
  *       <b>另一个线程</b>（{@code outboxExecutor}）+ <b>另一个事务</b>里跑, 成功标
  *       {@code DONE}, 失败记一次并退回 {@code PENDING}（带退避）或 {@code DEAD_LETTER}。</li>
@@ -64,18 +66,30 @@ import java.util.concurrent.atomic.AtomicReference;
  * 记账一个）」, <b>不是</b>「消费方自己的 {@code @Transactional} 边界独立」——
  * 同步 listener 若自己带 {@code @Transactional}（默认 REQUIRED）会<b>加入</b>
  * dispatcher 的事务, 而不是自己开事务。
- * <p>（本仓库现有的 4 个生产 listener —— {@code BusinessEventListener} /
- * {@code ExceptionEscalatedEventListener} /
- * {@code DeliveryExceptionStateChangedEventListener} /
- * {@code CountryEditApprovedListener} —— 都带 {@code @Async("outboxExecutor")},
- * <b>不带</b> {@code @Transactional} ⇒ 它们在<b>另一个线程</b>上跑,
+ * <p>（本仓库的 <b>4 个 outbox 消费者 listener</b> —— {@code BusinessEventListener} /
+ * {@code CountryEditApprovedListener} / {@code ExceptionEscalatedEventListener} /
+ * {@code DeliveryExceptionStateChangedEventListener} —— 都带
+ * {@code @Async("outboxExecutor")}, <b>不带</b> {@code @Transactional}
+ * ⇒ 它们在<b>另一个线程</b>上跑,
  * 它们的写<b>不在</b> dispatcher 的事务里 ⇒ listener 失败<b>不会</b>回滚
  * dispatcher 的消费事务, 异常也<b>回不到</b> dispatcher ⇒ 它们的失败
- * 只体现在各自的日志里。）
+ * 只体现在各自的日志里。
+ * <p>（另外还有 <b>2 个</b>带 {@code @Async("outboxExecutor")} 的 listener ——
+ * {@code ClosingEventListener} / {@code WmsOutboundShippedListener} ——
+ * 但它们订阅的是<b>非 outbox</b> 的 {@code ApplicationEvent}
+ * （由业务代码直接 {@code publishEvent}, 不经过 outbox）⇒ 不在 dispatcher 的链路里。）
+ * <p><b>⚠ 上面这段描述只对「Task 4 落地前」成立</b> —— 4.9 的 Task 4 会把这 4 个
+ * outbox 消费者 listener 的 {@code @Async} 全部去掉, 那之后它们的失败会<b>抛回</b> dispatcher。
  *
  * <p><b>状态迁移</b>:
  * <ul>
- *   <li>成功 → {@code DONE}</li>
+ *   <li>成功 → {@code DONE}
+ *       <br><b>⚠ {@code DONE} 的含义边界 (Task 4 落地前)</b>: outbox 消费者 listener
+ *       都带 {@code @Async("outboxExecutor")} ⇒ {@code publishEvent(event)} 只是把任务塞进
+ *       线程池就返回 ⇒ {@code DONE} 只代表「<b>投递动作</b>没抛异常」,
+ *       <b>不代表消费方把活干完了</b> ⇒ listener 的失败不会进 outbox 的重试链路。
+ *       4.9 的 Task 4 去掉这 4 个 outbox 消费者 listener 的 {@code @Async} 之后,
+ *       {@code DONE} 才代表「消费方法正常返回」。</li>
  *   <li>失败且未达 maxRetries → {@code PENDING} + 退避
  *       (1→30s, 2→120s, ≥3→600s) 写在 {@code nextRetryAt}</li>
  *   <li>失败且达到 maxRetries → {@code DEAD_LETTER}</li>
@@ -84,12 +98,15 @@ import java.util.concurrent.atomic.AtomicReference;
  * <p><b>等待预算</b>: {@code dispatch-timeout-ms}（默认 30s）扮演<b>两个</b>角色:
  * <ul>
  *   <li><b>认领预算</b> —— 从 {@code dispatch()} 起点算起, 超过就不再认领新行
- *       （已认领的行保持 {@code PENDING}, 下一轮再来）;</li>
+ *       （<b>没轮到认领</b>的行保持 {@code PENDING}, 下一轮再来;
+ *        <b>已经认领</b>的行此刻是 {@code PROCESSING} —— 见上面第 2 步）;</li>
  *   <li><b>行级预算</b> —— 每一行<b>各自</b>享有完整的 {@code dispatch-timeout-ms}
  *       消费时间（从它<b>提交</b>那一刻起算）⇒ 迟认领的行不会被饿死。</li>
  * </ul>
  * ⇒ 一批的墙钟上限 ≈ 2 × {@code dispatch-timeout-ms}（认领预算 + 最后一行的行级预算）,
  * <b>不会</b>退化成「50 行 × 30s」。
+ * （严格说还要加上「每个过期任务最多阻塞 {@code CANCEL_GRACE_MS}(5s) 的中断宽限」,
+ * 最多加 {@code maxInflight} 倍。）
  * <p>dispatcher 等的是「<b>任意一个</b>任务完成」（完成信号队列）, 不是逐行串行等
  * ⇒ 一个慢消费者不会把整个窗口堵住。
  *
@@ -189,6 +206,12 @@ public class OutboxDispatcher {
                             List<DomainEventTypeRegistrar> eventTypeRegistrars,
                             @Qualifier("outboxExecutor") ThreadPoolTaskExecutor outboxExecutor,
                             PlatformTransactionManager txManager) {
+        if (props.getDispatchTimeoutMs() <= 0) {
+            throw new IllegalStateException(String.format(
+                    "lumen.outbox.dispatch-timeout-ms (%d) 必须 > 0 —— 否则认领预算恒为过期, "
+                    + "dispatcher 一行也认领不到, 且没有任何告警",
+                    props.getDispatchTimeoutMs()));
+        }
         this.outboxMapper = outboxMapper;
         this.publisher = publisher;
         this.props = props;
@@ -249,7 +272,9 @@ public class OutboxDispatcher {
      *
      * <p><b>两个预算</b>: 认领预算（从本方法起点算起, 只管「还认不认领新行」）
      * 与行级预算（每一行各自享有的完整超时, 从它提交那一刻起算）——
-     * <b>分开算</b> ⇒ 迟认领的行不会被饿死, 而一批的墙钟上限 ≈ 2 × 超时。
+     * <b>分开算</b> ⇒ 迟认领的行不会被饿死, 而一批的墙钟上限 ≈ 2 × 超时
+     * （严格说还要加上「每个过期任务最多阻塞 {@code CANCEL_GRACE_MS}(5s) 的中断宽限」,
+     * 最多加 {@code maxInflight} 倍）。
      *
      * <p><b>等「任意一个」完成</b>: 任务体退出时往一个完成信号队列里发信号,
      * 本方法用 {@code completions.poll(wait, NANOSECONDS)} 等任意一个 ——
@@ -281,42 +306,52 @@ public class OutboxDispatcher {
         BlockingQueue<DeliveryTask> completions = new LinkedBlockingQueue<>();
 
         int next = 0;
-        while (true) {
-            // ---- 补窗口: 只有腾出空位 **且** 认领预算没耗尽 才认领下一行 ----
-            //    ⇒ 没轮到的候选行保持 PENDING, 不会被误记失败, 也不会被反复 claim/release。
-            while (inflight.size() < maxInflight
-                    && next < candidates.size()
-                    && System.nanoTime() < claimDeadlineNanos) {
-                DeliveryTask t = claimAndSubmit(candidates.get(next++), typeMap, pool,
-                        completions, timeoutNanos);
-                if (t != null) {
-                    inflight.add(t);
+        try {
+            while (true) {
+                // ---- 补窗口: 只有腾出空位 **且** 认领预算没耗尽 才认领下一行 ----
+                //    ⇒ 没轮到的候选行保持 PENDING, 不会被误记失败, 也不会被反复 claim/release。
+                while (inflight.size() < maxInflight
+                        && next < candidates.size()
+                        && System.nanoTime() < claimDeadlineNanos) {
+                    DeliveryTask t = claimAndSubmit(candidates.get(next++), typeMap, pool,
+                            completions, timeoutNanos);
+                    if (t != null) {
+                        inflight.add(t);
+                    }
                 }
-            }
-            if (inflight.isEmpty()) {
-                return;
-            }
-            // ---- 等**任意一个**完成（或最早到期的时刻到达）----
-            long wait = earliestRemainingNanos(inflight);
-            if (wait <= 0) {
+                if (inflight.isEmpty()) {
+                    return;
+                }
+                // ---- 等**任意一个**完成（或最早到期的时刻到达）----
+                long wait = earliestRemainingNanos(inflight);
+                if (wait <= 0) {
+                    expireOverdue(inflight);
+                    continue;
+                }
+                DeliveryTask done;
+                try {
+                    done = completions.poll(wait, TimeUnit.NANOSECONDS);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    return;   // finally 会把在飞任务统一结算掉
+                }
+                if (done != null) {
+                    inflight.remove(done);
+                    accountCompleted(done);
+                    continue;
+                }
+                // poll 超时 ⇒ 最早到期的那个到点了
                 expireOverdue(inflight);
-                continue;
             }
-            DeliveryTask done;
-            try {
-                done = completions.poll(wait, TimeUnit.NANOSECONDS);
-            } catch (InterruptedException ie) {
-                Thread.currentThread().interrupt();
-                expireAll(inflight);
-                return;
-            }
-            if (done != null) {
-                inflight.remove(done);
-                accountCompleted(done);
-                continue;
-            }
-            // poll 超时 ⇒ 最早到期的那个到点了
-            expireOverdue(inflight);
+        } catch (RuntimeException | Error t) {
+            log.error("Outbox dispatch aborted with {} in-flight task(s): {}",
+                    inflight.size(), t.getMessage(), t);
+            throw t;
+        } finally {
+            // 在飞任务**不能被遗弃** —— 它们已经被认领成 PROCESSING 了。
+            // 不在这里结算 ⇒ 那些行既没记 DONE、也没记失败、也没退回 PENDING
+            // ⇒ 停在 PROCESSING ⇒ 回收器判龄后重投 ⇒ **重复投递**（哪怕第一次已成功）。
+            expireAll(inflight);
         }
     }
 
@@ -341,10 +376,17 @@ public class OutboxDispatcher {
         }
     }
 
-    /** 全部按超时处理（dispatcher 被中断时）。 */
+    /** 全部按超时处理（dispatcher 被中断 / dispatch() 抛异常时）。 */
     private void expireAll(List<DeliveryTask> inflight) {
         for (DeliveryTask t : inflight) {
-            expire(t);
+            try {
+                expire(t);
+            } catch (RuntimeException | Error e) {
+                // 记账本身失败（DB 抖动）⇒ 这一行停在 PROCESSING, 交给回收器判龄重投。
+                // 这里**不能**再抛 —— 否则会盖掉 dispatch() 的原始异常。
+                log.error("Failed to account an expired outbox task: eventId={} id={}",
+                        t.row.getEventId(), t.row.getId(), e);
+            }
         }
         inflight.clear();
     }
@@ -352,18 +394,24 @@ public class OutboxDispatcher {
     /**
      * 认领一行 + 提交消费任务。
      *
-     * @return 认领并提交成功返回 {@link DeliveryTask}; 认领失败（被别人抢走）/ 毒丸消息 /
-     *         executor 拒收 ⇒ 返回 {@code null}（内部已完成相应记账）。
+     * @return 认领并提交成功返回 {@link DeliveryTask}; 认领失败（被别人抢走 / 版本快照陈旧）/
+     *         毒丸消息 / executor 拒收 ⇒ 返回 {@code null}（内部已完成相应记账）。
      */
     private DeliveryTask claimAndSubmit(EventOutbox row,
                                         Map<String, Class<? extends DomainEvent>> typeMap,
                                         ThreadPoolExecutor pool,
                                         BlockingQueue<DeliveryTask> completions,
                                         long timeoutNanos) {
+        // **认领令牌**: 候选查询那一刻读出来的 version 快照。
+        // 认领成功时 DB 侧 version + 1 ⇒ 手里握着旧快照的 dispatcher 认领不到
+        // ⇒ 它那份陈旧的 retry_count 快照没有机会写回（见 EventOutboxMapper 的 javadoc）。
+        // version 列是 INT NOT NULL DEFAULT 0 ⇒ SELECT * 读出来一定非 null;
+        // 兜底成 0 只是为了「手工构造的行」不会因为 version = NULL 匹配不到而永远认领不到。
+        Integer version = row.getVersion() == null ? 0 : row.getVersion();
         Integer affected = txNew.execute(status ->
-                outboxMapper.claimForProcessing(row.getId()));
+                outboxMapper.claimForProcessing(row.getId(), version));
         if (affected == null || affected != 1) {
-            // 已经被别的 dispatcher 抢走了 —— 跳过, 不碰这一行
+            // 已经被别的 dispatcher 抢走了（或手里的版本快照已陈旧）—— 跳过, 不碰这一行
             return null;
         }
         DomainEvent event;
@@ -425,6 +473,17 @@ public class OutboxDispatcher {
      * 判龄后重投。理由: 现在就记失败 ⇒ 30s 后重投 ⇒ 会与这个<b>还在跑的</b>消费者
      * <b>并发</b>消费同一行 ⇒ 重复消费。（这一条是 at-least-once 的固有代价,
      * 前提是消费侧幂等 —— 规格 §十.2 已经写明。）
+     *
+     * <p><b>⚠ 另一个方向的风险（同样要诚实记下来）</b>: 「跑了并且成功」这一支
+     * <b>包括</b>「消费方被中断后<b>吞掉异常正常返回</b>」的情形 ——
+     * 此时 dispatcher 看不到任何失败 ⇒ 记 {@code DONE} ⇒ <b>不重投</b>
+     * ⇒ 若那个消费方其实<b>没把活干完</b>, 这一行就<b>不会被再投一次</b>
+     * ⇒ <b>丢事件</b>。
+     * <p>为什么仍然选「记 DONE」: 「消费成功了却被记失败 ⇒ 退避后重投 ⇒ 重复消费」
+     * 是<b>更常见</b>的路径（消费方在最后一刻才完成, 却正好撞上超时）,
+     * 而重复消费由消费侧的幂等（唯一键）兜底, <b>丢事件却无法兜底</b>。
+     * <p>4.9 的 Task 4 会让 4 个 outbox 消费者 listener 在失败时<b>抛回</b>异常（不再吞）
+     * ⇒ 「吞掉中断后正常返回」这条路径在生产 listener 上基本消失。
      *
      * <p><b>包级可见</b>（不是 private）—— 单元测试要能直接驱动这条记账路径。
      */
@@ -531,7 +590,10 @@ public class OutboxDispatcher {
         boolean dead = retryCount >= maxRetries;
         String status = dead ? OutboxStatus.DEAD_LETTER.name() : OutboxStatus.PENDING.name();
         LocalDateTime nextRetryAt = LocalDateTime.now().plusSeconds(backoffSeconds(retryCount));
-        String lastError = truncate(root.getMessage(), 1000);
+        // root.toString() 而不是 root.getMessage(): 后者在没有 message 的异常
+        // (例如 NullPointerException) 上是 null ⇒ last_error 会变 NULL ⇒
+        // 事后完全看不出失败原因。toString() 至少带上异常类型。
+        String lastError = truncate(root.toString(), 1000);
         log.warn("Outbox dispatch failed: eventId={} retryCount={} status={}",
                 row.getEventId(), retryCount, status, root);
         Integer affected = txNew.execute(s -> outboxMapper.markFailed(
@@ -663,11 +725,20 @@ public class OutboxDispatcher {
 
         /** 等任务体真正退出（返回 false = 宽限期内没退出）。 */
         boolean awaitExit(long millis) {
+            // ⚠ 若当前线程已带中断标志（例如 dispatcher 被中断后走到这里）,
+            // finished.await 会**立刻**抛 InterruptedException ⇒ 返回 false
+            // ⇒ 被误判成「消费方不理会中断」⇒ 行留在 PROCESSING ⇒ 之后被重投。
+            // ⇒ 先清一次标志（记住原值）, 等完再恢复。
+            boolean wasInterrupted = Thread.interrupted();
             try {
                 return finished.await(millis, TimeUnit.MILLISECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return false;
+            } finally {
+                if (wasInterrupted) {
+                    Thread.currentThread().interrupt();
+                }
             }
         }
     }
