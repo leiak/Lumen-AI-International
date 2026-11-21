@@ -22,6 +22,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -180,5 +181,35 @@ class OutboxDispatcherTest {
         // 候选查询的 now 必须是 JVM 时钟 (不是 DB 的 NOW()) ⇒ 与 next_retry_at 的写侧同源
         assertThat(now.getValue())
                 .isBetween(LocalDateTime.now().minusSeconds(5), LocalDateTime.now().plusSeconds(5));
+    }
+
+    @Test
+    void dispatch_doesNotDoubleAccount_whenRowMovedAwayBeforeMarkDone() {
+        EventOutbox row = pendingRow(1L, "country.state_changed", COUNTRY_PAYLOAD, 0, 3);
+        when(mapper.selectPendingBatch(anyInt(), any(LocalDateTime.class))).thenReturn(List.of(row));
+        when(mapper.claimForProcessing(1L)).thenReturn(1);
+        // 行已被回收（退回 PENDING 并被别人重新认领）或已软删 ⇒ markDone 影响 0 行
+        when(mapper.markDone(anyLong(), any(LocalDateTime.class))).thenReturn(0);
+
+        dispatcher.dispatch();
+
+        // 记账作废 ⇒ **不能**再记一次失败（会重复计数 / 重复记账）
+        verify(mapper, never()).markFailed(anyLong(), anyString(), anyInt(), any(), any());
+    }
+
+    @Test
+    void dispatch_accountsFailureOnlyOnce_whenMarkFailedAffectsNoRow() {
+        EventOutbox row = pendingRow(1L, "country.state_changed", COUNTRY_PAYLOAD, 0, 3);
+        when(mapper.selectPendingBatch(anyInt(), any(LocalDateTime.class))).thenReturn(List.of(row));
+        when(mapper.claimForProcessing(1L)).thenReturn(1);
+        doThrow(new IllegalStateException("boom"))
+                .when(publisher).publishEvent(ArgumentMatchers.<Object>any());
+        // 行已被回收或软删 ⇒ markFailed 影响 0 行
+        when(mapper.markFailed(anyLong(), anyString(), anyInt(), any(), any())).thenReturn(0);
+
+        dispatcher.dispatch();
+
+        // 只记一次 —— 行已被回收时第二次记账会重复计数
+        verify(mapper, times(1)).markFailed(anyLong(), anyString(), anyInt(), any(), any());
     }
 }

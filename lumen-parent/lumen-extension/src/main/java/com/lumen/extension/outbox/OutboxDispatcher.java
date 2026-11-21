@@ -39,9 +39,9 @@ import java.util.concurrent.TimeoutException;
  * <p><b>4.9 的三段式</b>（取代 4.8 的「一个大事务里 for 循环」）:
  * <ol>
  *   <li><b>选候选</b> —— {@link EventOutboxMapper#selectPendingBatch}: 不加锁,
- *       只挑出 {@code status='PENDING' AND next_retry_at <= now} 的行。</li>
+ *       只挑出 {@code status='PENDING' AND next_retry_at <= now AND deleted = 0} 的行。</li>
  *   <li><b>认领</b> —— {@link EventOutboxMapper#claimForProcessing}: 条件 UPDATE
- *       ({@code WHERE status='PENDING'}), {@code rowsAffected==1} 才算认领到手。
+ *       ({@code WHERE status='PENDING' AND deleted = 0}), {@code rowsAffected==1} 才算认领到手。
  *       <b>这就是「同一行只会被一个 dispatcher 处理」的保证</b>。</li>
  *   <li><b>消费 + 记账</b> —— 认领成功的行被推进到 {@code PROCESSING}, 消费在
  *       <b>另一个线程</b>（{@code outboxExecutor}）+ <b>另一个事务</b>里跑, 成功标
@@ -51,7 +51,7 @@ import java.util.concurrent.TimeoutException;
  * <p><b>为什么要把消费放到另一个线程 + 另一个事务</b>: 4.8 的 dispatcher 在
  * 「一个大事务」里 for 循环消费, 消费方抛异常会把整批的状态更新一起回滚
  * ⇒ 一条坏事件能拖垮整批; 而且消费方自己的事务边界被 dispatcher 的事务包住,
- * 没法独立提交。4.9 改成: 认领单独提交（消费期间行处于 PROCESSING, 别人抢不走）,
+ * 没法独立提交。4.9 改成: 认领单独提交（消费期间行处于 PROCESSING, 别的 dispatcher 抢不走 —— 只有回收器在判龄超时后才会把它退回 PENDING, 而回收阈值恒大于本类的等待超时）,
  * 消费在独立事务里跑, 记账也独立提交 ⇒ 三段互不牵连。
  *
  * <p><b>状态迁移</b>:
@@ -68,8 +68,12 @@ import java.util.concurrent.TimeoutException;
  *
  * <p><b>JSON 反序列化</b>: 用 Jackson（不是 Hutool）—— 事件类是不可变的
  * （Lombok {@code @Getter}, 没有 setter, 字段全是 {@code private final}）。
- * Hutool 的 {@code JSONUtil.toBean} 依赖 JavaBean setter 约定, 会造出全 null 字段的事件;
- * Jackson 开 {@code Visibility.ANY} 后可以用反射直接写 final 字段。
+ * Hutool 的 {@code JSONUtil.toBean} 依赖 JavaBean 约定（<b>无参构造器 + setter</b>）,
+ * 对这些只有 {@code @JsonCreator} 构造器的事件类<b>根本造不出对象</b> ——
+ * 实测直接抛 {@code cn.hutool.core.convert.ConvertException}。
+ * Jackson 走 {@code @JsonCreator} 的<b>构造器参数绑定</b>还原业务字段;
+ * {@code Visibility.ANY} 只负责 {@code DomainEvent.eventId} 这类
+ * <b>没有构造器参数</b>的 final 字段（用反射写入）。
  *
  * <p><b>重试次数</b>: 一行最多被尝试 {@code maxRetries} <b>总</b>次
  * （首次 + ({@code maxRetries}-1) 次重试）。第 {@code maxRetries} 次失败后转
@@ -80,8 +84,11 @@ import java.util.concurrent.TimeoutException;
 public class OutboxDispatcher {
 
     /**
-     * outbox 事件专用的 Jackson mapper。字段可见性放宽到 {@code ANY},
-     * 让 private final 字段可以不靠 setter 直接被反射填上。
+     * outbox 事件专用的 Jackson mapper。
+     *
+     * <p>业务字段靠各事件类 {@code @JsonCreator} 的<b>构造器参数绑定</b>还原;
+     * 字段可见性放宽到 {@code ANY} 是为了让 {@code DomainEvent.eventId} 这类
+     * <b>没有构造器参数</b>的 final 字段能被反射写入（不靠 setter）。
      */
     private static final ObjectMapper MAPPER = new ObjectMapper()
             .setVisibility(PropertyAccessor.FIELD, JsonAutoDetect.Visibility.ANY)
@@ -149,7 +156,7 @@ public class OutboxDispatcher {
      *
      * <p>拆成两个方法的唯一理由: {@code lumen.outbox.enabled=false} 时<b>只关掉后台轮询</b>,
      * 手工调 {@code dispatch()} 仍然有效 ⇒ 集成测试<b>可以</b>关掉后台 poller,
-     * 自己做确定性的派发（4.9 起 outbox 的几条 IT 都这么做）。
+     * 自己做确定性的派发。
      */
     @Scheduled(fixedDelayString = "${lumen.outbox.poll-interval-ms:2000}")
     public void scheduledDispatch() {
