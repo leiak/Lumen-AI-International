@@ -10,6 +10,14 @@ import org.apache.ibatis.annotations.Update;
 import java.time.LocalDateTime;
 import java.util.List;
 
+/**
+ * outbox 表的 mapper —— 4.9 的 dispatcher 用的一共 5 条 raw SQL
+ * (1 条 SELECT 选候选 + 4 条条件 UPDATE)。
+ *
+ * <p><b>注意</b>: 这 4 条 UPDATE 都是 raw SQL, <b>不走</b> MyBatis-Plus 的实体更新路径
+ * ⇒ <b>不会</b> bump {@code version} 列 —— 归属判据是 {@code WHERE} 里的 status 条件,
+ * 不是乐观锁。目前没有代码读 outbox 行的 {@code version}, 所以无害。
+ */
 @Mapper
 public interface EventOutboxMapper extends BaseMapper<EventOutbox> {
 
@@ -154,6 +162,16 @@ public interface EventOutboxMapper extends BaseMapper<EventOutbox> {
      * <b>旧</b> {@code retry_count} (此时还没被改); 即使某个引擎按「全部旧值」求值,
      * 结论也一样 ⇒ 语义确定。调换顺序会让判据变成 off-by-one。
      *
+     * <p><b>{@code last_error} 会写一句原因</b>: 由回收器打进 {@code DEAD_LETTER} 的行
+     * 不再是「没有原因的死信」。已有的 {@code last_error} 会被<b>保留</b>并用 {@code ' | '}
+     * 连接 —— 旧错误通常才是根因。{@code CONCAT(NULL, ' | ')} 返回 NULL ⇒ 外层
+     * {@code COALESCE(..., '')} ⇒ {@code last_error} 为空时结果就是干净的一句
+     * {@code reclaimed: process died between claim and accounting}。
+     *
+     * <p><b>这条路径不经 dispatcher 的 1000 字符截断</b>: {@code last_error} 列是
+     * {@code TEXT} (无长度上限), 而这里每次只追加一句固定文本、且 {@code max_retries}
+     * 默认 3 ⇒ 一行最多被回收 2 次 ⇒ 长度有界, 不会膨胀。
+     *
      * <p>{@code next_retry_at = #{now}} 是 <b>JVM 时钟</b> (退回 PENDING 后立即可重投)
      * ⇒ 与 {@link #selectPendingBatch} 的比较同源。
      */
@@ -162,6 +180,8 @@ public interface EventOutboxMapper extends BaseMapper<EventOutbox> {
         UPDATE t_event_outbox
         SET status = CASE WHEN retry_count + 1 >= max_retries THEN 'DEAD_LETTER' ELSE 'PENDING' END,
             retry_count = retry_count + 1,
+            last_error = CONCAT(COALESCE(CONCAT(last_error, ' | '), ''),
+                                 'reclaimed: process died between claim and accounting'),
             next_retry_at = #{now}
         WHERE status = 'PROCESSING'
           AND updated_at < DATE_SUB(NOW(), INTERVAL #{timeoutSeconds} SECOND)

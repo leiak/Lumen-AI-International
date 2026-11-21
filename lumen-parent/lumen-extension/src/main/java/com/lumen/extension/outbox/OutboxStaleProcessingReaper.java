@@ -35,6 +35,14 @@ import java.time.LocalDateTime;
  * (受 {@code lumen.outbox.enabled} 控制), {@link #reclaimStaleProcessing()} 是
  * 真正干活的 (可被手工调用) —— 同样是「后台按周期触发」与「真正干活的方法」拆开,
  * 后者可以随时被手工调用。
+ *
+ * <p><b>⚠ at-least-once 的诚实说明 (重复投递的窗口消除不掉)</b>: 认领成功、记账之前进程崩掉
+ * ⇒ 回收器会把行退回 {@code PENDING} 并<b>重投</b> ⇒ <b>同一个事件可能被投递两次</b>。
+ * 这是 transactional outbox 的<b>固有窗口</b>, 消除不掉 ⇒ <b>消费侧必须幂等</b>
+ * (本仓库由各表的 UNIQUE KEY 承担, 例如 {@code t_billing_accrual} 的
+ * {@code uk_accrual (tenant_id, source_event_id, business_type, deleted)})。
+ * 回收器的阈值恒大于 dispatcher 的等待超时 (构造期校验 + {@link Math#ceil(double)}
+ * 向上取整) ⇒ <b>不会</b>重投「还在跑的行」, 即上面那个窗口只覆盖「进程已经死了」的情况。
  */
 @Slf4j
 @Component
@@ -93,8 +101,8 @@ public class OutboxStaleProcessingReaper {
                 outboxMapper.reclaimStaleProcessing(LocalDateTime.now(), timeoutSeconds));
         if (reclaimed != null && reclaimed > 0) {
             log.warn("Reclaimed {} stale PROCESSING outbox row(s) (timeout={}ms) —— "
-                    + "通常是进程在「认领成功」与「记账完成」之间挂掉。"
-                    + "回收时 retry_count+1 (记一次失败), 达到 max_retries 的行直接进 DEAD_LETTER",
+                    + "回收时 retry_count+1 (记一次失败); 达到 max_retries 的行直接进 DEAD_LETTER, "
+                    + "其余退回 PENDING 重投。通常是进程在「认领成功」与「记账完成」之间挂掉",
                     reclaimed, props.getProcessingTimeoutMs());
         }
     }
