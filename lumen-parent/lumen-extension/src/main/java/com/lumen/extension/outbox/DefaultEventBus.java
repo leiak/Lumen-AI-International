@@ -17,11 +17,15 @@ import org.springframework.transaction.annotation.Transactional;
  * {@code OutboxDispatcher}: 写行 → (事务提交) → dispatcher 认领 → 消费。
  * 好处:
  * <ul>
- *   <li>事件只投递一次 ⇒ 消费方不用再自己防重;</li>
+ *   <li>不再有「直发 + dispatcher」这条双投路径 ⇒ 重复消费的<b>这一个</b>来源被消除
+ *       （但投递语义仍是 <b>at-least-once</b>: 进程崩在「认领成功」与「记账完成」之间时,
+ *       回收器会把行退回 PENDING 重投 ⇒ 消费方仍需幂等）;</li>
  *   <li>消费发生在<b>业务事务提交之后</b> ⇒ 业务回滚不会留下孤儿提单
  *       （4.9 之前「order 回滚了但计费提单已提交」是真实存在的重复计费路径,
- *       见 {@code BusinessEventListener.mapOrderEvent} 的说明）;</li>
- *   <li>消费失败可以重试 ⇒ outbox 行会退回 PENDING 并退避重投, 而不是被吞掉。</li>
+ *       见 {@code BusinessEventListener#mapOrderEvent} 的说明）;</li>
+ *   <li>dispatcher <b>能观察到</b>的失败 ⇒ outbox 行退回 {@code PENDING} 并退避重投
+ *       （1→30s, 2→120s）, 第 3 次失败进 {@code DEAD_LETTER}
+ *       （例如毒丸消息: 事件类型没注册 / payload 解析不了）。</li>
  * </ul>
  *
  * <p>{@code publish} 标 {@code MANDATORY}: 必须在调用方的事务里写行 ——
