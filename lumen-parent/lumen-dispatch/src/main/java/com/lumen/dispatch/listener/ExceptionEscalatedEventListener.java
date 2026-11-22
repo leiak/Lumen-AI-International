@@ -7,7 +7,6 @@ import com.lumen.dispatch.mapper.WmsDeliveryExceptionMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 
 /**
@@ -17,24 +16,26 @@ import org.springframework.stereotype.Component;
  * 把 {@code wms_delivery_exception.handler} 字段更新为 {@code newHandlerUsername}
  * (L2/L3 升级后的目标处理人).
  *
- * <p>异步执行: 走 {@code outboxExecutor} (lumen-extension 配置的线程池), 避免阻塞
- * 业务事务 (outbox dispatcher 把事件重新 publish 到 Spring
- * {@code ApplicationEventPublisher}, 这里 @EventListener 收到后异步处理).
+ * <p><b>执行位置 (4.9):</b> 由 {@code OutboxDispatcher} 在 {@code outboxExecutor}
+ * 线程 + 独立事务里调用 —— listener <b>不再标 {@code @Async}</b>。4.9 之前
+ * listener 自己带 {@code @Async}, 异常回不到 dispatcher, outbox 行照样标 DONE。
  *
- * <p><b>TenantContext 处理:</b> 异步 listener 在 {@code outboxExecutor} 线程上
- * 执行, ThreadLocal 不会继承. 必须从事件 {@link ExceptionEscalatedEvent#getTenantId()}
+ * <p><b>TenantContext 处理:</b> dispatcher 的消费线程上 {@link TenantContext}
+ * ThreadLocal 是空的。必须从事件 {@link ExceptionEscalatedEvent#getTenantId()}
  * 取值并 set 到 TenantContext, 否则 {@code MybatisPlusConfig} 的
- * {@code TenantLineInnerInterceptor} 会以 tid=0 过滤, 看不到非 tenant=0 行.
- * 见 {@link com.lumen.dispatch.event.WmsOutboundShippedListener} 同款模式.
+ * {@code TenantLineInnerInterceptor} 会以 tid=0 过滤, 看不到非 tenant=0 行。
+ * 见 {@link com.lumen.dispatch.event.WmsOutboundShippedListener} 同款模式。
  *
- * <p>幂等: 即使同一事件被 dispatch 多次 (UNIQUE KEY 已在 lumen-cs 防并发, 但
- * outbox dispatcher 重试或双发仍可能发生), handler 字段多次写入相同值
- * (L2/L3 handler 是确定性的, cs_supervisor_42 / cs_manager_1), 数据库层面
- * MyBatis-Plus @Version 乐观锁会检测到冲突并抛 {@code OptimisticLockException} —
- * 监听器 catch 住异常并记日志, <b>事件不会进入 outbox 重试</b>: 没有 outbox 兜底
- * 重试链路 (本 listener 是 {@code @Async}, 异常回不到 {@code OutboxDispatcher.dispatch()},
- * outbox 行早已标 DONE). PR6+ 引入 idempotent handler set 字段后, 可改用
- * {@code updateById} 强制写.
+ * <p><b>幂等 (4.9 修正):</b> 同一事件被重复投递时, handler 字段多次写入<b>相同值</b> ——
+ * L2/L3 的 handler 由 {@code EscalationServiceImpl.pickUserForLevel} 确定性生成,
+ * 形如 {@code system_{tenantId}_{level}}。<b>不会</b>因为「乐观锁冲突」而抛异常:
+ * MyBatis-Plus 的乐观锁拦截器在「UPDATE 影响 0 行」时<b>不抛</b>
+ * {@code OptimisticLockException}, 只是这次写没生效(被并发写覆盖)而已。
+ *
+ * <p><b>失败处理 (4.9):</b> listener <b>会把异常抛回</b> dispatcher —— dispatcher
+ * 记一次失败并按退避表重投; 达到 {@code max_retries} 转 {@code DEAD_LETTER}。
+ * 4.9 之前这里是 catch + log 吞掉 (因为 listener 是 {@code @Async}, 没有 outbox
+ * 兜底重试链路)。
  */
 @Component
 @RequiredArgsConstructor
@@ -44,8 +45,7 @@ public class ExceptionEscalatedEventListener {
     private final WmsDeliveryExceptionMapper mapper;
 
     @EventListener
-    @Async("outboxExecutor")
-    public void onEscalated(ExceptionEscalatedEvent e) {
+    public void onEscalated(ExceptionEscalatedEvent e) throws Exception {
         try {
             TenantContext.set(e.getTenantId());
             WmsDeliveryException ex = mapper.selectById(e.getExceptionId());
@@ -60,12 +60,12 @@ public class ExceptionEscalatedEventListener {
                 e.getExceptionId(), e.getFromLevel(), e.getToLevel(),
                 e.getNewHandlerUsername(), e.getTenantId(), e.getBusinessMinutesElapsed());
         } catch (Exception ex) {
-            // listener 永远不抛 — 失败仅记日志, 由调用方自行决定如何处理 (无 outbox 重试链路)
+            // 4.9: 失败要抛回 dispatcher —— 它会记一次失败并退避重投。
             log.error("Failed to update handler for escalated exception {} (tenant={})",
                 e.getExceptionId(), e.getTenantId(), ex);
+            throw ex;
         } finally {
             TenantContext.clear();
         }
     }
 }
-

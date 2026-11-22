@@ -8,7 +8,6 @@ import com.lumen.masterdata.mapper.SysCountryMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
@@ -21,8 +20,11 @@ import java.util.Map;
  * masterdata，违反 §2.3 "lumen-extension 不依赖任何 lumen-* module"。
  * 反过来 masterdata 依赖 extension 是允许的。
  *
- * <p>{@code @Async("outboxExecutor")} 让 listener 跑在 outbox 线程池上，
- * 不阻塞 outbox dispatcher 主循环。{@code outboxExecutor} 线程的
+ * <p><b>执行位置 (4.9):</b> 由 {@code OutboxDispatcher} 在 outbox 线程池
+ * ({@code outboxExecutor}) + 独立事务里调用 —— listener <b>不再标
+ * {@code @Async}</b>（4.9 之前自己带 {@code @Async}, 异常回不到 dispatcher,
+ * outbox 行照样标 DONE ⇒ 审批通过后国家名没改成功也不会重试）。
+ * {@code outboxExecutor} 线程的
  * {@link TenantContext} ThreadLocal 是空的（dispatcher 路径不携带）；
  * 这里从事件本身取 {@code tenantId} 设到上下文，保证
  * {@code sys_country} 多租户拦截器能命中正确的租户行 —— 不然
@@ -35,7 +37,6 @@ import java.util.Map;
 public class CountryEditApprovedListener {
     private final SysCountryMapper countryMapper;
 
-    @Async("outboxExecutor")
     @EventListener
     public void on(CountryEditApprovedEvent event) {
         try {

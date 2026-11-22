@@ -69,30 +69,24 @@ import java.util.concurrent.atomic.AtomicReference;
  * 记账一个）」, <b>不是</b>「消费方自己的 {@code @Transactional} 边界独立」——
  * 同步 listener 若自己带 {@code @Transactional}（默认 REQUIRED）会<b>加入</b>
  * dispatcher 的事务, 而不是自己开事务。
- * <p>（本仓库的 <b>4 个 outbox 消费者 listener</b> —— {@code BusinessEventListener} /
- * {@code CountryEditApprovedListener} / {@code ExceptionEscalatedEventListener} /
- * {@code DeliveryExceptionStateChangedEventListener} —— 都带
- * {@code @Async("outboxExecutor")}, <b>不带</b> {@code @Transactional}
- * ⇒ 它们在<b>另一个线程</b>上跑,
- * 它们的写<b>不在</b> dispatcher 的事务里 ⇒ listener 失败<b>不会</b>回滚
- * dispatcher 的消费事务, 异常也<b>回不到</b> dispatcher ⇒ 它们的失败
- * 只体现在各自的日志里。
+ * <p><b>4.9 起</b>：outbox 消费者的 listener <b>不再标 {@code @Async}</b> ——
+ * 由 {@code OutboxDispatcher} 在 {@code outboxExecutor} 线程 + 独立事务里
+ * <b>同步</b>调用 ⇒ listener 的异常会<b>原样抛回</b> dispatcher
+ * ⇒ dispatcher 记一次失败（{@code retry_count+1}、写 {@code last_error}）并按退避表重投。
+ * （4.9 之前 listener 自己带 {@code @Async}, 在另一个线程上并行跑,
+ * 异常回不到 dispatcher ⇒ outbox 行照样被标 DONE ⇒ <b>失败被永久吞掉</b>。）
  * <p>（另外还有 <b>2 个</b>带 {@code @Async("outboxExecutor")} 的 listener ——
  * {@code ClosingEventListener} / {@code WmsOutboundShippedListener} ——
  * 但它们订阅的是<b>非 outbox</b> 的 {@code ApplicationEvent}
- * （由业务代码直接 {@code publishEvent}, 不经过 outbox）⇒ 不在 dispatcher 的链路里。）
- * <p><b>⚠ 上面这段描述只对「Task 4 落地前」成立</b> —— 4.9 的 Task 4 会把这 4 个
- * outbox 消费者 listener 的 {@code @Async} 全部去掉, 那之后它们的失败会<b>抛回</b> dispatcher。
+ * （由业务代码直接 {@code publishEvent}）⇒ <b>不在</b> dispatcher 的链路里。）
  *
  * <p><b>状态迁移</b>:
  * <ul>
  *   <li>成功 → {@code DONE}
- *       <br><b>⚠ {@code DONE} 的含义边界 (Task 4 落地前)</b>: outbox 消费者 listener
- *       都带 {@code @Async("outboxExecutor")} ⇒ {@code publishEvent(event)} 只是把任务塞进
- *       线程池就返回 ⇒ {@code DONE} 只代表「<b>投递动作</b>没抛异常」,
- *       <b>不代表消费方把活干完了</b> ⇒ listener 的失败不会进 outbox 的重试链路。
- *       4.9 的 Task 4 去掉这 4 个 outbox 消费者 listener 的 {@code @Async} 之后,
- *       {@code DONE} 才代表「消费方法正常返回」。</li>
+ *       <br><b>{@code DONE} 的含义 (4.9 起)</b>: 消费方法<b>正常返回</b>
+ *       （4.9 之前 listener 带 {@code @Async} ⇒ {@code DONE} 只代表
+ *       「投递动作没抛异常」, 不代表消费方把活干完了 ⇒ listener 的失败
+ *       根本进不了 outbox 的重试链路。）</li>
  *   <li>失败且未达 maxRetries → {@code PENDING} + 退避
  *       (1→30s, 2→120s, ≥3→600s) 写在 {@code nextRetryAt}</li>
  *   <li>失败且达到 maxRetries → {@code DEAD_LETTER}</li>
@@ -668,7 +662,7 @@ public class OutboxDispatcher {
      * <p>为什么仍然选「记 DONE」: 「消费成功了却被记失败 ⇒ 退避后重投 ⇒ 重复消费」
      * 是<b>更常见</b>的路径（消费方在最后一刻才完成, 却正好撞上超时）,
      * 而重复消费由消费侧的幂等（唯一键）兜底, <b>丢事件却无法兜底</b>。
-     * <p>4.9 的 Task 4 会让 4 个 outbox 消费者 listener 在失败时<b>抛回</b>异常（不再吞）
+     * <p><b>4.9 起</b>：outbox 消费者的 listener 在失败时<b>抛回</b>异常（不再吞）
      * ⇒ 「吞掉中断后正常返回」这条路径在生产 listener 上基本消失。
      *
      * <p><b>包级可见</b>（不是 private）—— 单元测试要能直接驱动这条记账路径。

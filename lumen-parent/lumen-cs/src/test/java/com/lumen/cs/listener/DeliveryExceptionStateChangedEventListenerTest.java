@@ -18,6 +18,7 @@ import java.time.LocalDateTime;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -65,7 +66,7 @@ class DeliveryExceptionStateChangedEventListenerTest {
 
     @Test
     @DisplayName("OPEN → L1_RESPONSE_DUE (record timer start)")
-    void open_recordsL1ResponseDue() {
+    void open_recordsL1ResponseDue() throws Exception {
         DeliveryExceptionStateChangedEvent ev = new DeliveryExceptionStateChangedEvent(
             TENANT, EXCEPTION_ID, 99L, "DAMAGE",
             null, DispatchConstants.EX_OPEN, "create",
@@ -82,7 +83,7 @@ class DeliveryExceptionStateChangedEventListenerTest {
 
     @Test
     @DisplayName("INVESTIGATING → L1_RESPONDED")
-    void investigating_recordsL1Responded() {
+    void investigating_recordsL1Responded() throws Exception {
         DeliveryExceptionStateChangedEvent ev = new DeliveryExceptionStateChangedEvent(
             TENANT, EXCEPTION_ID, 99L, "DAMAGE",
             DispatchConstants.EX_OPEN, DispatchConstants.EX_INVESTIGATING, "investigate",
@@ -99,7 +100,7 @@ class DeliveryExceptionStateChangedEventListenerTest {
 
     @Test
     @DisplayName("RESOLVED → RESOLVED")
-    void resolved_recordsResolved() {
+    void resolved_recordsResolved() throws Exception {
         DeliveryExceptionStateChangedEvent ev = new DeliveryExceptionStateChangedEvent(
             TENANT, EXCEPTION_ID, 99L, "DAMAGE",
             DispatchConstants.EX_INVESTIGATING, DispatchConstants.EX_RESOLVED, "resolve",
@@ -116,7 +117,7 @@ class DeliveryExceptionStateChangedEventListenerTest {
 
     @Test
     @DisplayName("CANCELLED → CANCELLED")
-    void cancelled_recordsCancelled() {
+    void cancelled_recordsCancelled() throws Exception {
         DeliveryExceptionStateChangedEvent ev = new DeliveryExceptionStateChangedEvent(
             TENANT, EXCEPTION_ID, 99L, "DAMAGE",
             DispatchConstants.EX_INVESTIGATING, DispatchConstants.EX_CANCELLED, "cancel",
@@ -133,7 +134,7 @@ class DeliveryExceptionStateChangedEventListenerTest {
 
     @Test
     @DisplayName("CLOSED → 不写 sla_event (审计由 dispatch 自身处理)")
-    void closed_recordsNothing() {
+    void closed_recordsNothing() throws Exception {
         DeliveryExceptionStateChangedEvent ev = new DeliveryExceptionStateChangedEvent(
             TENANT, EXCEPTION_ID, 99L, "DAMAGE",
             DispatchConstants.EX_RESOLVED, DispatchConstants.EX_CLOSED, "close",
@@ -146,8 +147,8 @@ class DeliveryExceptionStateChangedEventListenerTest {
     }
 
     @Test
-    @DisplayName("Listener 异常 → 不抛 (吞掉) + TenantContext 仍 clear")
-    void exception_isSwallowed_andTenantContextCleared() {
+    @DisplayName("Listener 异常 → 抛回 dispatcher (4.9) + TenantContext 仍 clear")
+    void exception_isPropagated_andTenantContextCleared() throws Exception {
         DeliveryExceptionStateChangedEvent ev = new DeliveryExceptionStateChangedEvent(
             TENANT, EXCEPTION_ID, 99L, "DAMAGE",
             null, DispatchConstants.EX_OPEN, "create",
@@ -156,8 +157,10 @@ class DeliveryExceptionStateChangedEventListenerTest {
         when(slaEventService.record(any(), any(), any(), any(), any(), any(), any()))
             .thenThrow(new RuntimeException("DB down"));
 
-        // 不抛
-        listener.onStateChanged(ev);
+        // 4.9: 失败要抛回 dispatcher —— 它会记一次失败并退避重投
+        assertThatThrownBy(() -> listener.onStateChanged(ev))
+            .isInstanceOf(RuntimeException.class)
+            .hasMessage("DB down");
 
         // TenantContext 必须 clear (防 ThreadLocal 泄漏)
         assertThat(TenantContext.get()).isNull();
@@ -165,7 +168,7 @@ class DeliveryExceptionStateChangedEventListenerTest {
 
     @Test
     @DisplayName("Listener 正常路径后 TenantContext 必须 clear")
-    void tenantContextClearedOnSuccess() {
+    void tenantContextClearedOnSuccess() throws Exception {
         DeliveryExceptionStateChangedEvent ev = new DeliveryExceptionStateChangedEvent(
             TENANT, EXCEPTION_ID, 99L, "DAMAGE",
             null, DispatchConstants.EX_OPEN, "create",
@@ -179,7 +182,7 @@ class DeliveryExceptionStateChangedEventListenerTest {
 
     @Test
     @DisplayName("Listener 写入时使用事件 occurredAt 时间")
-    void usesEventOccurredAt() {
+    void usesEventOccurredAt() throws Exception {
         LocalDateTime now = LocalDateTime.of(2026, 10, 15, 10, 30);
         DeliveryExceptionStateChangedEvent ev = new DeliveryExceptionStateChangedEvent(
             TENANT, EXCEPTION_ID, 99L, "DAMAGE",

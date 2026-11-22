@@ -8,7 +8,6 @@ import com.lumen.finance.service.BillingEngineService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 
 import java.lang.reflect.Method;
@@ -42,28 +41,30 @@ import java.util.Map;
  *
  * <p><b>ORDER 分支有两个必须知道的前提</b> (详见 {@link #mapOrderEvent} 的 javadoc):
  * ① 必须先由运维建一条可命中的 ORDER 计费规则, 否则走到 DELIVERED 只记 NO_RULE、不产生提单;
- * ② order 事务回滚后可能留下孤儿提单 (outbox 的 publishEvent 是当场异步投递的, 不等 order 提交) ——
- * 本轮只记录, 不改行为。
+ * ② 孤儿提单问题**已在 4.9 修掉** —— 见 {@link #mapOrderEvent} 的说明。
  *
  * <p><b>WMS 事件 (TODO):</b> lumen-wms 3.0 当前未提供
  * {@code WmsInboundCompletedEvent} / {@code WmsOutboundCompletedEvent} (见 plan T3.2 note).
  * PR3 末尾计划追加 {@code WmsEventPoller} (5min {@code @Scheduled}) 替代 WMS 事件
  * listener — 暂留 TODO. 在 PR3 完成 controllers 之后 (T3.5 之后) 会做追加实现.
  *
- * <p><b>异步执行:</b> 走 {@code outboxExecutor} (lumen-extension AsyncConfig),
- * 避免阻塞 lumen-dispatch 业务事务.
+ * <p><b>执行位置 (4.9):</b> 由 {@code OutboxDispatcher} 在自己的线程
+ * ({@code outboxExecutor}) + 自己的事务里调用 —— listener <b>不再标
+ * {@code @Async}</b>。4.9 之前 listener 自己带 {@code @Async}, 异常回不到
+ * dispatcher, outbox 行照样标 DONE; 现在失败会抛回 dispatcher, 由它记一次失败
+ * 并退避重投。
  *
  * <p><b>TenantContext 处理:</b> 异步 listener 在 {@code outboxExecutor} 线程上
  * 执行, ThreadLocal 不会继承. 必须从事件取值并 set 到 TenantContext, 否则
  * {@code MybatisPlusConfig} 的 {@code TenantLineInnerInterceptor} 会以 tid=0
  * 过滤, 看不到非 tenant=0 行.
  *
- * <p><b>失败处理:</b> listener 永不抛出 (catch + log) — 失败只记日志, 由调用方自行决定
- * 如何处理. <b>没有 outbox 兜底重试链路</b>: 本 listener 是
- * {@code @Async("outboxExecutor")}, 对它 {@code publisher.publishEvent(event)} 立即返回,
- * 异常回不到 {@code OutboxDispatcher.dispatch()}, outbox 行照样被标 DONE.
- * 「listener 永不抛出」这一点与 lumen-cs
- * {@code DeliveryExceptionStateChangedEventListener} 保持一致.
+ * <p><b>失败处理 (4.9):</b> listener <b>会把异常抛回</b> dispatcher ——
+ * dispatcher 记一次失败 ({@code retry_count+1}、写 {@code last_error}) 并按退避表
+ * ({@code next_retry_at}: 1→30s, 2→120s, ≥3→600s) 重投; 达到 {@code max_retries}
+ * 转 {@code DEAD_LETTER}。重试用的是**同一行 outbox**（同一个 {@code eventId}），
+ * 所以 {@code t_billing_accrual} 的 {@code UNIQUE KEY (tenant_id, source_event_id,
+ * business_type, deleted)} 会挡住重复提单。
  *
  * <p><b>解耦设计:</b> 本 listener 不直接 import lumen-dispatch 类 (lumen-finance
  * 没有 lumen-dispatch 依赖). 通过 {@code event.getClass().getSimpleName()} 判定事件
@@ -77,8 +78,7 @@ public class BusinessEventListener {
     private final BillingEngineService engine;
 
     @EventListener
-    @Async("outboxExecutor")
-    public void onEvent(DomainEvent event) {
+    public void onEvent(DomainEvent event) throws Exception {
         if (event == null) return;
         try {
             TenantContext.set(event.tenantId());
@@ -91,9 +91,12 @@ public class BusinessEventListener {
             }
             engine.accrue(dto);
         } catch (Exception ex) {
-            // listener 永不抛 — 失败仅记日志, 由调用方自行决定如何处理 (无 outbox 重试链路)
+            // 4.9: 失败要**抛回** dispatcher —— 它会记一次失败并退避重投。
+            // 4.9 之前这里是 catch + log 吞掉, 因为 listener 是 @Async, 异常回不到
+            // dispatcher, outbox 行照样被标 DONE ⇒ 计费失败被永久吞掉。
             log.error("Failed to accrue billing for event {} (class={}, tenantId={})",
                 event.getEventId(), event.getClass().getSimpleName(), event.tenantId(), ex);
+            throw ex;
         } finally {
             TenantContext.clear();
         }
@@ -207,20 +210,17 @@ public class BusinessEventListener {
      * 建规则时仍应按业务语义填 {@code CUSTOMER} (委托单的计费对手方是客户),
      * 但即便填成别的值, accrue 一样会命中这条 ORDER 规则。
      *
-     * <p><b>已知风险: order 事务回滚后可能留下孤儿提单 (重复计费)。</b>
-     * {@code DefaultEventBus.publish} 在写 outbox 行的<b>同一个事务</b>里还<b>当场</b>
-     * {@code publisher.publishEvent(event)}; 而本 listener 是
-     * {@code @EventListener @Async("outboxExecutor")} —— 它在<b>另一个线程</b>上并行跑,
+     * <p><b>孤儿提单问题 (4.9 已修)。</b> 4.9 之前 {@code DefaultEventBus.publish}
+     * 在写 outbox 行的<b>同一个事务</b>里还<b>当场</b> {@code publisher.publishEvent(event)},
+     * 而本 listener 带 {@code @Async} —— 它在<b>另一个线程</b>上并行跑,
      * {@code engine.accrue} 用<b>自己的事务</b>。于是提单<b>先于 order 事务提交落库</b>,
-     * outbox 的「同事务」保证在这条路上被绕过。
-     * 触发场景: order 的 deliver 事务发完事件后, {@code toDetail(order)} 抛异常或提交阶段失败 →
-     * order 事务回滚 (状态仍是 IN_OPERATION, outbox 行也一起没了, 不会重投) →
-     * 但 finance 的 accrual <b>已经提交</b> → 之后这单再交付一次 → 新 eventId →
-     * 又一条 accrual → <b>同一张单两条提单 (重复计费)</b>。
+     * outbox 的「同事务」保证在这条路上被绕过: order 事务回滚 (状态仍是 IN_OPERATION,
+     * outbox 行也一起没了) 但 finance 的 accrual <b>已经提交</b> ⇒ 之后这单再交付一次
+     * → 新 eventId → 又一条 accrual → <b>同一张单两条提单 (重复计费)</b>。
      * <br>
-     * <b>本轮不修</b>: 改 {@code DefaultEventBus} 不当场 publish 会影响 dispatch / finance
-     * 的既有行为 (dispatch 那条 LAST_MILE/SIGNED 的路是同一个形状), 牵动面超出 4.6;
-     * 且这属于「全局事件投递语义」改造, 需要单独设计。留待后续切片统一处理。
+     * <b>4.9 起</b> {@code DefaultEventBus.publish} 不再直发 (唯一投递路径是
+     * {@code OutboxDispatcher}), 且本 listener 不再带 {@code @Async} ⇒ 消费发生在
+     * <b>order 事务提交之后</b>, 且消费在 dispatcher 的事务里 ⇒ <b>重复计费的路径没有了</b>。
      */
     private BillingEventDto mapOrderEvent(DomainEvent event) {
         Object toState = invokeGetter(event, "getToState", "toState");

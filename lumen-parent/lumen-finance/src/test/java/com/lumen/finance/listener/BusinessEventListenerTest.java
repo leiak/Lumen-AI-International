@@ -15,11 +15,13 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.math.BigDecimal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 /**
  * BusinessEventListener 单元测试 (Iteration 4.3.1, PR3-T3.2).
@@ -28,13 +30,14 @@ import static org.mockito.Mockito.verifyNoInteractions;
  * 事件用本地 stub (与 lumen-dispatch 同名) 让 {@code getClass().getSimpleName()}
  * 走通 listener 的 switch 分支.
  *
- * <p>覆盖 5 个核心场景:
+ * <p>覆盖 6 个核心场景:
  * <ol>
  *   <li>DeliveryOrderStateChangedEvent SIGNED → engine.accrue 被调用, DTO 字段映射正确</li>
  *   <li>DeliveryOrderStateChangedEvent DISPATCHED → 静默跳过, engine.accrue 不被调用</li>
  *   <li>非 DeliveryOrder 事件 (e.g. DeliveryException) → 静默跳过, engine.accrue 不被调用</li>
  *   <li>OrderStateChangedEvent DELIVERED → engine.accrue 被调用, DTO 字段映射正确 (4.6)</li>
  *   <li>OrderStateChangedEvent 非 DELIVERED → 静默跳过, engine.accrue 不被调用 (4.6)</li>
+ *   <li>engine.accrue 抛异常 → 异常抛回调用方 (4.9: 不再吞掉)</li>
  * </ol>
  *
  * <p><b>本单测不覆盖跨模块的 getter 契约</b> —— 事件用的是本地 stub, 碰不到
@@ -57,7 +60,7 @@ class BusinessEventListenerTest {
 
     @Test
     @DisplayName("DeliveryOrderStateChangedEvent SIGNED → engine.accrue(DTO) 被调用, 字段映射正确")
-    void onEvent_deliveryOrderSigned_callsAccrue() {
+    void onEvent_deliveryOrderSigned_callsAccrue() throws Exception {
         DeliveryOrderStateChangedEvent event = new DeliveryOrderStateChangedEvent(
             1001L,                                    // tenantId
             DeliveryOrderStateChangedEvent.DO_SIGNED, // toState
@@ -89,7 +92,7 @@ class BusinessEventListenerTest {
 
     @Test
     @DisplayName("DeliveryOrderStateChangedEvent DISPATCHED → 静默跳过, 不调 accrue")
-    void onEvent_deliveryOrderDispatched_skipped() {
+    void onEvent_deliveryOrderDispatched_skipped() throws Exception {
         DeliveryOrderStateChangedEvent event = new DeliveryOrderStateChangedEvent(
             1001L, "DISPATCHED", 12345L, new BigDecimal("5"), 1);
 
@@ -102,7 +105,7 @@ class BusinessEventListenerTest {
 
     @Test
     @DisplayName("未知事件类型 → 静默跳过, engine.accrue 不被调用")
-    void onEvent_unknownEventType_skipped() {
+    void onEvent_unknownEventType_skipped() throws Exception {
         // stub class simpleName = "DeliveryExceptionStateChangedEvent" → 不匹配 listener switch
         DeliveryExceptionStateChangedEvent event = new DeliveryExceptionStateChangedEvent(1001L);
 
@@ -115,7 +118,7 @@ class BusinessEventListenerTest {
 
     @Test
     @DisplayName("OrderStateChangedEvent DELIVERED → engine.accrue(DTO) 被调用, 字段映射正确")
-    void onEvent_orderDelivered_callsAccrue() {
+    void onEvent_orderDelivered_callsAccrue() throws Exception {
         OrderStateChangedEvent event = new OrderStateChangedEvent(
             1001L,                                    // tenantId
             "DELIVERED",                              // toState
@@ -148,7 +151,7 @@ class BusinessEventListenerTest {
 
     @Test
     @DisplayName("OrderStateChangedEvent CONFIRMED → 静默跳过, 不调 accrue")
-    void onEvent_orderNotDelivered_skipped() {
+    void onEvent_orderNotDelivered_skipped() throws Exception {
         OrderStateChangedEvent event = new OrderStateChangedEvent(
             1001L, "CONFIRMED", 555L, 42L,
             new BigDecimal("1200"), new BigDecimal("12.5"), new BigDecimal("88"),
@@ -157,6 +160,26 @@ class BusinessEventListenerTest {
         listener.onEvent(event);
 
         verify(engine, never()).accrue(any(BillingEventDto.class));
+    }
+
+    // ---------- 6. engine.accrue 抛异常 → 抛回 dispatcher (4.9) ----------
+
+    @Test
+    @DisplayName("engine.accrue 抛异常 → 异常抛回调用方 (4.9: 不再吞掉)")
+    void onEvent_accrueThrows_propagatesToCaller() throws Exception {
+        DeliveryOrderStateChangedEvent event = new DeliveryOrderStateChangedEvent(
+            1001L,
+            DeliveryOrderStateChangedEvent.DO_SIGNED,
+            12345L,
+            new BigDecimal("12.5"),
+            3
+        );
+        when(engine.accrue(any(BillingEventDto.class)))
+            .thenThrow(new RuntimeException("accrue down"));
+
+        assertThatThrownBy(() -> listener.onEvent(event))
+            .isInstanceOf(RuntimeException.class)
+            .hasMessage("accrue down");
     }
 
     // ============================ test stubs ============================

@@ -11,8 +11,9 @@ import java.util.Map;
  * 计费引擎服务接口 (Iteration 4.3.1, PR3-T3.2; 4.5B.1 PR1-T1.5 加 estimate).
  *
  * <p>试算主入口: 给定业务事件 DTO, 匹配规则 + Aviator 求值 + aggregate 写 accrual.
- * 由 {@link com.lumen.finance.listener.BusinessEventListener} 在
- * {@code @Async("outboxExecutor")} 线程里调用.
+ * 由 {@link com.lumen.finance.listener.BusinessEventListener} 调用 ——
+ * 4.9 起由 {@code OutboxDispatcher} 在 {@code outboxExecutor} 线程 + 独立事务里
+ * 调用（listener 本身<b>不再</b>带 {@code @Async}）。
  *
  * <p>幂等保证:
  * <ul>
@@ -38,8 +39,9 @@ public interface BillingEngineService {
      *         <b>求值失败时不是返回 null, 而是抛异常</b>(见下面的 {@code @throws}) ——
      *         失败取证行(OPEN_FAILED accrual)在抛出之前<b>尽力</b>写好(写库失败只记 log.error, <b>不顶掉</b>异常 —— 见 A3)
      * @throws com.lumen.finance.exception.FinanceException 仅在求值失败时抛 EXPRESSION_INVALID,
-     *         异常由调用方 catch 并自行决定如何处理 (没有 outbox 重试链路 —— listener 是
-     *         {@code @Async}, 异常回不到 outbox dispatcher)
+     *         异常由调用方 catch 并自行决定如何处理 (4.9 起 listener 会把它<b>抛回</b>
+     *         {@code OutboxDispatcher} ⇒ 会进 outbox 的退避重投链路, 达 {@code max_retries}
+     *         转 {@code DEAD_LETTER})
      */
     BillingAccrual accrue(BillingEventDto event);
 

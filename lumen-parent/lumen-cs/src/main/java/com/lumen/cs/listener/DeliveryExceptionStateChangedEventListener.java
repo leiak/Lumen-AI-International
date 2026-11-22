@@ -8,7 +8,6 @@ import com.lumen.dispatch.event.DeliveryExceptionStateChangedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 
 /**
@@ -36,8 +35,9 @@ import org.springframework.stereotype.Component;
  * CS 端 SLA 计时不会因 create 缺少事件而误判 (起点由 {@code wms_delivery_exception.created_at}
  * 兜底).
  *
- * <p>异步执行: 走 {@code outboxExecutor} (lumen-extension 配置的线程池),
- * 避免阻塞 lumen-dispatch 业务事务.
+ * <p><b>执行位置 (4.9):</b> 由 {@code OutboxDispatcher} 在 {@code outboxExecutor}
+ * 线程 + 独立事务里调用 —— listener <b>不再标 {@code @Async}</b>。4.9 之前 listener
+ * 自己带 {@code @Async}, 异常回不到 dispatcher, outbox 行照样标 DONE。
  *
  * <p><b>TenantContext 处理:</b> 异步 listener 在 {@code outboxExecutor} 线程上
  * 执行, ThreadLocal 不会继承. 必须从事件 {@link DeliveryExceptionStateChangedEvent#getTenantId()}
@@ -49,12 +49,11 @@ import org.springframework.stereotype.Component;
  * 状态点不会被并发写入多行 — listener 本身无状态, 写入也幂等: 事件被重复投递
  * (双发 / 人工重放) 也只留一行.
  *
- * <p><b>失败处理:</b> listener 永不抛出 (catch + log) — 失败只记日志, 由调用方自行决定
- * 如何处理. <b>没有 outbox 兜底重试链路</b>: 本 listener 是
- * {@code @Async("outboxExecutor")}, 对它 {@code publisher.publishEvent(event)} 立即返回,
- * 异常回不到 {@code OutboxDispatcher.dispatch()}, outbox 行照样被标 DONE.
- * 「listener 永不抛出」这一点与 lumen-dispatch 同款
- * {@link com.lumen.dispatch.listener.ExceptionEscalatedEventListener} 保持一致.
+ * <p><b>失败处理 (4.9):</b> listener <b>会把异常抛回</b> dispatcher —— dispatcher
+ * 记一次失败 ({@code retry_count+1}、写 {@code last_error}) 并按退避表重投;
+ * 达到 {@code max_retries} 转 {@code DEAD_LETTER}。4.9 之前这里是 catch + log
+ * 吞掉 —— 那时 listener 是 {@code @Async}, <b>没有 outbox 兜底重试链路</b>,
+ * SLA 事件写失败只留一行日志, 没人会发现。
  */
 @Component
 @RequiredArgsConstructor
@@ -64,8 +63,7 @@ public class DeliveryExceptionStateChangedEventListener {
     private final SlaEventService slaEventService;
 
     @EventListener
-    @Async("outboxExecutor")
-    public void onStateChanged(DeliveryExceptionStateChangedEvent e) {
+    public void onStateChanged(DeliveryExceptionStateChangedEvent e) throws Exception {
         try {
             TenantContext.set(e.getTenantId());
             String slaEventType = mapToSlaEventType(e.getToState());
@@ -90,9 +88,10 @@ public class DeliveryExceptionStateChangedEventListener {
             log.info("Exception {} state {} -> sla_event {} (tenant={})",
                 e.getExceptionId(), e.getToState(), slaEventType, e.getTenantId());
         } catch (Exception ex) {
-            // listener 永远不抛 — 失败仅记日志, 由调用方自行决定如何处理 (无 outbox 重试链路)
+            // 4.9: 失败要抛回 dispatcher —— 它会记一次失败并退避重投。
             log.error("Failed to record SLA event for exception {} state {} (tenant={})",
                 e.getExceptionId(), e.getToState(), e.getTenantId(), ex);
+            throw ex;
         } finally {
             TenantContext.clear();
         }
