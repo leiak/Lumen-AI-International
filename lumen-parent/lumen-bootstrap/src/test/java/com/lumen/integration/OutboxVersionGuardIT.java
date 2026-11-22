@@ -45,7 +45,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <ul>
  *   <li>全仓库<b>只有本 IT</b> 会**显式**把行写成 PROCESSING;</li>
  *   <li>⚠ 但<b>后台 dispatcher</b> 也会把行推进 PROCESSING ⇒ 容器恰在消费窗口被杀时,
- *       <b>别的 IT 插的行</b>也会以 PROCESSING 残留（仓库里有 14 个 IT 涉及 outbox,
+ *       <b>别的 IT 插的行</b>也会以 PROCESSING 残留（仓库里有 <b>至少 14 个</b> IT 涉及 outbox
+ *       （口径: 全仓 {@code --include=*IT.java}
+ *       搜 {@code eventBus.publish|EventBus|t_event_outbox} 命中 14 个;
+ *       若按「提到 outbox」宽口径搜则是 21 个）,
  *       其中绝大多数会往 {@code t_event_outbox} 插行）⇒
  *       那些行<b>不带 {@code vg-} 前缀</b> ⇒ 本类的 {@code @AfterEach} <b>删不掉</b>;</li>
  *   <li>能被本类 {@code @AfterEach} 清掉的, 只有本 IT 自己插的那些（带 {@code vg-} 前缀）。</li>

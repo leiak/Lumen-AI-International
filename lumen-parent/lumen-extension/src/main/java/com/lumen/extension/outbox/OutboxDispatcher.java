@@ -268,7 +268,10 @@ public class OutboxDispatcher {
             //   （lumen-bootstrap/src/main/resources/application.yml:13,
             //     application-dev.yml 不覆盖, application-test.yml:28 同）
             //   ⇒ DEBUG 本来就开着 ⇒ 同一个栈**默认就打两遍**（一条 ERROR + 一条 DEBUG）。
-            //   round 7 的「降为 warn」只解决了「两条 ERROR」, 没解决「ERROR + DEBUG」。
+            //   ⚠ 4.9 round 7 的「log.error → log.warn」降级只解决了「两条 ERROR」,
+            //   没解决「ERROR + DEBUG」—— 而那次降级是在 **generic 分支**
+            //   （本文件里 catch (RuntimeException | Error) 那条）,
+            //   **本行从来就是 log.debug**。
             log.debug("Outbox scheduled dispatch failed: {}", e.getMessage());
         }
     }
@@ -414,11 +417,25 @@ public class OutboxDispatcher {
                 //   ⇒ 不会被恢复; 「一次都没跑」那条支路根本不碰标志 ⇒ 两条路出来标志都是 clear。
                 //   ⚠ 唯一的例外（4.9 round 8 订正）: await 期间**又来一次**中断
                 //   ⇒ awaitExit 自己的 catch (InterruptedException) 会
-                //   Thread.currentThread().interrupt() **重新置位** ⇒ 出来时标志是 set ——
-                //   ⚠ 中断的**来源无法判定**（可能是调度器关停, 也可能是别处）——
-                //   若不是关停, 标志仍是 set ⇒ Spring 复用同一调度线程 ⇒ 下一轮 poll()
-                //   立刻抛 InterruptedException ⇒ **静默停摆仍可能复现**。
-                //   本分支只保证「不**主动**置位」, 不能保证「出来时一定是 clear」。）
+                //   Thread.currentThread().interrupt() **重新置位** ⇒ 出来时标志是 set。
+                //   ⚠ 4.9 round 10 订正: 上一版这里写「⇒ 下一轮 poll() 立刻抛
+                //   InterruptedException ⇒ 静默停摆仍可能复现」—— **那是假的**:
+                //   JDK 的 ThreadPoolExecutor.runWorker 在**每次** worker 迭代开头
+                //   调 Thread.interrupted()（**清标志**）;
+                //   Spring 的 @Scheduled 走 ThreadPoolTaskScheduler → ScheduledThreadPoolExecutor
+                //   （本仓库**没有**自定义 TaskScheduler ⇒ 用 Spring Boot 默认那个,
+                //     而它底层的执行器就是一个 ScheduledThreadPoolExecutor 子类）,
+                //   而 ScheduledThreadPoolExecutor **不覆盖** runWorker
+                //   ⇒ 上一轮末尾置位的标志, 下一轮进来时**已被清掉**
+                //   ⇒ **不会**出现「下一轮 poll() 立刻抛 InterruptedException」。
+                //   ⇒ 残留标志在本轮内的影响也有限: 本轮后续唯一会阻塞等待的地方是
+                //   awaitExit, 而它**进门前**先 Thread.interrupted() 清一次
+                //   ⇒ 不会误判成「消费方不理会中断」。
+                //   ⚠ 唯一**不清**标志的情形: 线程池已在 STOP 状态（调度器正在关停）
+                //   ⇒ runWorker 的 || 短路, Thread.interrupted() 根本没被求值
+                //   ⇒ 标志保留 —— 但那时调度器本身就要走了。
+                //   ⇒ 所以本分支只保证「不**主动**置位」; 「出来时一定是 clear」**不成立**,
+                //   但「残留标志会毒害下一轮」**也不成立**。）
                 log.warn("Outbox dispatch interrupted; settling {} in-flight task(s)",
                         inflight.size());
                 return;   // finally 会把在飞任务统一结算掉
@@ -472,10 +489,19 @@ public class OutboxDispatcher {
     /**
      * 认领一行 + 提交消费任务。
      *
-     * @return 认领并提交成功返回 {@link DeliveryTask}; 认领失败（被别人抢走 / 版本快照陈旧）
-     *         / 毒丸消息 / executor 拒收 ⇒ 返回 {@code null}。
-     *         （毒丸消息与 executor 拒收两支**内部已完成记账**; 认领失败这一支
-     *          **不碰这一行** —— 不记成功也不记失败。）
+     * @return 认领并提交成功返回 {@link DeliveryTask}; 下面这几支**返回 {@code null}**:
+     *         <ul>
+     *           <li>版本快照为 null（候选查询没读出 version 列）⇒ <b>不碰这一行</b>;</li>
+     *           <li>认领失败（被别人抢走 / 版本快照陈旧）⇒ <b>不碰这一行</b>
+     *               —— 不记成功也不记失败;</li>
+     *           <li>毒丸消息（事件类型没注册 / payload 解析不了）⇒ <b>内部已记一次失败</b>;</li>
+     *           <li>executor <b>拒收</b>（{@link RejectedExecutionException}）
+     *               ⇒ <b>内部已把行原样退回 PENDING</b>（不算一次失败）。</li>
+     *         </ul>
+     *         ⚠ 还有一支**不返回 null**: executor <b>没能接受</b>任务但抛的不是
+     *         {@code RejectedExecutionException}（generic 分支）⇒ 那里是
+     *         {@code throw e}, 让异常冒泡打断整批（规格 §3.2 只要求
+     *         {@code RejectedExecutionException} 不能冒泡）。
      */
     private DeliveryTask claimAndSubmit(EventOutbox row,
                                         Map<String, Class<? extends DomainEvent>> typeMap,
@@ -551,7 +577,8 @@ public class OutboxDispatcher {
             //   （**未必是真失败** —— 任务体压根没跑过）。
             //   ⚠ 回收会 retry_count + 1 ⇒ **反复**这样会把「一次都没跑过」的行
             //     推进 DEAD_LETTER（与下面 generic 分支那条「假失败推进死信」是同一个 hazards）。
-            //   ⚠ 爆炸半径: 现在整批**继续**跑 ⇒ 每轮最多 batchSize（默认 50）行
+            //   ⚠ 爆炸半径（**前提: 上面那个结算自己失败**; 结算成功时行退回 PENDING,
+            //     不停在 PROCESSING）: 现在整批**继续**跑 ⇒ 每轮最多 batchSize（默认 50）行
             //     会认领成功却停在 PROCESSING ⇒ 等回收器判龄后重投（可恢复）。
             try {
                 releaseWithoutAttempt(row, snapshotVersion,
@@ -572,7 +599,8 @@ public class OutboxDispatcher {
             // ⚠ 4.9 round 6: 认领**已成功**但任务没进队列 ⇒ 这一行停在 PROCESSING
             // ⇒ 必须在异常逸出前先结算（原样退回 PENDING, 不计一次失败）,
             // 否则只能等回收器判龄（120s）⇒ 一个「一次都没跑」的任务被记成一次失败
-            // ⇒ 毒丸行可能被 max_retries 次这种假失败推进死信（默认 3 次）。
+            // ⇒ 被反复拒收的行可能被 max_retries 次这种假失败推进死信（默认 3 次）。
+            //   （本文件的「毒丸消息」专指「事件类型没注册 / payload 解析不了」, 见上面。）
             // ⚠ 4.9 round 7: 降为 warn —— 同一个异常的**栈**由 dispatch() 那条 ERROR 打一次
             //   ⇒ 这里只打 message（不把 e 当 throwable 传）, 避免同一个栈打两遍。
             //   ⚠ 4.9 round 9 订正: 上一版这里写「生产默认关 DEBUG ⇒ 只一条」——
@@ -595,7 +623,8 @@ public class OutboxDispatcher {
                         row.getEventId(), row.getId(), settleFailure);
             }
             // ⚠ 结算失败的后果（4.9 round 8 补记）: 这一行会**停在 PROCESSING**
-            //   ⇒ 之后由回收器判龄回收 ⇒ 它会被记**一次失败**（可能是「假失败」）。
+            //   ⇒ 之后由回收器判龄回收 ⇒ 它会被记**一次失败**（**未必是真失败** ——
+            //   任务体压根没跑过）。
             //   这是「不让结算异常顶掉根因」要付的代价 —— 与 expireAll() 里那条
             //   「记账失败 ⇒ 交给回收器」是同一套兜底。
             throw e;
