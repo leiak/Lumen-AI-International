@@ -19,7 +19,8 @@ public interface SysCountryService {
      *       —— 不允许的转换抛 {@code StateMachineException(400)}。</li>
      *   <li>乐观锁更新 status 字段；冲突抛 {@code BizException(409)}。</li>
      *   <li>发布 {@link com.lumen.extension.outbox.events.CountryStateChangedEvent}，
-     *       走 outbox + dispatcher，事务内同步 publishEvent + 跨进程异步分发。</li>
+     *       走 outbox + dispatcher：事务内只写 outbox 行（4.9 起不再当场 publishEvent），
+     *       由 dispatcher 在事务提交后异步消费。</li>
      * </ol>
      *
      * @param countryId  国家 ID

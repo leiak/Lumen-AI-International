@@ -90,7 +90,7 @@ public class SysCountryServiceImpl implements SysCountryService {
             throw new BizException(bizCode(CODE_COUNTRY_VERSION_CONFLICT, "国家状态更新版本冲突，请重试", 409));
         }
 
-        // 事务内同步 insert outbox 行 + 同模块消费 publishEvent。
+        // 事务内只写 outbox 行（4.9 起不再当场 publishEvent —— 唯一投递路径是 dispatcher）。
         // EventBus.publish 是 @Transactional(MANDATORY)，所以这里继承外部事务。
         // tenantId 用实体行的 tenantId（不是 TenantContext.get()）—— 这样事件审计字段
         // 反映"国家所属租户"，与请求发起的"操作人所在租户"解耦（运营平台跨租户场景）。

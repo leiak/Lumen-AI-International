@@ -7,9 +7,10 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
- * Auto-configures the outbox subsystem. Note: {@code @EnableScheduling} activates
- * the global TaskScheduler — currently only the {@code OutboxDispatcher} uses it,
- * but any future {@code @Scheduled} method in any module will also run.
+ * outbox 模块的自动配置。
+ *
+ * <p>4.9: {@code defaultEventBus} 不再需要 {@code ApplicationEventPublisher}
+ * —— {@link DefaultEventBus} 只写表, 投递由 {@link OutboxDispatcher} 负责。
  */
 @Configuration
 @EnableScheduling
@@ -18,8 +19,7 @@ public class OutboxAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(EventBus.class)
-    public EventBus defaultEventBus(EventOutboxMapper mapper,
-                                    org.springframework.context.ApplicationEventPublisher publisher) {
-        return new DefaultEventBus(mapper, publisher);
+    public EventBus defaultEventBus(EventOutboxMapper mapper) {
+        return new DefaultEventBus(mapper);
     }
 }
