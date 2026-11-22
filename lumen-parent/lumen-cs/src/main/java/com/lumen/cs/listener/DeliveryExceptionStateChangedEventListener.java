@@ -39,7 +39,7 @@ import org.springframework.stereotype.Component;
  * 线程 + 独立事务里调用 —— listener <b>不再标 {@code @Async}</b>。4.9 之前 listener
  * 自己带 {@code @Async}, 异常回不到 dispatcher, outbox 行照样标 DONE。
  *
- * <p><b>TenantContext 处理:</b> 异步 listener 在 {@code outboxExecutor} 线程上
+ * <p><b>TenantContext 处理:</b> listener 在 {@code outboxExecutor} 线程上
  * 执行, ThreadLocal 不会继承. 必须从事件 {@link DeliveryExceptionStateChangedEvent#getTenantId()}
  * 取值并 set 到 TenantContext, 否则 {@code MybatisPlusConfig} 的
  * {@code TenantLineInnerInterceptor} 会以 tid=0 过滤, 看不到非 tenant=0 行.

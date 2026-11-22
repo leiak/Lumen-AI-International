@@ -54,7 +54,7 @@ import java.util.Map;
  * dispatcher, outbox 行照样标 DONE; 现在失败会抛回 dispatcher, 由它记一次失败
  * 并退避重投。
  *
- * <p><b>TenantContext 处理:</b> 异步 listener 在 {@code outboxExecutor} 线程上
+ * <p><b>TenantContext 处理:</b> listener 在 {@code outboxExecutor} 线程上
  * 执行, ThreadLocal 不会继承. 必须从事件取值并 set 到 TenantContext, 否则
  * {@code MybatisPlusConfig} 的 {@code TenantLineInnerInterceptor} 会以 tid=0
  * 过滤, 看不到非 tenant=0 行.
