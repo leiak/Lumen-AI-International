@@ -407,10 +407,12 @@ public class OutboxDispatcher {
                 // ⚠ **不要**在这里重新置位中断标志（4.9 round 6）:
                 // poll() 抛 InterruptedException 时**已经把标志清掉了**;
                 // 重新置位 ⇒ 后面的 finally (expireAll → expire → awaitExit)
-                // 会把标志**恢复**回去 ⇒ 而 Spring 的 scheduler **复用同一个线程**
-                // ⇒ 下一轮 poll() 立刻抛 InterruptedException
-                // ⇒ dispatcher 每轮「认领 → 立刻中止 → 退回 PENDING」
-                // ⇒ outbox **静默停摆**（只有 warn 日志, 没有 ERROR）。
+                // 会把标志**恢复**回去 ⇒ 标志会**留在本轮**的调度线程上
+                // ⇒ 本轮剩下的代码带着一个「陈旧的中断标志」跑。
+                // ⚠ 4.9 round 10 订正: 这一段原先接着写「⇒ 下一轮 poll() 立刻抛
+                //   InterruptedException ⇒ dispatcher 每轮「认领 → 立刻中止 → 退回 PENDING」
+                //   ⇒ outbox 静默停摆」—— **那也是假的**: 标志**不跨轮**
+                //   （JDK 的 runWorker 在下一轮开头会清掉它 ⇒ 见下面那段）。
                 // （补: 为什么删掉置位之后线程是干净的: awaitExit 只在「任务体还没退出」那条支路被调用,
                 //   它进入时先 Thread.interrupted() 清一次标志并记住原值, 只在「进入时已置位」才恢复;
                 //   而 poll() 抛 InterruptedException 时**已经把标志清掉了** ⇒ 进入 awaitExit 时标志是 clear
@@ -418,8 +420,9 @@ public class OutboxDispatcher {
                 //   ⚠ 唯一的例外（4.9 round 8 订正）: await 期间**又来一次**中断
                 //   ⇒ awaitExit 自己的 catch (InterruptedException) 会
                 //   Thread.currentThread().interrupt() **重新置位** ⇒ 出来时标志是 set。
-                //   ⚠ 4.9 round 10 订正: 上一版这里写「⇒ 下一轮 poll() 立刻抛
-                //   InterruptedException ⇒ 静默停摆仍可能复现」—— **那是假的**:
+                //   ⚠ 4.9 round 10 订正: 上一版**这段**（round 9 的「唯一的例外」段）写
+                //   「⇒ 下一轮 poll() 立刻抛 InterruptedException ⇒ 静默停摆仍可能复现」
+                //   —— **那是假的**:
                 //   JDK 的 ThreadPoolExecutor.runWorker 在**每次** worker 迭代开头
                 //   调 Thread.interrupted()（**清标志**）;
                 //   Spring 的 @Scheduled 走 ThreadPoolTaskScheduler → ScheduledThreadPoolExecutor
