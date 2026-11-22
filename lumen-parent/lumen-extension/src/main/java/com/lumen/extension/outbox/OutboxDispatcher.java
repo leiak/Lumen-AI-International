@@ -431,8 +431,9 @@ public class OutboxDispatcher {
                 //   而 ScheduledThreadPoolExecutor **不覆盖** runWorker
                 //   ⇒ 上一轮末尾置位的标志, 下一轮进来时**已被清掉**
                 //   ⇒ **不会**出现「下一轮 poll() 立刻抛 InterruptedException」。
-                //   ⇒ 残留标志在本轮内的影响也有限: 本轮后续唯一会阻塞等待的地方是
-                //   awaitExit, 而它**进门前**先 Thread.interrupted() 清一次
+                //   ⇒ 残留标志在本轮内的影响也有限: 本轮后续唯一**会被中断打断的**
+                //   等待点是 awaitExit（结算里的 DB 写也会阻塞, 但**不可被中断打断**）,
+                //   而 awaitExit **进门前**先 Thread.interrupted() 清一次
                 //   ⇒ 不会误判成「消费方不理会中断」。
                 //   ⚠ 唯一**不清**标志的情形: 线程池已在 STOP 状态（调度器正在关停）
                 //   ⇒ runWorker 的 || 短路, Thread.interrupted() 根本没被求值
@@ -499,7 +500,9 @@ public class OutboxDispatcher {
      *               —— 不记成功也不记失败;</li>
      *           <li>毒丸消息（事件类型没注册 / payload 解析不了）⇒ <b>内部已记一次失败</b>;</li>
      *           <li>executor <b>拒收</b>（{@link RejectedExecutionException}）
-     *               ⇒ <b>内部已把行原样退回 PENDING</b>（不算一次失败）。</li>
+     *               ⇒ <b>内部已把行原样退回 PENDING</b>（不算一次失败）
+     *               —— ⚠ 这句的前提是<b>结算本身没失败</b>（结算自己抛异常时,
+     *               那一行会停在 PROCESSING, 由回收器判龄回收）。</li>
      *         </ul>
      *         ⚠ 还有一支**不返回 null**: executor <b>没能接受</b>任务但抛的不是
      *         {@code RejectedExecutionException}（generic 分支）⇒ 那里是
@@ -602,7 +605,11 @@ public class OutboxDispatcher {
             // ⚠ 4.9 round 6: 认领**已成功**但任务没进队列 ⇒ 这一行停在 PROCESSING
             // ⇒ 必须在异常逸出前先结算（原样退回 PENDING, 不计一次失败）,
             // 否则只能等回收器判龄（120s）⇒ 一个「一次都没跑」的任务被记成一次失败
-            // ⇒ 被反复拒收的行可能被 max_retries 次这种假失败推进死信（默认 3 次）。
+            // ⇒ executor 反复**没能接受**任务的行可能被 max_retries 次这种假失败推进死信（默认 3 次）。
+            //   ⚠ 4.9 round 11 订正: 上一版这里写「被反复**拒收**的行」——
+            //   「拒收」在本文件里专指 RejectedExecutionException（见上面 @return）,
+            //   而**本分支**恰恰是「executor 没能接受任务但抛的不是它」⇒ 用词冲突。
+            //   改成「executor 反复**没能接受**任务的行」⇒ 两个分支都涵盖。
             //   （本文件的「毒丸消息」专指「事件类型没注册 / payload 解析不了」, 见上面。）
             // ⚠ 4.9 round 7: 降为 warn —— 同一个异常的**栈**由 dispatch() 那条 ERROR 打一次
             //   ⇒ 这里只打 message（不把 e 当 throwable 传）, 避免同一个栈打两遍。
