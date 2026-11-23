@@ -393,8 +393,11 @@ docs/
 > = 400_002）属于「规则求值失败」**
 > —— 它同样会写 OPEN_FAILED 取证行占住唯一键 ⇒ **重试修不了**。
 > （本节说的「超时」若指 dispatch 的行级预算 `dispatchTimeoutMs`，那是另一回事 ——
-> 那个超时**只有「一次都没跑」那一支不递增** `retry_count`；**跑了且失败**那一支照常记一次失败
-> （烧 `max_retries` 预算），**不理会中断**那一支留给回收器判龄后回收时 +1。）
+> 那个超时**不递增 `retry_count` 的是「一次都没跑」和「跑了且成功」两支**
+> （前者原样退回 `PENDING`，后者记 `DONE` 不再重投）；
+> **「跑了且失败」那一支照常记一次失败**（烧 `max_retries` 预算），
+> **「不理会中断、宽限内没退出」那一支**留在 `PROCESSING`，
+> 交给回收器判龄后回收时 +1。）
 
 - **C2 — 状态机配置化** (`lumen-extension/state/`)：`t_state_transition` 表 + Caffeine 30s TTL 缓存 + `StateMachineEngine.assertTransition`。SysCountry 已迁移至此模式。
 - **C4 — 审批流** (`lumen-extension/approval/`)：`t_approval_record` + yml 配置 `lumen.approval.chains` 路由 + 单级审批 service。SysCountry edit 提交审批 → SUPER_ADMIN 审批通过 → outbox 消费者 listener 应用变更（4.9 起该 listener **不带** `@Async`，由 dispatcher 在 `outboxExecutor` 线程上同步调用）。
@@ -1018,7 +1021,7 @@ V26 主 schema + V27 补 5 条 `finance:*` 权限 + V28 给 `t_billing_invoice` 
 
 - **`BillingScriptEngine`** (`lumen-finance/.../engine/BillingScriptEngine.java`) — Aviator 5.4.1 包装；构造时只调 `setOption` 设沙箱选项（`ALLOWED_CLASS_SET` 置空 / `ENABLE_PROPERTY_SYNTAX_SUGAR=false` / `MAX_LOOP_COUNT=1000` / `ALWAYS_PARSE_FLOATING_POINT_NUMBER_INTO_DECIMAL=true` / `ALWAYS_PARSE_INTEGRAL_NUMBER_INTO_DECIMAL=true`），**没有** `addCustomFunction`；9 变量白名单是常量 `WHITELIST_VARIABLES`（编译时校验表达式引用的变量、`eval` 时校验 env 的键）；求值入口是 `eval(expression, env)`，包 `Future.get(timeoutMs, MILLISECONDS)`，超时抛 `BillingExpressionException`（`FinanceErrorCode.EXPRESSION_TIMEOUT` = 400_002）；env 键不命中白名单抛 `BillingExpressionException.FinanceException_UnknownVar`（`EXPRESSION_UNKNOWN_VARIABLE` = 400_003）；编译失败或求值返回 null 抛 `BillingExpressionException`（`EXPRESSION_INVALID` = 400_001）。
 - **`BillingRuleService`** (`lumen-finance/.../service/BillingRuleService.java`) — 4 endpoint（CRUD + activate/disable + version bump）；`@Transactional` 保证 `t_billing_rule` 与 `t_billing_rule_item` 同写；`@PreAuthorize("hasAuthority('finance:rule:*')")` 4 个权限点。
-- **`BillingEngineService`** (`lumen-finance/.../service/BillingEngineService.java`) — 由 `BusinessEventListener.onEvent(DomainEvent)` 订阅触发，按 `tenant_id + business_type + direction + status=ACTIVE + 生效日期覆盖当天` 匹配规则（且该规则**至少 1 条 rule_item**，否则记 `NO_RULE`、不产生提单；`priority, id` 升序取 1 条），逐条 `eval`（`scriptEngine.eval(item.getExpression(), env)`）→ 写 `t_billing_event_log` (UNIQUE 幂等) + 累加到对应 accrual。
+- **`BillingEngineService`** (`lumen-finance/.../service/BillingEngineService.java`) — 由 `BusinessEventListener.onEvent(DomainEvent)` 订阅触发，按 `tenant_id + business_type + direction + status=ACTIVE + 生效日期覆盖当天` 匹配规则（且该规则**至少 1 条 rule_item**，否则记 `NO_RULE`、不产生提单；`priority, id` 升序取 1 条），逐条 `eval`（`scriptEngine.eval(item.getExpression(), event.env())`）→ 写 `t_billing_event_log` (UNIQUE 幂等) + 累加到对应 accrual。
 - **`AccrualService`** (`lumen-finance/.../service/AccrualService.java`) — `finalize(period)`（OPEN→LOCKED，月度 cron 用）+ `release(accrualId)` 锁后才允许开票。
 - **`InvoiceService`** (`lumen-finance/.../service/InvoiceService.java`) — `submit` / `l1Approve` / `l1Reject`；reject 强制 `comment`；L1 通过后写 `t_billing_audit` + 改 status；并发审批用 `SELECT ... FOR UPDATE` 锁 invoice row。
 
