@@ -61,8 +61,8 @@ import static org.assertj.core.api.Assertions.within;
  * 「下一秒」⇒ publish 之后最长 0.5 秒内它<b>不是到期行</b>
  * ⇒ 每个<b>需要派发</b>的用例（case2 / case4 / case5 / case7）都用自己的
  * {@link #pullBack(Long)} 把 {@code next_retry_at} 拨到 1 天前。
- * （case1 / case3 根本不派发; case6 走的是回收任务; case8 直接调 mapper 认领
- * ⇒ 这 4 条都不需要拨。）
+ * （case1 根本不派发; case3 的行随业务事务回滚了 ⇒ 没有行可拨;
+ *  case6 走的是回收任务; case8 直接调 mapper 认领 ⇒ 这 4 条都不需要拨。）
  *
  * <p>⚠ 这个开关是<b>基类 {@link IntegrationBase} 统一设的</b>（Task 5 门禁 2 的修复）：
  * {@code t_event_outbox} 是<b>所有 IT 共享</b>的表, 而候选查询
@@ -411,10 +411,14 @@ class OutboxDeliverySemanticsIT extends IntegrationBase {
         // （两者在同一台机器上取值几乎相同 ⇒ 只比 JVM 时钟的话,
         //   「把 claimForProcessing 改成显式写 updated_at = #{jvmNow}」这种改动照样绿）。
         LocalDateTime dbNow = jdbcTemplate.queryForObject("SELECT NOW()", LocalDateTime.class);
+        // ⚠ 口径: 默认的 **testcontainers** 路径下, MySQL 容器 @@system_time_zone = UTC
+        //   ⇒ 与 JVM 的 UTC 同源; 但复用 docker-compose.test.yml 起的容器时 DB 侧是 +08:00
+        //   ⇒ 那条路径下两边**不同源**（本用例的「前置条件」断言也会因 8 小时错位而失败）。
         assertThat(after.getUpdatedAt())
                 .as("认领后 updated_at 必须被刷成 DB 的当前时间 (ON UPDATE CURRENT_TIMESTAMP)"
-                        + " —— ⚠ 本机 JVM 时钟与 DB 时钟**同源**（JVM 默认时区 = Asia/Shanghai，"
-                        + "MySQL 的 @@global.time_zone = SYSTEM ⇒ 同一个 Asia/Shanghai）"
+                        + " —— ⚠ 本机 JVM 时钟与 DB 时钟**同源**（JVM 默认时区 = UTC —— "
+                        + "IntegrationBase 的静态块里有 TimeZone.setDefault(UTC); "
+                        + "MySQL 容器 @@system_time_zone = UTC ⇒ NOW() == UTC_TIMESTAMP()）"
                         + " ⇒ 只比「时钟来源」是分不出来的 ⇒ 真正的护栏是**下面那条结构性断言**")
                 .isCloseTo(dbNow, within(5, ChronoUnit.SECONDS));
 
@@ -432,9 +436,13 @@ class OutboxDeliverySemanticsIT extends IntegrationBase {
         // sanity 锚点: 拼出来的必须**确实是认领那句 SQL** ——
         // 否则 @Update.value() 万一变成空数组, 拼出来是 "" ⇒ 下面那条 doesNotContain
         // 会**恒绿**（什么都拦不住）⇒ 这条断言把「读到了真的 SQL」钉住。
+        // ⚠ 锚点用的是认领独有的那半句 (mapper 里另外 4 条语句都不含它):
+        //   markDone = SET status = 'DONE' / markFailed = SET status = #{status} /
+        //   reclaimStaleProcessing = SET status = CASE WHEN … ⇒ 都区分不开「读到的是哪一条」。
         assertThat(claimSqlText.toUpperCase(Locale.ROOT))
-                .as("拼出来的必须确实是认领语句 (含 PROCESSING) —— 否则下面的 doesNotContain 会恒绿")
-                .contains("PROCESSING");
+                .as("拼出来的必须确实是认领那句 SQL（含 SET STATUS = 'PROCESSING'）"
+                        + " —— 否则下面的 doesNotContain 会恒绿")
+                .contains("SET STATUS = 'PROCESSING'");
         // ⚠ 这里的严格版是**刻意保守**: 宁可误红不可漏红 ——
         // `updated_at = NOW()` 其实也是 DB 时钟、语义等价, 但本断言会一并拦下;
         // 那属于「要重新讨论」的改动（讨论清楚了再把这条放宽），
