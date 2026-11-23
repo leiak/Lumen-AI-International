@@ -116,7 +116,8 @@ describe('CreateOrder page', () => {
   // 超时必须写在 it() 的第 3 个参数上 —— 本仓 vitest 配置的**源**是 `vite.config.ts`,
   // 但前端工程根 (`lumen-customer-web/`, 也就是 vitest 的 root) 还有一份 tsc 产出的
   // `vite.config.js`(gitignored), 而 Vite 的 DEFAULT_CONFIG_FILES
-  // **优先加载 .js** ⇒ 两份内容必须一致; 两份的 test 块都**没有** testTimeout
+  // **优先加载 .js** ⇒ 两份的**配置语义**必须一致(字节不相同: .js 是 tsc 产物);
+  // 两份的 test 块都**没有** testTimeout
   // (⇒ 用的是 vitest 默认的 5 秒), 而 --testTimeout 命令行参数也**盖不住** it() 上显式给的 timeout。
   // 参考同仓 precedent: src/pages/FreightOrder/__tests__/Create.test.tsx
   // (该文件有 9 处 `}, 90000);`)
