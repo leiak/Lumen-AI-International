@@ -59,8 +59,15 @@ import java.util.stream.Stream;
  *       并把事件发布到<b>它自己那个上下文</b>的 {@code ApplicationEventPublisher}
  *       ⇒ 被抢那一行所在 IT 的 listener（另一个上下文里的另一个 bean 实例）
  *       <b>永远收不到</b> ⇒ 「恰好 N 次」断言变假红。</li>
- *   <li>基类上下文被 <b>61 个 IT</b> 共用（那些<b>自己没有</b>
- *       {@code @TestPropertySource} 的 IT）⇒ 它的 poller 是最大的抢行源。
+ *   <li>Spring 的 TestContext 缓存是<b>按配置</b>而不是按 IT 类复用上下文的：
+ *       配置<b>完全相同</b>的 IT 类<b>共用同一个上下文</b>（实测：8 个没有自己
+ *       {@code @Import} / {@code @TestPropertySource} / {@code @MockBean} 的 IT 类
+ *       ⇒ 只启动 <b>1 次</b> Tomcat）；反过来，声明了 {@code @Import} /
+ *       {@code @TestPropertySource} / {@code @MockBean} 的 IT 类<b>各自</b>拿到
+ *       独立上下文（实测：6 个配置各异的 IT 类 ⇒ 6 次 Tomcat 启动）。
+ *       本仓 70 个 IT 里，<b>12 个</b>带上述三种注解之一（6 个 {@code @Import}、
+ *       3 个 {@code @MockBean}、另 3 个只有 {@code @TestPropertySource}），
+ *       剩下 <b>58 个</b>共用基类上下文 ⇒ 它的 poller 是最大的一处抢行源。
  *       ⇒ 统一在基类关掉。</li>
  *   <li>确实要走后台链路的两个 IT（{@code CsEscalationIT} /
  *       {@code OrderBillingAccrualIT}）<b>显式打开</b>
@@ -80,6 +87,13 @@ import java.util.stream.Stream;
  * {@code PortalMerchantBillingFixture} 间接继承）；子类自己的
  * {@code @TestPropertySource} 与本条<b>合并</b>（同名 key 由子类覆盖），
  * 所以 {@code CsEscalationIT} / {@code OrderBillingAccrualIT} 能各自把它打开。
+ *
+ * <p><b>子类重复写 {@code lumen.outbox.enabled=false} 是刻意的</b>
+ * （{@code ApprovalFlowIT} / {@code CountryStateTransitionIT} /
+ * {@code OutboxAsyncIT} / {@code OutboxConcurrencyIT} /
+ * {@code OutboxProducerConsumerIT} / {@code OutboxRetryIT} 这 6 个）：
+ * 与基类同值，运行时无副作用，但把「本 IT 不要后台投递源」写在了自己脸上，
+ * 将来基类默认值若被改动，这些 IT 的行为<b>不会</b>跟着悄悄变。
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")

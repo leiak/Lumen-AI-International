@@ -219,11 +219,11 @@ class OutboxVersionGuardIT extends IntegrationBase {
         Thread.sleep(3_000);
 
         EventOutbox row = outboxMapper.selectById(id);
-        assertThat(statusOf(id))
+        assertThat(row).as("刚插入的 PENDING 行必须还在（没被删）").isNotNull();
+        assertThat(row.getStatus())
                 .as("后台 poller 必须没在跑（基类统一 lumen.outbox.enabled=false）—— 否则会抢本 IT 的行")
                 .isEqualTo(OutboxStatus.PENDING.name());
         assertThat(currentVersion(id)).as("没被认领 ⇒ version 没被推进").isEqualTo(0);
-        assertThat(row).isNotNull();
     }
 
     // ---------------------------------------------------------------- helpers

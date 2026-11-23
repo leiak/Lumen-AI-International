@@ -101,8 +101,10 @@ class ApprovalFlowIT extends IntegrationBase {
 
             // CountryEditApprovedEvent.aggregateId() 返回 countryId.toString()，
             // 所以 outbox 行 aggregate_id = countryId（不是 approvalId）。
-            // 把该行的 next_retry_at 提前到过去 + 手动 dispatch，绕开 @Scheduled 2s 轮询，
-            // 让测试稳定。
+            // 把该行的 next_retry_at 提前到过去 + 手动 dispatch。
+            // 后台 @Scheduled poller 已被基类 IntegrationBase 全局关掉
+            // （lumen.outbox.enabled=false）⇒ 手动 dispatch 是唯一的投递源，
+            // 提前 next_retry_at 只是保证这行能被候选查询选中。
             com.lumen.extension.outbox.EventOutbox row = outboxMapper().selectList(
                     new LambdaQueryWrapper<com.lumen.extension.outbox.EventOutbox>()
                             .eq(com.lumen.extension.outbox.EventOutbox::getAggregateId, String.valueOf(c.getId()))
@@ -221,10 +223,11 @@ class ApprovalFlowIT extends IntegrationBase {
      * Payload 注入：审批通过 payload 把 status=ACTIVE 注入，listener 应该忽略 status 字段
      * （状态变更只能走 C2 状态机：{@code SysCountryServiceImpl.changeState}），不能让
      * 审批通道绕过 {@code t_state_transition} 配置的合法迁移。
-     * <p>这个 bug 由 Task 3 暴露：当时 {@link com.lumen.masterdata.approval.CountryEditApprovedListener}
+     * <p>这个 bug 曾由 {@link com.lumen.masterdata.approval.CountryEditApprovedListener}
      * 会把 {@code changes.containsKey("status")} 的 payload 应用到 sys_country，
      * 等于"批准即激活"绕过状态机。
-     * <p><b>已修</b>：listener 现在只接受 nameCn/nameEn（status 根本不会被应用）；
+     * <p><b>已修</b>（commit {@code c1d3cec}，2026-09-19）：listener 现在只接受
+     * nameCn/nameEn（status 根本不会被应用）；
      * status 变更继续走 changeState 接口。
      */
     @Test
@@ -242,7 +245,8 @@ class ApprovalFlowIT extends IntegrationBase {
             ));
             approvalService.approve(record.getId(), 1L, "ok");
 
-            // 触发 dispatcher（next_retry_at 提前 + 手动 dispatch 绕开 2s 轮询）
+            // 触发 dispatcher（后台 poller 全局关着 ⇒ 手动 dispatch 是唯一投递源；
+            // next_retry_at 提前只保证这行已被候选查询选中）
             com.lumen.extension.outbox.EventOutbox row = outboxMapper().selectList(
                     new LambdaQueryWrapper<com.lumen.extension.outbox.EventOutbox>()
                             .eq(com.lumen.extension.outbox.EventOutbox::getAggregateId, String.valueOf(c.getId()))

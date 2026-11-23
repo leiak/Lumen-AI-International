@@ -162,7 +162,8 @@ class OutboxAsyncIT extends IntegrationBase {
             //    （基类 IntegrationBase 全局统一设的 ⇒ 本 IT 运行期间没有后台投递源）
             //    ⇒ 行只会被下面的手工 dispatch 投递一次。
 
-            // 3) 手动触发 dispatcher（绕开 @Scheduled 的 2s 轮询）；循环重试是因为
+            // 3) 手动触发 dispatcher（后台 poller 已全局关着 ⇒ 手动 dispatch 是唯一投递源）；
+            //    循环重试是因为
             //    t_event_outbox 是所有 IT 共享的表，别处留下的到期行可能挤占候选批次
             //    （4.9 的认领是条件 UPDATE，不再有 FOR UPDATE SKIP LOCKED 的行锁争用）。
             for (int i = 0; i < 10; i++) {
