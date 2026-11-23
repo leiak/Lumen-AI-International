@@ -28,8 +28,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       该行消失，dispatcher 路径上没有 row 可消费，{@link OutboxAsyncListener}
  *       不应该因 dispatcher 路径而收到任何事件。</li>
  *   <li>{@link #asyncListenerReceivesAfterCommit_viaOutboxDispatcher} —
- *       事务提交一行 outbox → {@link OutboxDispatcher#dispatch}（或后台
- *       {@code @Scheduled} 轮询）拾取该行并通过 {@code ApplicationEventPublisher}
+ *       事务提交一行 outbox → {@link OutboxDispatcher#dispatch}
+ *       （本 IT 已用 {@code lumen.outbox.enabled=false} 关掉后台轮询 ⇒ 投递源唯一）
+ *       拾取该行并通过 {@code ApplicationEventPublisher}
  *       重新发布事件，{@link OutboxAsyncListener}（自己 executor.execute 到
  *       outboxExecutor）异步收到事件。</li>
  * </ol>
@@ -160,9 +161,9 @@ class OutboxAsyncIT extends IntegrationBase {
                 Thread.sleep(200);
             }
 
-            // 4) 至少收到 1 条来自 dispatcher 路径的事件，且 countryId 匹配。
-            //    （不严格 == 1 的原因见类注释 —— @Scheduled 轮询与手动 dispatch
-            //    可能各投递一次。）
+            // 4) countryId=401 的事件**恰好**投递 1 次 —— 4.9 起投递源唯一
+            //    （publish 不再直发 + 后台 poller 被 lumen.outbox.enabled=false 关掉）
+            //    ⇒ 只能由手工 dispatch 投递一次。
             // OutboxAsyncListener 自己把消费动作提交到线程池 ⇒ dispatcher 返回时
             // 列表可能还没更新 ⇒ 上面那个循环已经等到收到了才 break。
             List<com.lumen.extension.outbox.events.CountryStateChangedEvent> mine =

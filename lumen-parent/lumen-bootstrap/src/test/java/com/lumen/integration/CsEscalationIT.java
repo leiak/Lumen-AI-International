@@ -323,7 +323,9 @@ class CsEscalationIT extends IntegrationBase {
         //
         // 4.9 起这行断言**可以**读成「listener 只会被调用一次」——
         // DefaultEventBus.publish 不再直发, 事件的**唯一**投递路径是 OutboxDispatcher,
-        // 而认领是排他的 (条件 UPDATE 的 rowsAffected 判据) ⇒ 同一行只会被消费一次。
+        // 而认领是排他的 (条件 UPDATE 的 rowsAffected 判据) ⇒ 正常路径下同一行只会被消费一次
+        // (投递语义是 at-least-once: 进程崩在「认领成功」与「记账完成」之间时, 回收器
+        //  会把行退回 PENDING 重投 ⇒ 理论上仍可能二次消费)。
         // (4.9 之前 EventBus 直发 + Dispatcher 再发 ⇒ 同一行被消费两次,
         //  那是 4.7 登记的产品级缺陷, 4.9 已修。)
         List<EventOutbox> outboxes = outboxMapper.selectList(new LambdaQueryWrapper<EventOutbox>()
@@ -399,7 +401,8 @@ class CsEscalationIT extends IntegrationBase {
      *   <li>4.7 登记的另一个既有缺陷 —— {@code DefaultEventBus.publish} 直发 +
      *       {@code OutboxDispatcher} 再发 ⇒ 同一个事件被消费两次 ⇒ listener 写两遍
      *       handler —— <b>4.9 已修</b>（publish 不再直发 ⇒ 投递路径唯一，
-     *       认领是排他的 ⇒ 同一行只会被消费一次）.</li>
+     *       认领是排他的 ⇒ 正常路径下同一行只会被消费一次; 投递语义是 at-least-once
+     *       —— 进程崩在「认领成功」与「记账完成」之间时回收器会退回重投, 仍可能二次消费）.</li>
      * </ul>
      *
      * <p>本方法的语义 = 「写进去 + 等它稳得住 + 回读断言」:
@@ -445,7 +448,8 @@ class CsEscalationIT extends IntegrationBase {
 
     /**
      * 等这条异常对应的 {@code exception.escalated} outbox 行被 dispatcher 派发完
-     * (status != PENDING). 派发完之后 dispatcher 不会重发同一行 ⇒ 不会有「更晚才
+     * (status ∉ {PENDING, PROCESSING} —— PROCESSING = 已认领、正在消费).
+     * 派发完之后 dispatcher 不会重发同一行 ⇒ 不会有「更晚才
      * 落地的第二次 handler 写」. 有上限, 超时就放行 (后面的稳定窗口仍是主要守卫).
      */
     private void awaitOutboxDispatched(long id) {
