@@ -68,9 +68,9 @@ class OutboxRetryIT extends IntegrationBase {
             );
 
             // 2.5) 立刻把 nextRetryAt 推到 +1h，**锁住**这一行。
-            //     4.9 起后台 @Scheduled poller 被 lumen.outbox.enabled=false 关掉，
-            //     这一步不再是为了躲 poller，而是保证「只有下面的手工 dispatch
-            //     能碰到这一行」⇒ 重试次数完全由本测试驱动。
+            //     全仓 IT 默认关掉后台 poller（基类 IntegrationBase 统一设
+            //     lumen.outbox.enabled=false）⇒ 这一行只可能被本 IT 的手工 dispatch 碰到
+            //     ⇒ 重试次数完全由本测试驱动。
             //     （step 5 的 dispatch 循环每次会显式拉回 nextRetryAt 再 dispatch。）
             List<EventOutbox> justInsertedRows = outboxMapper.selectList(
                     new LambdaQueryWrapper<EventOutbox>().eq(EventOutbox::getAggregateId, String.valueOf(countryId))
@@ -158,7 +158,8 @@ class OutboxRetryIT extends IntegrationBase {
             tx.executeWithoutResult(s -> outboxMapper.insert(row));
 
             // 立刻把 nextRetryAt 推到 +1h，锁住这一行。
-            // 4.9 起后台 poller 已关掉 ⇒ 这里的重试只由本测试的 dispatch 驱动，
+            // 全仓 IT 默认关掉后台 poller（基类 IntegrationBase 统一设置）
+            // ⇒ 这里的重试只由本测试的 dispatch 驱动，
             // retryCount 计数稳定（4.9 之前会被 poller 抢跑改掉）。
             EventOutbox inserted = outboxMapper.selectById(row.getId());
             inserted.setNextRetryAt(LocalDateTime.now().plusHours(1));

@@ -42,7 +42,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   <li>通过 {@link EventBus#publish} 写入 N 行 outbox（事务提交后可见）。</li>
  *   <li>把 {@code next_retry_at} 拨到过去，让 dispatcher 可以立刻 claim。</li>
  *   <li>两个线程并发执行 {@code dispatcher.dispatch()}。</li>
- *   <li>断言：N 行全部 DONE，且 {@link OutboxCountingListener} 记录的
+ *   <li>断言：N 行全部 DONE，且 {@link OutboxCountryIdRecorder} 记录的
  *       <b>这 N 个 countryId 各恰好投递 1 次</b>（没有重复处理）。</li>
  * </ol>
  *
@@ -54,20 +54,26 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       所以查询前需要 {@code TenantContext.set(1L)}。</li>
  *   <li>4.9 起 {@code EventBus.publish} <b>不再直发</b> ⇒ publish 路径上没有任何
  *       投递; 后台 {@code @Scheduled} poller 也被 {@code lumen.outbox.enabled=false}
- *       关掉 ⇒ 投递源唯一, 断言可以卡死。</li>
- *   <li>{@link OutboxCountingListener} 走顶层 {@code @Component} + {@code @Import}
+ *       关掉 ⇒ 投递源唯一, 断言可以卡死。
+ *       <b>口径（4.9 门禁 2 修复后统一）</b>: 全仓所有 IT 上下文默认都关掉了后台 poller
+ *       （{@code IntegrationBase} 统一设 {@code lumen.outbox.enabled=false}）
+ *       ⇒ 本 IT 运行期间没有后台投递源; 只有 {@code CsEscalationIT} /
+ *       {@code OrderBillingAccrualIT} 两个上下文开着后台 poller，
+ *       而它们在各自类结束后就被 {@code @DirtiesContext(AFTER_CLASS)} 关掉
+ *       ⇒ 与本 IT 不重叠（failsafe 串行跑 IT 类）。</li>
+ *   <li>{@link OutboxCountryIdRecorder} 走顶层 {@code @Component} + {@code @Import}
  *       模式（与 {@link OutboxTestListener} 一致），避开 static nested
  *       {@code @Component} 在 @SpringBootTest 里 @EventListener 偶发漏注册的边角问题。</li>
  * </ul>
  */
-@Import(OutboxCountingListener.class)
+@Import(OutboxCountryIdRecorder.class)
 @TestPropertySource(properties = "lumen.outbox.enabled=false")
 class OutboxConcurrencyIT extends IntegrationBase {
 
     @Autowired EventBus eventBus;
     @Autowired EventOutboxMapper outboxMapper;
     @Autowired OutboxDispatcher dispatcher;
-    @Autowired OutboxCountingListener listener;
+    @Autowired OutboxCountryIdRecorder listener;
     @Autowired PlatformTransactionManager txManager;
 
     @Test
@@ -94,6 +100,7 @@ class OutboxConcurrencyIT extends IntegrationBase {
 
             // 4.9: EventBus 不再直发 ⇒ publish 路径上**没有任何投递**;
             // 后台 @Scheduled poller 也被 lumen.outbox.enabled=false 关掉
+            // （基类 IntegrationBase 全局统一设的 ⇒ 本 IT 运行期间没有后台投递源）
             // ⇒ 下面手工 dispatch 投递的每一次都是唯一的一次。
 
             // 2) 把这些行的 next_retry_at 拨到过去，让 dispatcher 立刻可以 claim。
@@ -156,12 +163,10 @@ class OutboxConcurrencyIT extends IntegrationBase {
             //    4.9 之前这里是 [N, 2N] —— 因为 EventBus 直发 + dispatcher 再发 ⇒ 同一行两次。
             //    现在直发没了、认领是排他的 ⇒ 恰好 N。
             //    只数我们的 countryId: outbox 表是所有 IT 共享的, 别的 IT 的行也会被捞出来。
-            long deliveredForMine = listener.getCountryIds().stream()
-                    .filter(countryIds::contains)
-                    .count();
-            assertThat(deliveredForMine)
-                    .as("每个 countryId 应当恰好投递一次 (认领是排他的); observed: " + listener.getCountryIds())
-                    .isEqualTo(N);
+            assertThat(countryIds).allSatisfy(cid ->
+                    assertThat(listener.getCountryIds().stream().filter(cid::equals).count())
+                            .as("每个 countryId 应当恰好投递一次: %s", cid)
+                            .isEqualTo(1L));
         } finally {
             TenantContext.clear();
         }

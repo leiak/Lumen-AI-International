@@ -221,10 +221,11 @@ class ApprovalFlowIT extends IntegrationBase {
      * Payload 注入：审批通过 payload 把 status=ACTIVE 注入，listener 应该忽略 status 字段
      * （状态变更只能走 C2 状态机：{@code SysCountryServiceImpl.changeState}），不能让
      * 审批通道绕过 {@code t_state_transition} 配置的合法迁移。
-     * <p>当前 {@link com.lumen.masterdata.approval.CountryEditApprovedListener}
-     * 实现会把 {@code changes.containsKey("status")} 的 payload 应用到 sys_country，
-     * 等于"批准即激活"绕过状态机 —— 这是 Task 3 暴露的 bug。
-     * <p>修复后 listener 只接受 nameCn/nameEn；status 变更继续走 changeState 接口。
+     * <p>这个 bug 由 Task 3 暴露：当时 {@link com.lumen.masterdata.approval.CountryEditApprovedListener}
+     * 会把 {@code changes.containsKey("status")} 的 payload 应用到 sys_country，
+     * 等于"批准即激活"绕过状态机。
+     * <p><b>已修</b>：listener 现在只接受 nameCn/nameEn（status 根本不会被应用）；
+     * status 变更继续走 changeState 接口。
      */
     @Test
     void scenario9b_payloadStatusInjection_isIgnoredByListener() throws Exception {
@@ -263,9 +264,9 @@ class ApprovalFlowIT extends IntegrationBase {
             // nameCn/nameEn 应该被应用（合法字段）
             assertThat(finalCountry.getNameCn()).isEqualTo("新名");
             assertThat(finalCountry.getNameEn()).isEqualTo("New Name");
-            // status 应该保持 DRAFT（listener 必须忽略 payload.status；当前实现 = ACTIVE —— KNOWN BUG）
+            // status 应该保持 DRAFT（listener 必须忽略 payload.status —— 已修：CountryEditApprovedListener 只应用 nameCn/nameEn）
             assertThat(finalCountry.getStatus())
-                    .as("payload.status injection must be ignored by listener; current impl bypasses state machine")
+                    .as("payload.status injection must be ignored by listener; 已修：listener 只应用 nameCn/nameEn")
                     .isEqualTo("DRAFT");
         } finally {
             TenantContext.clear();

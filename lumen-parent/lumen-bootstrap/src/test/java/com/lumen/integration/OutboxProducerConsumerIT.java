@@ -30,6 +30,12 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>4.9 起后台轮询被 {@code lumen.outbox.enabled=false} 关掉 ⇒ 本测试的投递
  * 100% 来自手工 {@code dispatch()}，没有第二个投递源。
+ * <p><b>口径（4.9 门禁 2 修复后统一）</b>: 全仓所有 IT 上下文默认都关掉了后台 poller
+ * （{@code IntegrationBase} 统一设 {@code lumen.outbox.enabled=false}）
+ * ⇒ 本 IT 运行期间没有后台投递源; 只有 {@code CsEscalationIT} /
+ * {@code OrderBillingAccrualIT} 两个上下文开着后台 poller，
+ * 而它们在各自类结束后就被 {@code @DirtiesContext(AFTER_CLASS)} 关掉
+ * ⇒ 与本 IT 不重叠（failsafe 串行跑 IT 类）。
  *
  * 因为 {@code DefaultEventBus.publish} 是 {@code @Transactional(propagation = MANDATORY)}，
  * 这里用 {@link TransactionTemplate} 包一层显式事务，事务提交后 selectList 才能看到该行。
@@ -78,7 +84,8 @@ class OutboxProducerConsumerIT extends IntegrationBase {
             // 不需要 (也没有意义) 再 clear 一次。
 
             // 2) 手动触发一次 dispatcher。
-            //    4.9 起后台 @Scheduled poller 已关掉 ⇒ 没有第二个投递源。
+            //    4.9 起后台 @Scheduled poller 已关掉（基类 IntegrationBase 全局统一设的）
+            //    ⇒ 没有第二个投递源。
             //    仍保留重试循环：t_event_outbox 是所有 IT 共享的表, 候选查询是
             //    ORDER BY next_retry_at, id LIMIT 50, 别的 IT 留下的到期行可能把我们的行挤出
             //    这一批。窗口从 5×50ms 放宽到 10×200ms（规格 §五 要求）。

@@ -23,7 +23,7 @@ import java.util.concurrent.Executor;
  *
  * <p>作为独立的顶层类（而非 IT 类的 static nested {@code @Component}）注册，
  * 避开 nested @Component + @Import 的偶发不识别问题（与
- * {@link OutboxTestListener} / {@link OutboxCountingListener} 同源考量）。
+ * {@link OutboxTestListener} / {@link OutboxCountryIdRecorder} 同源考量）。
  */
 @Component
 public class OutboxAsyncListener {

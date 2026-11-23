@@ -44,7 +44,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * </ol>
  *
  * <p>{@link CountryStateChangeListener} 独立为顶层类（与
- * {@link OutboxTestListener} / {@link OutboxCountingListener} 同源考量），
+ * {@link OutboxTestListener} / {@link OutboxCountryIdRecorder} 同源考量），
  * 避开 nested @Component + @Import 在 @SpringBootTest 里 @EventListener
  * 偶发漏注册。
  */
@@ -109,7 +109,7 @@ class CountryStateTransitionIT extends IntegrationBase {
         try {
             countryService.changeState(c.getId(), "ACTIVE", 1L);
             // 重置 next_retry_at 让 dispatcher 立刻能锁到这一行（outbox 默认 next_retry_at = now，
-            // 但在并发场景下 @Scheduled 轮询可能还没赶上；这里手动 dispatch 一次更稳）。
+            // 但在并发场景下可能还没轮到；这里手动 dispatch 一次更稳）。
             EventOutbox row = outboxMapper.selectList(
                     new LambdaQueryWrapper<EventOutbox>().eq(EventOutbox::getAggregateId, String.valueOf(c.getId()))
             ).get(0);
@@ -117,7 +117,8 @@ class CountryStateTransitionIT extends IntegrationBase {
             outboxMapper.updateById(row);
 
             // 强制 dispatch 一次。4.9 起后台 @Scheduled poller 被
-            // lumen.outbox.enabled=false 关掉 ⇒ 只有这一次投递。
+            // lumen.outbox.enabled=false 关掉（基类 IntegrationBase 全局统一设的
+            // ⇒ 本 IT 运行期间没有后台投递源）⇒ 只有这一次投递。
             // EventBus 也不再直发 ⇒ publish 路径上没有投递, 不需要 clear。
             dispatcher.dispatch();
 

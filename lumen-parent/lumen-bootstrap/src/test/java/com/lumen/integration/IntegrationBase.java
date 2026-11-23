@@ -7,6 +7,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.TestPropertySource;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.containers.startupcheck.MinimumDurationRunningStartupCheckStrategy;
@@ -48,9 +49,41 @@ import java.util.stream.Stream;
  * {@code docker compose -f docker-compose.test.yml up -d}。
  * 配套要求：{@link com.lumen.integration.IntegrationBase.ReusedContainers#init()}
  * 会 ping 一次 MySQL / Redis，连不上就立刻抛错（不像 testcontainers 那样静默等待）。
+ *
+ * <p><b>为什么在基类关掉后台 outbox poller</b>（4.9 门禁 2 修复）:
+ * <ul>
+ *   <li>{@code t_event_outbox} 是<b>所有 IT 共享的一张表</b>，而
+ *       {@code selectPendingBatch} <b>不带 tenant 过滤、不带 IT 隔离</b>
+ *       （生产 SQL 上有 {@code @InterceptorIgnore(tenantLine = "true")}）
+ *       ⇒ <b>任何</b>上下文的后台 poller 都会抢<b>别的 IT</b> 的行，
+ *       并把事件发布到<b>它自己那个上下文</b>的 {@code ApplicationEventPublisher}
+ *       ⇒ 被抢那一行所在 IT 的 listener（另一个上下文里的另一个 bean 实例）
+ *       <b>永远收不到</b> ⇒ 「恰好 N 次」断言变假红。</li>
+ *   <li>基类上下文被 <b>61 个 IT</b> 共用（那些<b>自己没有</b>
+ *       {@code @TestPropertySource} 的 IT）⇒ 它的 poller 是最大的抢行源。
+ *       ⇒ 统一在基类关掉。</li>
+ *   <li>确实要走后台链路的两个 IT（{@code CsEscalationIT} /
+ *       {@code OrderBillingAccrualIT}）<b>显式打开</b>
+ *       （{@code lumen.outbox.enabled=true}），并用
+ *       {@code @DirtiesContext(AFTER_CLASS)} 在本类结束后把那个上下文关掉
+ *       ⇒ 它们的 poller 不会活到 JVM 结束、继续抢后面 IT 的行。</li>
+ * </ul>
+ * <p>{@code lumen.outbox.enabled=false} <b>只</b>关两个 {@code @Scheduled} 入口
+ * （{@code OutboxDispatcher.scheduledDispatch} /
+ * {@code OutboxStaleProcessingReaper.scheduledReclaim}）
+ * ⇒ 手工调 {@code dispatch()} / {@code reclaimStaleProcessing()} 仍然有效
+ * —— 这正是这套 IT 的基础。
+ *
+ * <p>{@code @TestPropertySource} 是 {@code @Inherited} ⇒ <b>全部 70 个 IT</b>
+ * 都继承到这条属性（其中 17 个经由 fixture 基类
+ * {@code OrderAdminFixtureBase} / {@code PortalOrderFixtureBase} /
+ * {@code PortalMerchantBillingFixture} 间接继承）；子类自己的
+ * {@code @TestPropertySource} 与本条<b>合并</b>（同名 key 由子类覆盖），
+ * 所以 {@code CsEscalationIT} / {@code OrderBillingAccrualIT} 能各自把它打开。
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
+@TestPropertySource(properties = "lumen.outbox.enabled=false")
 public abstract class IntegrationBase {
 
     /**

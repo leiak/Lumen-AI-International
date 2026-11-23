@@ -21,9 +21,13 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * {@code @Component}）注册的考量同 {@link OutboxTestListener}：避免
  * {@code EventListenerMethodProcessor} 在 @SpringBootTest 上下文里漏掉
  * 嵌套类的 @EventListener 方法。
+ *
+ * <p><b>4.9 门禁 2 改名</b>: 原名 {@code OutboxCountingListener} 名不副实 ——
+ * 它记的是 <b>countryId 列表</b>，不是「计数」（见上面那段「4.9 改成按 countryId
+ * 记录」）。⇒ 改名为 {@code OutboxCountryIdRecorder}。
  */
 @Component
-public class OutboxCountingListener {
+public class OutboxCountryIdRecorder {
 
     private final List<Long> countryIds = new CopyOnWriteArrayList<>();
 

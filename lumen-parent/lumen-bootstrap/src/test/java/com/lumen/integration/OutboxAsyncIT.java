@@ -29,7 +29,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       不应该因 dispatcher 路径而收到任何事件。</li>
  *   <li>{@link #asyncListenerReceivesAfterCommit_viaOutboxDispatcher} —
  *       事务提交一行 outbox → {@link OutboxDispatcher#dispatch}
- *       （本 IT 已用 {@code lumen.outbox.enabled=false} 关掉后台轮询 ⇒ 投递源唯一）
+ *       （全仓所有 IT 上下文默认都关掉了后台 poller —— {@code IntegrationBase}
+ *       统一设 {@code lumen.outbox.enabled=false} ⇒ 本 IT 运行期间没有后台投递源）
  *       拾取该行并通过 {@code ApplicationEventPublisher}
  *       重新发布事件，{@link OutboxAsyncListener}（自己 executor.execute 到
  *       outboxExecutor）异步收到事件。</li>
@@ -43,8 +44,15 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       {@code lumen.outbox.enabled=false} 关掉 ⇒ <b>投递源唯一</b>。</li>
  *   <li>{@code EventBus.publish} 是 {@code @Transactional(MANDATORY)}，必须用
  *       {@link TransactionTemplate} 包一层显式事务。</li>
- *   <li>4.9 起后台 @Scheduled poller 被 {@code lumen.outbox.enabled=false} 关掉,
- *       且 EventBus 不再直发 ⇒ 投递源唯一 ⇒ 本测试可以严格断言「恰好 1 条」。
+ *   <li><b>投递源唯一的口径</b>（4.9 门禁 2 修复后统一）: 全仓所有 IT 上下文默认都关掉了
+ *       后台 poller（{@code IntegrationBase} 统一设
+ *       {@code lumen.outbox.enabled=false}）⇒ 本 IT 运行期间没有后台投递源;
+ *       只有 {@code CsEscalationIT} / {@code OrderBillingAccrualIT} 两个上下文
+ *       开着后台 poller，而它们在各自类结束后就被
+ *       {@code @DirtiesContext(AFTER_CLASS)} 关掉 ⇒ 与本 IT 不重叠
+ *       （failsafe 串行跑 IT 类）。
+ *       ⇒ 加上手工 {@code dispatch()} 与「EventBus 不再直发」，
+ *       本测试可以严格断言「恰好 1 条」。
  *       （{@link OutboxAsyncListener} 自己往线程池提交消费动作，所以 dispatcher
  *       返回时列表可能还没更新 —— 用例里用有界轮询等它。）</li>
  *   <li>{@link OutboxAsyncListener} 走顶层 {@code @Component} + {@code @Import}
@@ -126,8 +134,13 @@ class OutboxAsyncIT extends IntegrationBase {
             // 3) dispatcher 路径上没有 row（事务回滚了）⇒ listener 不会收到任何事件。
             //    4.9 起 EventBus.publish 不再直发 ⇒ publish 路径上本来就没有投递，
             //    「sync-publish 副作用」这个概念已不复存在。
-            assertThat(listener.getReceived())
-                    .as("dispatcher path must not deliver any event when the outbox row was rolled back")
+            //    只看 countryId=400 —— outbox 表是所有 IT 共享的, 别的 IT 留下的
+            //    country.state_changed 行也会被 dispatcher 捞出来派发,
+            //    那些行不在本断言范围内。
+            assertThat(listener.getReceived().stream()
+                    .filter(e -> e.getCountryId().equals(400L))
+                    .toList())
+                    .as("dispatcher path must not deliver any event for countryId=400 when the outbox row was rolled back")
                     .isEmpty();
         } finally {
             TenantContext.clear();
@@ -146,6 +159,7 @@ class OutboxAsyncIT extends IntegrationBase {
             );
 
             // 2) 4.9: 后台 @Scheduled poller 被 lumen.outbox.enabled=false 关掉
+            //    （基类 IntegrationBase 全局统一设的 ⇒ 本 IT 运行期间没有后台投递源）
             //    ⇒ 行只会被下面的手工 dispatch 投递一次。
 
             // 3) 手动触发 dispatcher（绕开 @Scheduled 的 2s 轮询）；循环重试是因为
@@ -162,7 +176,7 @@ class OutboxAsyncIT extends IntegrationBase {
             }
 
             // 4) countryId=401 的事件**恰好**投递 1 次 —— 4.9 起投递源唯一
-            //    （publish 不再直发 + 后台 poller 被 lumen.outbox.enabled=false 关掉）
+            //    （publish 不再直发 + 后台 poller 被基类统一关掉）
             //    ⇒ 只能由手工 dispatch 投递一次。
             // OutboxAsyncListener 自己把消费动作提交到线程池 ⇒ dispatcher 返回时
             // 列表可能还没更新 ⇒ 上面那个循环已经等到收到了才 break。

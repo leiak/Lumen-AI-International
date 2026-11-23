@@ -1,10 +1,14 @@
 package com.lumen.integration;
 
 import com.lumen.common.api.R;
+import com.lumen.extension.outbox.OutboxProperties;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.TestPropertySource;
 
 import java.time.Duration;
 import java.util.List;
@@ -38,9 +42,39 @@ import static org.awaitility.Awaitility.await;
  *       这一步证明<b>此刻</b>异步计费链路确实在跑 (而不是压根没起来)。</li>
  *   <li><b>再断言本单 0 提单</b> —— 此时「0」才有意义。</li>
  * </ol>
+ *
+ * <p><b>后台 poller 只在本 IT 打开</b>（4.9 门禁 2 修复）: 全仓所有 IT 上下文默认
+ * 都关掉了后台 poller（{@link IntegrationBase} 统一设
+ * {@code lumen.outbox.enabled=false}）⇒ 其它 IT 运行期间没有后台投递源；
+ * 而本 IT 与 {@code CsEscalationIT} 两个上下文开着后台 poller，
+ * 它们在各自类结束后就被 {@code @DirtiesContext(AFTER_CLASS)} 关掉
+ * ⇒ 与其它 IT 不重叠（failsafe 串行跑 IT 类）。
+ * 若本类没有 {@code @DirtiesContext(AFTER_CLASS)}，它的 poller 会活到 JVM 结束，
+ * 继续抢后面 IT 的行 ⇒ 等于没修。
  */
 @DisplayName("OrderBillingAccrual IT")
+@TestPropertySource(properties = "lumen.outbox.enabled=true")
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class OrderBillingAccrualIT extends OrderAdminFixtureBase {
+
+    @Autowired
+    private OutboxProperties outboxProperties;
+
+    /**
+     * 自证断言: 本 IT <b>显式打开</b>了后台 poller。
+     *
+     * <p>基类 {@link IntegrationBase} 统一设 {@code lumen.outbox.enabled=false}
+     * ⇒ 本类必须能把它覆盖回 true，否则本 IT 等的 {@code status='DONE'}
+     * 永远等不到（没有后台派发 ⇒ outbox 行一直停在 PENDING）。
+     */
+    @Test
+    @DisplayName("自证: 本 IT 的上下文里后台 poller 是开着的")
+    void backgroundPoller_isOn_inThisContext() {
+        assertThat(outboxProperties.isEnabled())
+                .as("本 IT 显式设了 lumen.outbox.enabled=true ⇒ 后台 poller 必须开着"
+                        + "（否则 outbox 行永远不会变 DONE，下面的 await 会超时）")
+                .isTrue();
+    }
 
     @Test
     @DisplayName("DELIVERED → t_billing_accrual 出现 business_type=ORDER 的 OPEN 提单")

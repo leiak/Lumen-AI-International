@@ -3,7 +3,6 @@ package com.lumen.integration;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.lumen.common.tenant.TenantContext;
-import com.lumen.cs.dto.EscalationDtos.SlaEventDto;
 import com.lumen.cs.dto.SlaConfigDtos;
 import com.lumen.cs.entity.SlaEvent;
 import com.lumen.cs.mapper.SlaEventMapper;
@@ -17,11 +16,13 @@ import com.lumen.dispatch.mapper.WmsDeliveryExceptionMapper;
 import com.lumen.extension.outbox.EventBus;
 import com.lumen.extension.outbox.EventOutbox;
 import com.lumen.extension.outbox.EventOutboxMapper;
+import com.lumen.extension.outbox.OutboxProperties;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
 
 import java.time.LocalDateTime;
@@ -48,7 +49,7 @@ import static org.assertj.core.api.Assertions.fail;
  * {@code lumen.cs.scan-tenants} 让 {@code com.lumen.cs.service.impl.EscalationServiceImpl}
  * 只扫这个 tenant — 这样测试间不会互相干扰 (即使其他 IT 留 OPEN 工单在 tenant 1).
  *
- * <p><b>4.9 起：投递路径唯一</b>（本 IT <b>故意保留</b>后台 poller ——
+ * <p><b>4.9 起：投递路径唯一</b>（本 IT <b>故意打开</b>后台 poller ——
  * 它要验的就是后台链路；4.7 收尾时核实过的「IT 依赖 dispatcher 异步链路」
  * 这个事实仍然成立）：
  * <ul>
@@ -66,9 +67,19 @@ import static org.assertj.core.api.Assertions.fail;
  * </ul>
  * 所以本 IT 里"把 handler 改成 cs_supervisor/cs_manager 来模拟升级"这一步
  * 必须与那条后台写赛跑 — 见 {@link #updateExceptionHandler(long, String)}.
+ *
+ * <p><b>为什么只有本 IT 开着后台 poller</b>（4.9 门禁 2 修复）: 全仓所有 IT 上下文
+ * 默认都关掉了后台 poller（{@link IntegrationBase} 统一设
+ * {@code lumen.outbox.enabled=false}）⇒ 其它 IT 运行期间没有后台投递源；
+ * 而本 IT 与 {@code OrderBillingAccrualIT} 两个上下文开着后台 poller，
+ * 它们在各自类结束后就被 {@code @DirtiesContext(AFTER_CLASS)} 关掉
+ * ⇒ 与其它 IT 不重叠（failsafe 串行跑 IT 类）。
+ * 若本类没有 {@code @DirtiesContext(AFTER_CLASS)}，它的 poller 会活到 JVM 结束，
+ * 继续抢后面 IT 的行 ⇒ 等于没修。
  */
 @DisplayName("SLA 升级集成测试")
-@TestPropertySource(properties = "lumen.cs.scan-tenants=100999")
+@TestPropertySource(properties = {"lumen.cs.scan-tenants=100999", "lumen.outbox.enabled=true"})
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class CsEscalationIT extends IntegrationBase {
 
     @Autowired private SlaEventService slaEventService;
@@ -80,6 +91,7 @@ class CsEscalationIT extends IntegrationBase {
     @Autowired private EventBus eventBus;
     @Autowired private EventOutboxMapper outboxMapper;
     @Autowired private WmsDeliveryExceptionMapper dispatchExceptionMapper;
+    @Autowired private OutboxProperties outboxProperties;
 
     /** 测试独占 tenantId. */
     private static final long TEST_TENANT = 100_999L;
@@ -100,7 +112,7 @@ class CsEscalationIT extends IntegrationBase {
     /** 「写进去并等它稳住」的总超时 (ms). 超时 ⇒ fail (不静默通过, 也不无限等). */
     private static final long HANDLER_STABLE_TIMEOUT_MS = 20_000L;
 
-    /** 等 outbox 行被 dispatcher 派发完 (status != PENDING) 的上限 (ms). */
+    /** 等 outbox 行被 dispatcher 派发完 (status ∉ {PENDING, PROCESSING}) 的上限 (ms). */
     private static final long OUTBOX_DISPATCH_WAIT_MS = 4_000L;
 
     /**
@@ -143,6 +155,21 @@ class CsEscalationIT extends IntegrationBase {
         } finally {
             TenantContext.clear();
         }
+    }
+
+    /**
+     * 自证断言: 本 IT <b>显式打开</b>了后台 poller。
+     *
+     * <p>基类 {@link IntegrationBase} 统一设 {@code lumen.outbox.enabled=false}
+     * ⇒ 本类必须能把它覆盖回 true，否则本 IT 等的后台链路根本不会发生。
+     */
+    @Test
+    @DisplayName("自证: 本 IT 的上下文里后台 poller 是开着的")
+    void backgroundPoller_isOn_inThisContext() {
+        assertThat(outboxProperties.isEnabled())
+                .as("本 IT 显式设了 lumen.outbox.enabled=true ⇒ 后台 poller 必须开着"
+                        + "（否则下面的 awaitOutboxDispatched 永远等不到派发）")
+                .isTrue();
     }
 
     @Test
@@ -408,7 +435,8 @@ class CsEscalationIT extends IntegrationBase {
      * <p>本方法的语义 = 「写进去 + 等它稳得住 + 回读断言」:
      * <ol>
      *   <li>先等这条异常对应的 {@code exception.escalated} outbox 行被 dispatcher
-     *       派发完 (status != PENDING) — 派发完之后 dispatcher 不会再重发同一行,
+     *       派发完 (status ∉ {PENDING, PROCESSING} —— PROCESSING = 已认领、正在消费)
+     *       — 派发完之后 dispatcher 不会再重发同一行,
      *       也就不会有「更晚才落地的第二次写」;</li>
      *   <li>用<b>不带乐观锁</b>的条件更新写 handler (entity=null ⇒
      *       {@code OptimisticLockerInnerInterceptor} 直接 return, 不会拼 version 条件)

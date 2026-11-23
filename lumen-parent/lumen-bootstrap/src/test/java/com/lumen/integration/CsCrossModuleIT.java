@@ -6,7 +6,6 @@ import com.lumen.common.tenant.TenantContext;
 import com.lumen.cs.dto.CalendarDtos;
 import com.lumen.cs.dto.SlaConfigDtos;
 import com.lumen.cs.entity.SlaEvent;
-import com.lumen.cs.entity.WmsDeliveryExceptionView;
 import com.lumen.cs.mapper.SlaEventMapper;
 import com.lumen.cs.mapper.WmsDeliveryExceptionViewMapper;
 import com.lumen.cs.service.BusinessCalendarService;
@@ -158,7 +157,9 @@ class CsCrossModuleIT extends IntegrationBase {
         EventOutbox outbox = outboxes.get(0);
         assertThat(outbox.getPayload()).contains("\"newHandlerUsername\"", "system_200999_L2");
 
-        // 2) 手动触发 dispatcher (避免 @Scheduled 2s 轮询等待) + listener 消费
+        // 2) 手动触发 dispatcher（本 IT 自己派发：全仓 IT 默认关掉了后台 poller，
+        //    所以这里不是「避免等待 2s 轮询」，而是根本没有后台投递源）
+        //    + listener 消费
         //    Dispatcher 路径: outbox → parseEvent → ApplicationEventPublisher →
         //    @EventListener (4.9 起不再带 @Async, 在 dispatcher 的 outboxExecutor
         //    线程里同步调用) → handler 更新.
@@ -441,7 +442,8 @@ class CsCrossModuleIT extends IntegrationBase {
 
     /**
      * 手动触发 outbox dispatcher 直到指定 outbox row 状态变为 DONE (或 DEAD_LETTER),
-     * 最多重试 maxAttempts 次 — 绕过 @Scheduled 2s 轮询等待.
+     * 最多重试 maxAttempts 次 —— 本 IT 自己派发（全仓 IT 默认关掉了后台 poller,
+     * 所以这里没有后台投递源要等）.
      */
     private void triggerDispatcherUntilStatusDone(Long outboxId, int maxAttempts) {
         for (int i = 0; i < maxAttempts; i++) {
