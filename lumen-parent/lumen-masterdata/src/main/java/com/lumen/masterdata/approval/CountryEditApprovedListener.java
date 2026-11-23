@@ -30,6 +30,13 @@ import java.util.Map;
  * {@code sys_country} 多租户拦截器能命中正确的租户行 —— 不然
  * {@code countryMapper.updateById} 会加 {@code AND tenant_id = 0}，
  * 而生产环境的 country 可能是任意 tenant_id，导致 0 行被更新。
+ *
+ * <p><b>失败处理 (4.9):</b> listener <b>会把异常抛回</b> dispatcher —— dispatcher
+ * 记一次失败 ({@code retry_count+1}、写 {@code last_error}) 并按退避表重投;
+ * 达到 {@code max_retries} 转 {@code DEAD_LETTER}。
+ * <b>⚠ 但「{@code updateById} 影响 0 行」不算失败</b>: 国家行不存在 / tenant 不匹配 /
+ * 软删 都只返回 0 而<b>不抛异常</b> ⇒ 正常返回 ⇒ dispatcher 记 DONE ⇒
+ * 「审批通过但国家名没改成功」既不会被重投、也不会进死信。
  */
 @Slf4j
 @Component
@@ -38,7 +45,7 @@ public class CountryEditApprovedListener {
     private final SysCountryMapper countryMapper;
 
     @EventListener
-    public void on(CountryEditApprovedEvent event) {
+    public void on(CountryEditApprovedEvent event) throws Exception {
         try {
             TenantContext.set(event.getTenantId());
             Map<String, Object> changes = JSONUtil.toBean(event.getSnapshot(), Map.class);

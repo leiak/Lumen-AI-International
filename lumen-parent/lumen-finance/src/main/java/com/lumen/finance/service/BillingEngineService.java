@@ -14,6 +14,8 @@ import java.util.Map;
  * 由 {@link com.lumen.finance.listener.BusinessEventListener} 调用 ——
  * 4.9 起由 {@code OutboxDispatcher} 在 {@code outboxExecutor} 线程 + 独立事务里
  * 调用（listener 本身<b>不再</b>带 {@code @Async}）。
+ * <p>（另一条调用路径: {@link #estimateAndAccrue} 内部也调 {@code accrue} —— 那是门户
+ * 同步估价那条路，<b>没有</b> outbox 重试，异常被 {@code estimateAndAccrue} 吞掉。）
  *
  * <p>幂等保证:
  * <ul>
@@ -41,7 +43,8 @@ public interface BillingEngineService {
      * @throws com.lumen.finance.exception.FinanceException 仅在求值失败时抛 EXPRESSION_INVALID,
      *         异常由调用方 catch 并自行决定如何处理 (4.9 起 listener 会把它<b>抛回</b>
      *         {@code OutboxDispatcher} ⇒ 会进 outbox 的退避重投链路, 达 {@code max_retries}
-     *         转 {@code DEAD_LETTER})
+     *         转 {@code DEAD_LETTER}; <b>仅 listener 这条路如此</b> ——
+     *         {@link #estimateAndAccrue} 那条路把异常吞掉, 没有重试)
      */
     BillingAccrual accrue(BillingEventDto event);
 

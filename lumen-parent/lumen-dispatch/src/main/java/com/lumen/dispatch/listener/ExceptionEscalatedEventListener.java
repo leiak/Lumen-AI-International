@@ -29,8 +29,10 @@ import org.springframework.stereotype.Component;
  * <p><b>幂等 (4.9 修正):</b> 同一事件被重复投递时, handler 字段多次写入<b>相同值</b> ——
  * L2/L3 的 handler 由 {@code EscalationServiceImpl.pickUserForLevel} 确定性生成,
  * 形如 {@code system_{tenantId}_{level}}。<b>不会</b>因为「乐观锁冲突」而抛异常:
- * MyBatis-Plus 的乐观锁拦截器在「UPDATE 影响 0 行」时<b>不抛</b>
- * {@code OptimisticLockException}, 只是这次写没生效(被并发写覆盖)而已。
+ * MyBatis-Plus 的乐观锁拦截器 ({@code OptimisticLockerInnerInterceptor}) 在
+ * 「UPDATE 影响 0 行」时<b>不抛任何异常</b>（MP 3.5.7 里压根没有
+ * {@code OptimisticLockException} 这个类; 它只可能抛 {@code MybatisPlusException}
+ * 或用户自己 {@code setException} 注入的异常）, 只是这次写没生效(被并发写覆盖)而已。
  *
  * <p><b>失败处理 (4.9):</b> listener <b>会把异常抛回</b> dispatcher —— dispatcher
  * 记一次失败并按退避表重投; 达到 {@code max_retries} 转 {@code DEAD_LETTER}。

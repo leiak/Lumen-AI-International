@@ -120,9 +120,13 @@ public class BillingEngineServiceImpl implements BillingEngineService {
      * (每次发事件都是一个新的 {@code DomainEvent.eventId} = {@code UUID.randomUUID()}),
      * 两个 UNIQUE 都拦不住。所以<b>「一张单只交付一次」必须由业务侧保证</b>,
      * 幂等层只保证「同一个 eventId 重放不会重复计费」。
-     * 典型后果: 委托单因 order 事务回滚而重交付一次 → 两条 accrual → 同一张单两条提单
-     * (这条风险在 {@code BusinessEventListener.mapOrderEvent} 的 javadoc 里有完整描述,
-     * 本轮只记录不修)。
+     * <b>4.9 起「order 回滚 → 重复计费」这条路已被堵死</b> ——
+     * {@code DefaultEventBus.publish} 不再当场直发 (唯一投递路径是 {@code OutboxDispatcher}),
+     * outbox 行与 order 事务同提交 ⇒ order 回滚时行一起回滚、事件从未被投递;
+     * 且 {@code BusinessEventListener} 不再带 {@code @Async} ⇒ 消费只发生在 order 事务
+     * <b>提交之后</b> ⇒ 不会留下孤儿提单。
+     * (本段原先写「委托单因 order 事务回滚而重交付一次 → 两条 accrual」, 那是 4.8 及以前的
+     *  事实, 4.9 已不成立; 详见 {@code BusinessEventListener.mapOrderEvent} 的 javadoc。)
      *
      * <p><b>NO_RULE 分支:</b> 匹配不到 ACTIVE 规则 (或规则没有 items) 时走
      * {@link #markNoRule} —— event_log 标 {@code NO_RULE}, <b>不写 accrual</b>。

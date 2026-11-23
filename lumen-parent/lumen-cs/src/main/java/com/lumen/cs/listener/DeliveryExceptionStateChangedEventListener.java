@@ -47,7 +47,7 @@ import org.springframework.stereotype.Component;
  * <p><b>幂等:</b> {@link SlaEventService#record} 依赖 {@code UNIQUE KEY
  * (exception_id, event_type, current_level, deleted)} 防并发重复, 同一工单同一
  * 状态点不会被并发写入多行 — listener 本身无状态, 写入也幂等: 事件被重复投递
- * (双发 / 人工重放) 也只留一行.
+ * (4.9 起唯一的重复来源是 dispatcher 的 at-least-once 重投 / 人工重放) 也只留一行.
  *
  * <p><b>失败处理 (4.9):</b> listener <b>会把异常抛回</b> dispatcher —— dispatcher
  * 记一次失败 ({@code retry_count+1}、写 {@code last_error}) 并按退避表重投;
