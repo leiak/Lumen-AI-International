@@ -59,8 +59,9 @@ public class SysCountryController {
      * {@code CountryEditApprovedListener} 应用变更到 sys_country。
      *
      * <p>4.9 起该 listener 的失败会抛回 dispatcher ⇒ 自动退避重投（1→30s, 2→120s,
-     * ≥3→600s），第 {@code max_retries} 次失败进 {@code DEAD_LETTER}
-     * （见 {@code t_event_outbox.status}）。
+     * ≥3→600s；默认 max_retries=3 ⇒ 真正生效的只有 30s / 120s 两档，第 3 次失败
+     * 直接进死信，600s 档只在 max_retries&gt;3 时才用得上），
+     * 第 {@code max_retries} 次失败进 {@code DEAD_LETTER}（见 {@code t_event_outbox.status}）。
      *
      * <p>当前用户从 {@link SecurityUtil#getCurrentUserId()} 取，
      * 无登录态时申请人 ID 为 null（{@code ApprovalService.submit} 会照常落库，

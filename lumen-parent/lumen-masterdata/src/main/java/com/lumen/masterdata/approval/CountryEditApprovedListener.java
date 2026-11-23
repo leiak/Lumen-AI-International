@@ -37,6 +37,9 @@ import java.util.Map;
  * <b>⚠ 但「{@code updateById} 影响 0 行」不算失败</b>: 国家行不存在 / tenant 不匹配 /
  * 软删 都只返回 0 而<b>不抛异常</b> ⇒ 正常返回 ⇒ dispatcher 记 DONE ⇒
  * 「审批通过但国家名没改成功」既不会被重投、也不会进死信。
+ *
+ * <p>⚠ 另外: 本 listener 传的是<b>新建实体</b>(version 为 null) ⇒ MP 的乐观锁拦截器
+ * 直接跳过 version 条件 ⇒ 并发改名<b>不会</b>被乐观锁挡住, 而是后写者覆盖先写者。
  */
 @Slf4j
 @Component
