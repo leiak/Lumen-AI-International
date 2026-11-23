@@ -111,11 +111,12 @@ describe('CreateOrder page', () => {
     expect(portalOrderService.preview).toHaveBeenCalledTimes(1);
     expect(portalOrderService.create).not.toHaveBeenCalled();
     expect(container).toBeTruthy();
-  });
+  }, 90000);
 
-  // 超时必须写在 it() 的第 3 个参数上 —— 本仓的 vitest 配置在 `vite.config.ts`,
-  // 它的 test 块里**没有** testTimeout (⇒ 用的是 vitest 默认的 5 秒),
-  // 而 --testTimeout 命令行参数也**盖不住** it() 上显式给的 timeout。
+  // 超时必须写在 it() 的第 3 个参数上 —— 本仓 vitest 配置的**源**是 `vite.config.ts`,
+  // 但仓库根还有一份 tsc 产出的 `vite.config.js`(gitignored), 而 Vite 的 DEFAULT_CONFIG_FILES
+  // **优先加载 .js** ⇒ 两份内容必须一致; 两份的 test 块都**没有** testTimeout
+  // (⇒ 用的是 vitest 默认的 5 秒), 而 --testTimeout 命令行参数也**盖不住** it() 上显式给的 timeout。
   // 参考同仓 precedent: src/pages/FreightOrder/__tests__/Create.test.tsx
   // (该文件有 9 处 `}, 90000);`)
   it('第 3 步提交下单后跳转详情页', async () => {

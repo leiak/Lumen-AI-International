@@ -25,6 +25,7 @@ import java.lang.reflect.RecordComponent;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -254,6 +255,9 @@ class PortalFreightOrderControllerTest {
 
         OrderDetailView copy = original.withEditable(false);
 
+        assertThat(original.editable())
+                .as("fixture 的 editable 必须是 true —— 否则 copy.editable() 也是 false, 本用例恒绿")
+                .isTrue();
         assertAllComponentsExceptPreserved(original, copy, "editable");
         assertThat(copy.editable()).isFalse();
     }
@@ -261,15 +265,18 @@ class PortalFreightOrderControllerTest {
     /**
      * 反射式哨兵断言 —— 4.8 遗留 I-2 的收口。
      *
-     * <p><b>为什么改成反射</b>: 4.8 的三个哨兵测试是<b>逐条手写</b> 41 个组件 × 3 个
-     * wither 约 170 行断言（{@code OrderDetailView} 共 41 个组件，其中被替换的那一个
-     * 之外其余 40 个逐个手写一遍）。下一个给 {@code OrderDetailView} 加组件的人，只要漏改其中
+     * <p><b>为什么改成反射</b>: 4.8 的三个哨兵测试是<b>逐条手写</b>的
+     * <b>3 个 wither × 40 个组件 = 120 条</b>逐组件断言（{@code OrderDetailView} 共 41 个组件，
+     * 其中被替换的那一个之外其余 40 个逐个手写一遍）。下一个给 {@code OrderDetailView} 加组件的人，只要漏改其中
      * 一处，漏掉的那个组件就<b>没人断言</b> ⇒ 位置串了也测不出来。改成遍历
      * {@code OrderDetailView.class.getRecordComponents()} 之后，
      * <b>新增组件不需要再手写任何断言</b>。
      *
      * <p><b>断言的是什么</b>: wither 只能替换被点名的那一个组件，其余组件必须
-     * <b>原样保留</b>（同实例 ⇒ 同值同 scale）。任一组件被写串位置，这里立刻转红。
+     * <b>原样保留</b>。这里断言的是<b>值相等</b>（{@code isEqualTo} ⇒ 走 {@code equals()}；
+     * 对 {@code BigDecimal} 而言 {@code equals()} <b>还会比 scale</b>），
+     * <b>不是</b>「引用同一」—— 将来 wither 改成 {@code new BigDecimal(...)} 重建，
+     * 只要值与 scale 相同，这条断言<b>仍然成立</b>；只有 scale 变了才会转红。
      *
      * @param except 被替换掉的那个组件名（这个组件由调用方自己断言）
      */
@@ -277,8 +284,11 @@ class PortalFreightOrderControllerTest {
             OrderDetailView original, OrderDetailView copy, String except) {
         RecordComponent[] components = OrderDetailView.class.getRecordComponents();
         assertThat(components)
-                .as("OrderDetailView 的组件数 (反射读出来的, 不是手写的数字)")
+                .as("OrderDetailView 的组件数必须 > 0 (反射读出来的, 不是手写的数字)")
                 .isNotEmpty();
+        assertThat(Arrays.stream(components).map(RecordComponent::getName))
+                .as("被点名的组件 %s 必须真的存在 —— 否则会静默跳过一个不该跳的组件", except)
+                .contains(except);
         for (RecordComponent rc : components) {
             if (rc.getName().equals(except)) continue;
             assertThat(invoke(copy, rc))
