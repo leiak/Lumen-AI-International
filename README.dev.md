@@ -337,24 +337,69 @@ docs/
 
 后端 Maven 多模块新增第 7 个 module `lumen-extension`，承载三个跨切面能力：
 
-- **C1 — Event Outbox** (`lumen-extension/outbox/`)：业务事件 → `t_event_outbox` 表（与业务事务同提交）→ `OutboxDispatcher` (`@Scheduled` 2s 轮询 + `FOR UPDATE SKIP LOCKED`) → `@Async @EventListener` 异步消费。指数退避重试（30s→120s→600s）+ 死信兜底。
+- **C1 — Event Outbox** (`lumen-extension/outbox/`)：业务事件 → `t_event_outbox` 表（与业务事务同提交）→ `OutboxDispatcher` (`@Scheduled` 2s 轮询) → **同步** `@EventListener` 消费（4.9 起 outbox 消费者的 listener **不再**带 `@Async`）。指数退避重试（30s→120s→600s）+ 死信兜底。
+
+> **投递语义 (4.9)**: outbox 事件的**唯一**投递路径是 `OutboxDispatcher`。
+> `EventBus.publish` 只写表, **不再直发**。dispatcher 分三段:
+> **选候选**（不加锁, `status='PENDING' AND next_retry_at <= now`）→
+> **认领**（`UPDATE ... WHERE status='PENDING'`, 靠 `rowsAffected` 判归属 ——
+> 这就是「同一行只会被一个 dispatcher 处理」的保证）→ **消费 + 记账**
+> （消费在 `outboxExecutor` 线程 + 独立事务里跑; dispatcher 用**完成信号队列**
+> 等「任意一个」任务完成 —— **不是**逐行 `future.get()` ⇒ 一个慢消费者不会堵住整个窗口;
+> 每一行有独立的行级预算 `dispatchTimeoutMs`（默认 30s）, 超时 ⇒ 取消该任务并记一次失败）。
+> 消费成功 ⇒ `DONE`; 失败 ⇒ 退回 `PENDING` 并按退避表
+> （1→30s, 2→120s, ≥3→600s）重投; 达到 `max_retries` ⇒ `DEAD_LETTER`。
+> 进程崩在「认领成功」与「记账完成」之间会留下 `PROCESSING` 行,
+> `OutboxStaleProcessingReaper` 每 60s 用 **DB 时钟** 判龄（`updated_at` vs `NOW()`）
+> 把超时的行退回 `PENDING`。
+>
+> **⚠️ 「恰好一次」的准确含义**：4.9 的「一次 publish ⇒ 一次投递尝试序列」是
+> **at-least-once + 消费侧幂等**，**不是**数学意义上的 exactly-once ——
+> 进程如果崩在「认领成功、记账之前」，回收任务会把这一行退回 PENDING **重投**。
+> ⇒ **消费侧的幂等是必需品**，它现在由各表的 UNIQUE KEY 承担
+> （`uk_accrual` / `uk_event` / `uk_exception_event_target` —— 注意 `uk_event_id`
+> 是 **outbox 表自己**的键、只保证「同一个 eventId 只有一行」，
+> **不是**消费侧的幂等键；消费侧靠的是 `t_billing_event_log.uk_event`
+> 与 `t_billing_accrual.uk_accrual`）。
+> **不要因为「事件只投一次」就去掉消费侧的幂等。**
+>
+> **⚠️ 重试修不了「计费规则求值失败」**：计费失败时写的 OPEN_FAILED 取证行
+> **占用了** `t_billing_accrual` 的那个唯一键
+> （`tenant_id + source_event_id + business_type + deleted`）⇒ 重试时即使规则
+> 突然算通了，正常 OPEN 提单也会撞 UNIQUE 被跳过 ⇒ **提单仍然是 OPEN_FAILED，
+> 不会变成真正的 OPEN**。
+> ⇒ **重试能修的是「瞬时失败」**（DB 抖动、超时、锁等待），
+> **修不了「规则求值失败」** —— 后者需要人工订正。
+
 - **C2 — 状态机配置化** (`lumen-extension/state/`)：`t_state_transition` 表 + Caffeine 30s TTL 缓存 + `StateMachineEngine.assertTransition`。SysCountry 已迁移至此模式。
-- **C4 — 审批流** (`lumen-extension/approval/`)：`t_approval_record` + yml 配置 `lumen.approval.chains` 路由 + 单级审批 service。SysCountry edit 提交审批 → SUPER_ADMIN 审批通过 → 异步 listener 应用变更。
+- **C4 — 审批流** (`lumen-extension/approval/`)：`t_approval_record` + yml 配置 `lumen.approval.chains` 路由 + 单级审批 service。SysCountry edit 提交审批 → SUPER_ADMIN 审批通过 → outbox 消费者 listener 应用变更（4.9 起该 listener **不带** `@Async`，由 dispatcher 在 `outboxExecutor` 线程上同步调用）。
 
 启用方式：`@EnableExtension` 加在 `LumenApplication` 上。
 
 事件消费模板（**任何模块订阅 outbox 事件**的标准写法）：
 ```java
-@Async("outboxExecutor")
+// 4.9: **不要**加 @Async —— dispatcher 自己在 outboxExecutor 线程里消费并等结果。
+// 加了 @Async, dispatcher 等不到消费结果, 异常也回不来。
+// 失败要**抛回** dispatcher: 它会记一次失败并退避重投 (达到 max_retries 转 DEAD_LETTER)。
 @EventListener
-public void on(SomeDomainEvent e) { ... }
+public void on(SomeEvent e) {
+    try {
+        TenantContext.set(e.getTenantId());   // 消费线程的 ThreadLocal 是空的, 必须自己设
+        doWork(e);
+    } catch (Exception ex) {
+        log.error("...", ex);
+        throw ex;          // ← 4.9: 必须重抛, 否则失败被永久吞掉
+    } finally {
+        TenantContext.clear();
+    }
+}
 ```
 
 > **不要**使用 `@TransactionalEventListener(AFTER_COMMIT)`：OutboxDispatcher 无活动事务，AFTER_COMMIT 不会触发。outbox 行的存在已经证明业务事务已提交。
 >
-> 异步 listener 跑在 `outboxExecutor` 线程上，`TenantContext` ThreadLocal 是空的 —— 需要租户过滤的 mapper 调用必须从事件本身的 `tenantId` 字段重新设置，try-finally 清理：
+> 4.9 起 listener 由 dispatcher 在 `outboxExecutor` 线程上**同步**调用，`TenantContext` ThreadLocal 是空的 —— 需要租户过滤的 mapper 调用必须从事件本身的 `tenantId` 字段重新设置，try-finally 清理：
 > ```java
-> @Async("outboxExecutor") @EventListener
+> @EventListener
 > public void on(CountryEditApprovedEvent e) {
 >     try {
 >         TenantContext.set(e.getTenantId());
@@ -447,8 +492,23 @@ The seeded `admin` user has the `SUPER_ADMIN` role with all 27 permissions. If y
 
 ### Outbox event listener never fires
 
-- Check `t_event_outbox.status`: stuck `PENDING` rows past their `next_retry_at` mean the dispatcher's `@Scheduled` 2s poll isn't running, or `FOR UPDATE SKIP LOCKED` contention.
+- Check `t_event_outbox.status`: a row stuck in `PENDING` past its `next_retry_at` means the dispatcher's `@Scheduled` 2s poll isn't running (4.9 起认领靠条件 UPDATE 的 `rowsAffected`, 不再用行锁).
 - Listener runs on `outboxExecutor` thread — `TenantContext` is empty there. If your listener touches tenant-scoped mappers, set `TenantContext.set(event.getTenantId())` first and clear in finally (see section 7).
+
+> **4.9 补充**:
+> - 事件没被投递 ⇒ 先看 `t_event_outbox` 行的 `status`: `PENDING` 说明没人认领
+>   (检查 `lumen.outbox.enabled` 是不是被关掉了 —— 它**只**关后台轮询, 手工调
+>   `dispatcher.dispatch()` 仍有效); `PROCESSING` 说明认领了但没记完账
+>   (进程崩了, 等回收任务, 阈值 `lumen.outbox.processing-timeout-ms`, 默认 120s);
+>   `DEAD_LETTER` 说明重试用尽了, 看 `last_error`。
+> - 事件被投递了**两次** ⇒ 检查是不是还有别的地方在 `publishEvent` ——
+>   4.9 起 `EventBus` 已经不直发了, 唯一的投递源是 dispatcher。
+> - `next_retry_at` 与 `NOW()` 混用会误判 —— 4.9 起 `next_retry_at` 的写侧与读侧
+>   **都是 JVM 时钟**, 只有回收任务的 `updated_at` 判龄用 DB 时钟。
+> - ⚠️ `next_retry_at` 列是 `DATETIME`（**秒精度**，无小数）⇒ 写入时 MySQL 会把带纳秒的
+>   `occurredAt` **四舍五入**到整秒 ⇒ 最坏情况这一行会比 `occurredAt` **晚 0.5 秒**才到期
+>   （生产上无所谓 —— 轮询周期是 2s；但**写单测时**必须自己把 `next_retry_at`
+>   拨到过去，否则会随机 flake —— 4.9 的 `OutboxDeliverySemanticsIT` 就踩过这个坑）。
 
 ---
 
@@ -902,7 +962,13 @@ Iteration 4.3 在 4.1/4.2 业务流程基础上落地末端计费 + 财务单据
 - **表达式沙箱**: Aviator 5.4.1 + 9 变量白名单（`weight` / `volume` / `distance` / `quantity` / `serviceLevel` / `customerTier` / `routeCode` / `pickupZone` / `deliveryZone`） + 操作符受限（无 `import` / 无类反射 / 无 method-call）+ 100ms hard timeout（`Future.get(100, MILLIS)`） + 10 个逃逸测试（脚本注入 / 死循环 / 重类型转换 / 内存耗尽等）。
 - **2 阶段计费**: `t_billing_accrual` 状态机 OPEN → LOCKED（finalize 由月度 cron 触发，4.3.3）→ `t_billing_invoice` DRAFT（手动开票）→ PENDING_L1 → L1_APPROVED → REJECTED（评论回 DRAFT）。
 - **单币种 CNY**: 4.3.1 仅 CNY；4.3.2 引入 USD + `t_exchange_rate` + `t_tax_rate` + 单据币种字段。
-- **幂等性**: `t_billing_event_log` 用 `(event_id)` UNIQUE KEY 防重复处理 outbox event（at-least-once → exactly-once-effective）。
+- **幂等性**: `t_billing_event_log` 用 `uk_event (tenant_id, source_event_id, deleted)` UNIQUE KEY 防重复处理 outbox event（at-least-once → **消费侧幂等**，不是 exactly-once，见 §7 的限制说明）。
+>
+> **4.9**: 重试用的是**同一行 outbox**（同一个 `eventId`）, 所以消费方可以靠
+> `eventId` 做幂等 —— 例如 `t_billing_accrual` 的
+> `UNIQUE KEY (tenant_id, source_event_id, business_type, deleted)` 会挡住重复提单。
+> 消费方**不要**自己再 new 一个 `eventId` 重投。
+
 - **审批可审计**: `t_billing_audit` 记录每次状态变更（前后 status + 操作人 + reason + timestamp），供 V28 加的 `error_msg` 字段补充失败原因。
 
 ### §15.3 模块与表结构 (V26 + V27 + V28 migrations)
@@ -913,7 +979,7 @@ Iteration 4.3 在 4.1/4.2 业务流程基础上落地末端计费 + 财务单据
 |----|---------|------|
 | `t_billing_rule` | 配置 | `rule_code` 唯一；`active` (V26) 起算；`version` 乐观锁；`expression` (TEXT) Aviator 脚本；状态机 DRAFT/ACTIVE/INACTIVE/ARCHIVED |
 | `t_billing_rule_item` | 子项 | `rule_id` FK；`variable_name` / `operator` / `threshold_value` / `fee_amount` 多条分段计费 |
-| `t_billing_event_log` | 日志 | `(event_id)` UNIQUE 防重复；`rule_id` FK；`event_payload` (JSON) + `computed_amount` + `status` (PROCESSED/SKIPPED/FAILED) |
+| `t_billing_event_log` | 日志 | `uk_event (tenant_id, source_event_id, deleted)` UNIQUE 防重复；`rule_id` FK；`event_payload` (JSON) + `computed_amount` + `status` (PROCESSED/SKIPPED/FAILED) |
 | `t_billing_accrual` | 计提 | `accrual_no` 业务编号唯一；`period_start/end`；`total_amount`；状态机 OPEN/LOCKED/REVERSED |
 | `t_billing_invoice` | 发票 | `invoice_no` 业务编号唯一；FK accrual；`status` (DRAFT/PENDING_L1/L1_APPROVED/REJECTED)；V28 新增 `error_msg` 列记失败原因 |
 | `t_billing_audit` | 审计 | 单条状态变更；`before_status` / `after_status` / `operator` / `reason` |
@@ -924,7 +990,7 @@ V26 主 schema + V27 补 5 条 `finance:*` 权限 + V28 给 `t_billing_invoice` 
 
 - **`BillingScriptEngine`** (`lumen-finance/.../engine/BillingScriptEngine.java`) — Aviator 5.4.1 包装；构造时 `addCustomFunction` 注册 9 变量 + 受限操作符；`evaluate(expression, env)` 包 `Future.get(100ms)` 抛 `BillingExpressionTimeoutException` (code 1002)；不命中白名单抛 `FinanceException` (code 1001)。
 - **`BillingRuleService`** (`lumen-finance/.../service/BillingRuleService.java`) — 4 endpoint（CRUD + activate/disable + version bump）；`@Transactional` 保证 `t_billing_rule` 与 `t_billing_rule_item` 同写；`@PreAuthorize("hasAuthority('finance:rule:*')")` 4 个权限点。
-- **`BillingEngineService`** (`lumen-finance/.../service/BillingEngineService.java`) — 订阅 `BusinessEventListener.processDeliveryOrder()`，按 `event.payload` 匹配 ACTIVE rules，逐条 evaluate → 写 `t_billing_event_log` (UNIQUE 幂等) + 累加到对应 accrual。
+- **`BillingEngineService`** (`lumen-finance/.../service/BillingEngineService.java`) — 由 `BusinessEventListener.onEvent(DomainEvent)` 订阅触发，按 `event.payload` 匹配 ACTIVE rules，逐条 evaluate → 写 `t_billing_event_log` (UNIQUE 幂等) + 累加到对应 accrual。
 - **`AccrualService`** (`lumen-finance/.../service/AccrualService.java`) — `finalize(period)`（OPEN→LOCKED，月度 cron 用）+ `release(accrualId)` 锁后才允许开票。
 - **`InvoiceService`** (`lumen-finance/.../service/InvoiceService.java`) — `submit` / `l1Approve` / `l1Reject`；reject 强制 `comment`；L1 通过后写 `t_billing_audit` + 改 status；并发审批用 `SELECT ... FOR UPDATE` 锁 invoice row。
 
@@ -932,8 +998,8 @@ V26 主 schema + V27 补 5 条 `finance:*` 权限 + V28 给 `t_billing_invoice` 
 
 | 事件方向 | 事件 | eventType | 模块边界 |
 |---------|------|----------|---------|
-| dispatch → finance | `DeliveryOrderCompletedEvent` | `delivery.order.completed` | 4.1 event SPI；finance `BusinessEventListener.processDeliveryOrder()` 消费 → 触发计费引擎 |
-| dispatch → finance | `DeliveryExceptionResolvedEvent` | `delivery.exception.resolved` | 4.1 event SPI；finance `BusinessEventListener.processExceptionResolution()` 消费 → 触发异常费用 |
+| dispatch → finance | `DeliveryOrderCompletedEvent` | `delivery.order.completed` | 4.1 event SPI；finance `BusinessEventListener.onEvent(DomainEvent)` 消费 → 触发计费引擎 |
+| dispatch → finance | `DeliveryExceptionResolvedEvent` | `delivery.exception.resolved` | 4.1 event SPI；finance `BusinessEventListener.onEvent(DomainEvent)` 消费 → 触发异常费用 |
 | wms → finance | `OutboundShippedEvent` | `outbound.shipped` | 3.0 event；finance 消费 → 开仓单 → 计费起点 |
 | finance (内) | `InvoiceApprovedEvent` | `invoice.approved` | 4.3.1 新增；finance 内部 audit/snapshot 用；4.3.3 推 ERP 用 |
 
