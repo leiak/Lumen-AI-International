@@ -278,6 +278,11 @@ class PortalFreightOrderControllerTest {
      * <b>不是</b>「引用同一」—— 将来 wither 改成 {@code new BigDecimal(...)} 重建，
      * 只要值与 scale 相同，这条断言<b>仍然成立</b>；只有 scale 变了才会转红。
      *
+     * <p><b>什么时候转红</b>（两件不同的事，别混）: ① <b>任一组件被写串位置，这里立刻转红</b>
+     * —— 哨兵 fixture 里同类型的组件值互不相同，位置一串，取到的值就跟着串 ⇒ 值不相等;
+     * ② 值与 scale 都对、但 {@code BigDecimal} 的 <b>scale</b> 变了 ⇒ 也转红
+     * （{@code equals()} 比 scale）。守的是「<b>值 + scale</b> 都没变」，不是「引用没变」。
+     *
      * @param except 被替换掉的那个组件名（这个组件由调用方自己断言）
      */
     private static void assertAllComponentsExceptPreserved(
