@@ -121,8 +121,10 @@ public abstract class IntegrationBase {
     static final GenericContainer<?> REDIS;
     static {
         // 把 JVM 默认时区设成 UTC，对齐 testcontainers MySQL 容器（默认 UTC）。
-        // 这样 DomainEvent.occurredAt (LocalDateTime.now()) 与 MySQL NOW() 都用 UTC，
-        // OutboxDispatcher 的 `next_retry_at <= NOW()` 才能匹配刚插入的行。
+        // 这样 DomainEvent.occurredAt (LocalDateTime.now()) 与 MySQL NOW() 都用 UTC。
+        // 4.9 起 OutboxDispatcher 的候选查询是 `next_retry_at <= #{now}`（JVM 时钟），
+        // 本来就与 DB 时钟无关；但保持 JVM = UTC 也让「回收任务用 DB 时钟判龄」
+        // 这条链路在两台机器上看到的时长一致。
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
 
         if (REUSE_CONTAINERS) {

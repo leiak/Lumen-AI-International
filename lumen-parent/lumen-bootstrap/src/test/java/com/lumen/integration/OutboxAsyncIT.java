@@ -11,6 +11,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -29,24 +30,22 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   <li>{@link #asyncListenerReceivesAfterCommit_viaOutboxDispatcher} —
  *       事务提交一行 outbox → {@link OutboxDispatcher#dispatch}（或后台
  *       {@code @Scheduled} 轮询）拾取该行并通过 {@code ApplicationEventPublisher}
- *       重新发布事件，{@link OutboxAsyncListener}（@Async on outboxExecutor）
- *       异步收到事件。</li>
+ *       重新发布事件，{@link OutboxAsyncListener}（自己 executor.execute 到
+ *       outboxExecutor）异步收到事件。</li>
  * </ol>
  *
  * <p>注意点：
  * <ul>
- *   <li>{@link com.lumen.extension.outbox.DefaultEventBus#publish} 末尾会
- *       同步调用一次 {@code ApplicationEventPublisher.publishEvent}（同模块消费
- *       入口），这同样会通过 async 代理提交到 {@code outboxExecutor} 并触发
- *       本测试里的 @Async @EventListener —— 同步派发的 async 任务通常会在
- *       几十毫秒内完成；测试通过 sleep 等待 + clear() 把"sync-publish 副作用"
- *       清掉，只断言"之后 dispatcher 路径上又新增了事件"。</li>
+ *   <li>4.9 起 {@link com.lumen.extension.outbox.DefaultEventBus#publish}
+ *       <b>不再直发</b> ⇒ publish 路径上没有任何投递, 「sync-publish 副作用」
+ *       不复存在; 后台 {@code @Scheduled} poller 也被
+ *       {@code lumen.outbox.enabled=false} 关掉 ⇒ <b>投递源唯一</b>。</li>
  *   <li>{@code EventBus.publish} 是 {@code @Transactional(MANDATORY)}，必须用
  *       {@link TransactionTemplate} 包一层显式事务。</li>
- *   <li>本测试无法严格断言 received.size() == 1：{@code OutboxDispatcher} 是
- *       {@code @Scheduled(fixedDelayString = "2000")} 也会并发轮询，理论上
- *       可能与本测试手动 {@code dispatcher.dispatch()} 各投递一次。测试断言
- *       "至少 1 条来自 dispatcher 路径的事件 + 事件 countryId 匹配" 即可。</li>
+ *   <li>4.9 起后台 @Scheduled poller 被 {@code lumen.outbox.enabled=false} 关掉,
+ *       且 EventBus 不再直发 ⇒ 投递源唯一 ⇒ 本测试可以严格断言「恰好 1 条」。
+ *       （{@link OutboxAsyncListener} 自己往线程池提交消费动作，所以 dispatcher
+ *       返回时列表可能还没更新 —— 用例里用有界轮询等它。）</li>
  *   <li>{@link OutboxAsyncListener} 走顶层 {@code @Component} + {@code @Import}
  *       模式（与 {@link OutboxTestListener} 一致），避开 static nested
  *       {@code @Component} 在 @SpringBootTest 里 @EventListener 偶发漏注册的
@@ -62,6 +61,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code @EnableAsync}，所以异步能力始终可用。
  */
 @Import(OutboxAsyncListener.class)
+@TestPropertySource(properties = "lumen.outbox.enabled=false")
 class OutboxAsyncIT extends IntegrationBase {
 
     @Autowired EventBus eventBus;
@@ -116,18 +116,15 @@ class OutboxAsyncIT extends IntegrationBase {
                     .as("outbox row must not exist after rollback")
                     .isEmpty();
 
-            // 2) 等 DefaultEventBus.publish() 末尾同步 publishEvent 触发的
-            //    async 副作用跑完（最多几十毫秒），然后 clear。
-            //    然后手动触发 dispatcher —— dispatcher 路径上没有 row，不会投递。
-            Thread.sleep(500);
-            listener.clear();
-
+            // 2) 4.9: EventBus.publish 不再直发 ⇒ publish 路径上没有任何投递,
+            //    不需要等 async 副作用再 clear。直接手工 dispatch ——
+            //    dispatcher 路径上没有 row (事务回滚了), 不会投递。
             dispatcher.dispatch();
             Thread.sleep(300);
 
-            // 3) dispatcher 路径上没有 row，所以 listener 不应该再收到
-            //    来自 dispatcher 路径的任何事件（sync-publish 副作用已被 clear
-            //    抹掉）。
+            // 3) dispatcher 路径上没有 row（事务回滚了）⇒ listener 不会收到任何事件。
+            //    4.9 起 EventBus.publish 不再直发 ⇒ publish 路径上本来就没有投递，
+            //    「sync-publish 副作用」这个概念已不复存在。
             assertThat(listener.getReceived())
                     .as("dispatcher path must not deliver any event when the outbox row was rolled back")
                     .isEmpty();
@@ -147,13 +144,12 @@ class OutboxAsyncIT extends IntegrationBase {
                     eventBus.publish(new CountryStateChangedEvent(1L, 401L, "DRAFT", "ACTIVE", 1L))
             );
 
-            // 2) 复用模式下背景 @Scheduled poller 可能在我们 dispatch 之前就把
-            //    行处理了 —— listener 已经收到过；不强制 clear，让 dispatcher
-            //    路径的事件叠加进来。最后按 countryId 过滤断言。
-            Thread.sleep(500);
+            // 2) 4.9: 后台 @Scheduled poller 被 lumen.outbox.enabled=false 关掉
+            //    ⇒ 行只会被下面的手工 dispatch 投递一次。
 
-            // 3) 手动触发 dispatcher（绕开 @Scheduled 的 2s 轮询）；循环重试
-            //    避免与 FOR UPDATE SKIP LOCKED 偶发争用。
+            // 3) 手动触发 dispatcher（绕开 @Scheduled 的 2s 轮询）；循环重试是因为
+            //    t_event_outbox 是所有 IT 共享的表，别处留下的到期行可能挤占候选批次
+            //    （4.9 的认领是条件 UPDATE，不再有 FOR UPDATE SKIP LOCKED 的行锁争用）。
             for (int i = 0; i < 10; i++) {
                 dispatcher.dispatch();
                 long mine = listener.getReceived().stream()
@@ -167,12 +163,15 @@ class OutboxAsyncIT extends IntegrationBase {
             // 4) 至少收到 1 条来自 dispatcher 路径的事件，且 countryId 匹配。
             //    （不严格 == 1 的原因见类注释 —— @Scheduled 轮询与手动 dispatch
             //    可能各投递一次。）
-            assertThat(listener.getReceived())
-                    .as("async listener must receive at least 1 event from dispatcher path")
-                    .isNotEmpty();
-            assertThat(listener.getReceived())
-                    .as("all delivered events must carry the dispatched aggregateId=401")
-                    .allSatisfy(e -> assertThat(e.getCountryId()).isEqualTo(401L));
+            // OutboxAsyncListener 自己把消费动作提交到线程池 ⇒ dispatcher 返回时
+            // 列表可能还没更新 ⇒ 上面那个循环已经等到收到了才 break。
+            List<com.lumen.extension.outbox.events.CountryStateChangedEvent> mine =
+                    listener.getReceived().stream()
+                            .filter(e -> e.getCountryId().equals(401L))
+                            .toList();
+            assertThat(mine)
+                    .as("dispatcher 必须把 countryId=401 恰好投递一次")
+                    .hasSize(1);
         } finally {
             TenantContext.clear();
         }

@@ -12,6 +12,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -27,6 +28,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  *    ApplicationEventPublisher 重新发布，{@link OutboxTestListener} 收到事件
  * 3. dispatcher 把该行标记为 DONE
  *
+ * <p>4.9 起后台轮询被 {@code lumen.outbox.enabled=false} 关掉 ⇒ 本测试的投递
+ * 100% 来自手工 {@code dispatch()}，没有第二个投递源。
+ *
  * 因为 {@code DefaultEventBus.publish} 是 {@code @Transactional(propagation = MANDATORY)}，
  * 这里用 {@link TransactionTemplate} 包一层显式事务，事务提交后 selectList 才能看到该行。
  *
@@ -34,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code @Component} 在 @SpringBootTest 上下文里事件未被 @EventListener 投递的边角问题。
  */
 @Import(OutboxTestListener.class)
+@TestPropertySource(properties = "lumen.outbox.enabled=false")
 class OutboxProducerConsumerIT extends IntegrationBase {
 
     @Autowired EventBus eventBus;
@@ -69,22 +74,22 @@ class OutboxProducerConsumerIT extends IntegrationBase {
             assertThat(rows).hasSize(1);
             assertThat(rows.get(0).getStatus()).isEqualTo(OutboxStatus.PENDING.name());
 
-            // 清掉 publish 路径上同步派发的事件（DefaultEventBus.publish 末尾会
-            // publisher.publishEvent 一次同模块消费），下面只校验 dispatcher 路径
-            // 重新发布的事件。
-            listener.clear();
+            // 4.9: EventBus.publish 不再直发 ⇒ publish 路径上没有任何投递,
+            // 不需要 (也没有意义) 再 clear 一次。
 
-            // 2) 手动触发一次 dispatcher（绕开 @Scheduled 轮询）。
-            // 这里最多重试 5 次，避免与后台 @Scheduled 调度线程在 FOR UPDATE
-            // SKIP LOCKED 上的偶发争用导致本测试线程拿到空 batch。
+            // 2) 手动触发一次 dispatcher。
+            //    4.9 起后台 @Scheduled poller 已关掉 ⇒ 没有第二个投递源。
+            //    仍保留重试循环：t_event_outbox 是所有 IT 共享的表, 候选查询是
+            //    ORDER BY next_retry_at, id LIMIT 50, 别的 IT 留下的到期行可能把我们的行挤出
+            //    这一批。窗口从 5×50ms 放宽到 10×200ms（规格 §五 要求）。
             EventOutbox row = null;
-            for (int i = 0; i < 5; i++) {
+            for (int i = 0; i < 10; i++) {
                 dispatcher.dispatch();
                 row = outboxMapper.selectById(rows.get(0).getId());
                 if (row.getStatus().equals(OutboxStatus.DONE.name())) {
                     break;
                 }
-                try { Thread.sleep(50); } catch (InterruptedException ignored) {
+                try { Thread.sleep(200); } catch (InterruptedException ignored) {
                     Thread.currentThread().interrupt();
                 }
             }
@@ -93,11 +98,17 @@ class OutboxProducerConsumerIT extends IntegrationBase {
             assertThat(row).isNotNull();
             assertThat(row.getStatus()).isEqualTo(OutboxStatus.DONE.name());
 
-            // 4) OutboxTestListener 收到了 1 个事件，newState=ACTIVE
-            assertThat(listener.getReceived()).hasSize(1);
-            assertThat(listener.getReceived().get(0).getNewState()).isEqualTo("ACTIVE");
-            assertThat(listener.getReceived().get(0).getCountryId()).isEqualTo(countryId);
-            assertThat(listener.getReceived().get(0).getOldState()).isEqualTo("DRAFT");
+            // 4) 我们的 countryId 恰好被投递 1 次 (只数自己的 —— outbox 表是所有 IT 共享的,
+            //    手工 dispatch 会把别的 IT 留下的 PENDING 行也捞出来消费)。
+            List<com.lumen.extension.outbox.events.CountryStateChangedEvent> mine =
+                    listener.getReceived().stream()
+                            .filter(e -> e.getCountryId().equals(countryId))
+                            .toList();
+            assertThat(mine)
+                    .as("dispatcher 必须把这个 countryId 恰好投递一次")
+                    .hasSize(1);
+            assertThat(mine.get(0).getNewState()).isEqualTo("ACTIVE");
+            assertThat(mine.get(0).getOldState()).isEqualTo("DRAFT");
         } finally {
             TenantContext.clear();
         }

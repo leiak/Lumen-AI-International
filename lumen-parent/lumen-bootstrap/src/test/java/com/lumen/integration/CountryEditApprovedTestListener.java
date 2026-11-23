@@ -14,7 +14,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
  *
  * <p>本测试只关心"事件有没有被 outbox dispatcher 投递到 ApplicationContext"，
  * 实际把变更应用到 sys_country 的工作由生产代码
- * {@code CountryEditApprovedListener} 完成（也是 @Async 跑的）。
+ * {@code CountryEditApprovedListener} 完成（4.9 起它不再带 {@code @Async} ——
+ * 由 dispatcher 在 outboxExecutor 线程里同步调用）。
  */
 @Component
 public class CountryEditApprovedTestListener {

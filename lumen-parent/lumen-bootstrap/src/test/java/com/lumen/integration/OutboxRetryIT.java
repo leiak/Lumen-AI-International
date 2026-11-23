@@ -12,6 +12,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -35,6 +36,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * @EventListener 投递的边角问题（同 Task 7 在 commit fdd65d0 的修复）。
  */
 @Import(OutboxRetryFailingListener.class)
+@TestPropertySource(properties = "lumen.outbox.enabled=false")
 class OutboxRetryIT extends IntegrationBase {
 
     @Autowired EventBus eventBus;
@@ -48,10 +50,10 @@ class OutboxRetryIT extends IntegrationBase {
         // 多租户拦截器要求查询时 tenant_id 等于 TenantContext，这里事件 tenantId=1L
         TenantContext.set(1L);
         try {
-            // 1) 默认让监听器"不抛"，以便 publish 路径上的同步派发（DefaultEventBus.publish
-            //    末尾会 publisher.publishEvent）不会把事务 rollback 掉 —— 如果这里
-            //    直接 setShouldFail(true)，事务在 insert outbox 行之后会被 listener 异常
-            //    打断，selectList 就查不到任何行。
+            // 1) 默认让监听器"不抛"。4.9 起 EventBus.publish 不再直发 ⇒ publish
+            //    路径上**没有任何投递**, 事务不会被 listener 异常打断。
+            //    （4.9 之前必须先 setShouldFail(false)，否则 publish 末尾的同步
+            //    publishEvent 会抛异常，把刚 insert 的 outbox 行一起 rollback 掉。）
             failingListener.setShouldFail(false);
             failingListener.setCallCount(0);
 
@@ -65,12 +67,11 @@ class OutboxRetryIT extends IntegrationBase {
                     eventBus.publish(new CountryStateChangedEvent(1L, countryId, "DRAFT", "ACTIVE", 1L))
             );
 
-            // 2.5) 【复用模式 race fix】立刻把 nextRetryAt 推到 +1h，**锁住**这一行
-            //     让 background @Scheduled poller（2s 间隔）在我们 step 3
-            //     setShouldFail(true) 之前看不到它。否则 race：poller 抢跑消费
-            //     （shouldFail=false 时正常消费）→ 行 status=DONE → manual dispatch
-            //     永远找不到行 → test fail（永远查不到 DEAD_LETTER）。
-            //     step 5 的 dispatch 循环每次会显式拉回 nextRetryAt 再 dispatch。
+            // 2.5) 立刻把 nextRetryAt 推到 +1h，**锁住**这一行。
+            //     4.9 起后台 @Scheduled poller 被 lumen.outbox.enabled=false 关掉，
+            //     这一步不再是为了躲 poller，而是保证「只有下面的手工 dispatch
+            //     能碰到这一行」⇒ 重试次数完全由本测试驱动。
+            //     （step 5 的 dispatch 循环每次会显式拉回 nextRetryAt 再 dispatch。）
             List<EventOutbox> justInsertedRows = outboxMapper.selectList(
                     new LambdaQueryWrapper<EventOutbox>().eq(EventOutbox::getAggregateId, String.valueOf(countryId))
             );
@@ -79,13 +80,16 @@ class OutboxRetryIT extends IntegrationBase {
             justInserted.setNextRetryAt(LocalDateTime.now().plusHours(1));
             outboxMapper.updateById(justInserted);
 
-            // 3) 进入重试阶段：清掉 publish 路径同步派发留下的副作用，再打开失败模式
+            // 3) 进入重试阶段：重置调用计数，再打开失败模式。
+            //    4.9 起 EventBus.publish 不再直发 ⇒ publish 路径上**没有任何投递**
+            //    ⇒ 没有「publish 路径留下的副作用」要清；这里重置的是调用计数本身
+            //    （保留这一行是为了让用例不依赖前面发生过几次消费）。
             failingListener.setCallCount(0);
             failingListener.setShouldFail(true);
 
             Long rowId = justInserted.getId();
 
-            // 5) 循环派发：每次失败后把 nextRetryAt 拉回到过去，让下次 lockPendingBatch
+            // 5) 循环派发：每次失败后把 nextRetryAt 拉回到过去，让下次 selectPendingBatch
             //    能立即拿到（默认 30s/120s/600s 后才重试，测试里等不起）。
             //    最多循环 4 次：1 → retryCount=1 (still PENDING)；
             //                    2 → retryCount=2 (still PENDING)；
@@ -153,11 +157,9 @@ class OutboxRetryIT extends IntegrationBase {
             TransactionTemplate tx = new TransactionTemplate(txManager);
             tx.executeWithoutResult(s -> outboxMapper.insert(row));
 
-            // 【复用模式 race fix】立刻把 nextRetryAt 推到 +1h，锁住这一行不让
-            // background @Scheduled poller 抢跑（race：poller 先 claim → 抛
-            // IllegalArgumentException → retryCount=1, status=PENDING →
-            // 我们的 manual dispatch 之后跑时 retryCount 已被 poller 改过，
-            // 最后状态可能仍 DEAD_LETTER，但 retryCount 计数不稳定）。
+            // 立刻把 nextRetryAt 推到 +1h，锁住这一行。
+            // 4.9 起后台 poller 已关掉 ⇒ 这里的重试只由本测试的 dispatch 驱动，
+            // retryCount 计数稳定（4.9 之前会被 poller 抢跑改掉）。
             EventOutbox inserted = outboxMapper.selectById(row.getId());
             inserted.setNextRetryAt(LocalDateTime.now().plusHours(1));
             outboxMapper.updateById(inserted);

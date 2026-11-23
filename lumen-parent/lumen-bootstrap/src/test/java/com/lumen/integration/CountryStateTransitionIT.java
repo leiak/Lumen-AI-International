@@ -13,6 +13,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -48,6 +49,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * 偶发漏注册。
  */
 @Import(CountryStateChangeListener.class)
+@TestPropertySource(properties = "lumen.outbox.enabled=false")
 class CountryStateTransitionIT extends IntegrationBase {
 
     @Autowired SysCountryService countryService;
@@ -114,11 +116,10 @@ class CountryStateTransitionIT extends IntegrationBase {
             row.setNextRetryAt(java.time.LocalDateTime.now().minusSeconds(1));
             outboxMapper.updateById(row);
 
-            // 强制 dispatch 一次，绕开 @Scheduled 2s 轮询。
-            // listener.clear() 在 publish 路径上的 DefaultEventBus.publish 同步事件已清掉。
-            listener.clear();
-            TransactionTemplate tx = new TransactionTemplate(txManager);
-            tx.executeWithoutResult(status -> dispatcher.dispatch());
+            // 强制 dispatch 一次。4.9 起后台 @Scheduled poller 被
+            // lumen.outbox.enabled=false 关掉 ⇒ 只有这一次投递。
+            // EventBus 也不再直发 ⇒ publish 路径上没有投递, 不需要 clear。
+            dispatcher.dispatch();
 
             // listener 是顶层 @Component 被 Spring 全局共享，其他 IT 也可能写入 outbox
             // 并经 dispatcher 路径派发到本 listener —— 我们只过滤出当前 country 的事件断言。
@@ -126,8 +127,8 @@ class CountryStateTransitionIT extends IntegrationBase {
                     .filter(e -> e.getCountryId().equals(c.getId()))
                     .toList();
             assertThat(mineEvents)
-                    .as("dispatcher path must deliver at least 1 event for this country")
-                    .isNotEmpty();
+                    .as("dispatcher path must deliver exactly 1 event for this country")
+                    .hasSize(1);
             assertThat(mineEvents)
                     .anySatisfy(e -> {
                         assertThat(e.getOldState()).isEqualTo("DRAFT");

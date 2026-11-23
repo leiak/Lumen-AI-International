@@ -158,12 +158,14 @@ class CsCrossModuleIT extends IntegrationBase {
         EventOutbox outbox = outboxes.get(0);
         assertThat(outbox.getPayload()).contains("\"newHandlerUsername\"", "system_200999_L2");
 
-        // 2) 手动触发 dispatcher (避免 @Scheduled 2s 轮询等待) + listener 异步消费
+        // 2) 手动触发 dispatcher (避免 @Scheduled 2s 轮询等待) + listener 消费
         //    Dispatcher 路径: outbox → parseEvent → ApplicationEventPublisher →
-        //    @EventListener @Async("outboxExecutor") → handler 更新.
+        //    @EventListener (4.9 起不再带 @Async, 在 dispatcher 的 outboxExecutor
+        //    线程里同步调用) → handler 更新.
         triggerDispatcherUntilStatusDone(outbox.getId(), 10);
 
-        // 3) 等待异步 listener 完成 (listener 在 outboxExecutor 异步跑)
+        // 3) 等 listener 把 handler 更新掉 (消费跑在 dispatcher 的线程上, 与本测试
+        //    线程并发 ⇒ 仍要等)
         Awaitility.await()
             .atMost(Duration.ofSeconds(15))
             .pollInterval(Duration.ofMillis(200))

@@ -14,6 +14,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -62,6 +63,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * </ul>
  */
 @Import(CountryEditApprovedTestListener.class)
+@TestPropertySource(properties = "lumen.outbox.enabled=false")
 class ApprovalFlowIT extends IntegrationBase {
 
     @Autowired ApprovalService approvalService;
@@ -112,8 +114,9 @@ class ApprovalFlowIT extends IntegrationBase {
             testListener.clear();
             new TransactionTemplate(txManager).executeWithoutResult(s -> dispatcher.dispatch());
 
-            // 等测试 listener 收到事件（生产 listener @Async on outboxExecutor 也并行执行，
-            // 所以这里 received 与实际 country 更新大致同时发生）
+            // 等测试 listener 收到事件。4.9 起生产 listener 不再带 @Async ——
+            // 它由 dispatcher 在 outboxExecutor 线程里同步调用 ⇒ 这个有界轮询
+            // 通常第一轮就过。
             long start = System.currentTimeMillis();
             while (testListener.getReceived().isEmpty()
                     && System.currentTimeMillis() - start < 5_000) {

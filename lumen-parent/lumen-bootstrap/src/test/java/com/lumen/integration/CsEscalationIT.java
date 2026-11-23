@@ -48,21 +48,24 @@ import static org.assertj.core.api.Assertions.fail;
  * {@code lumen.cs.scan-tenants} 让 {@code com.lumen.cs.service.impl.EscalationServiceImpl}
  * 只扫这个 tenant — 这样测试间不会互相干扰 (即使其他 IT 留 OPEN 工单在 tenant 1).
  *
- * <p><b>异步派发链路在本 IT 里是真实跑着的</b> (4.7 收尾修复时核实的事实,
- * 早先"IT 不依赖 dispatcher 异步链路"的说法已被证伪):
+ * <p><b>4.9 起：投递路径唯一</b>（本 IT <b>故意保留</b>后台 poller ——
+ * 它要验的就是后台链路；4.7 收尾时核实过的「IT 依赖 dispatcher 异步链路」
+ * 这个事实仍然成立）：
  * <ul>
- *   <li>{@code DefaultEventBus.publish} 写 {@code t_event_outbox} 一行 PENDING 之后
- *       <b>直接</b> {@code publisher.publishEvent(event)} (同模块同步消费);</li>
- *   <li>{@code OutboxDispatcher.dispatch} 随后又把那条 PENDING 行捞出来
- *       ({@code FOR UPDATE SKIP LOCKED}) <b>再</b> publish 一次 ⇒
- *       <b>同一个事件被消费两次</b> (产品级既有缺陷, 本轮只登记不修,
- *       见 4.7 spec 风险表);</li>
- *   <li>{@code ExceptionEscalatedEventListener} ({@code @EventListener @Async("outboxExecutor")})
- *       每次消费都会把 {@code wms_delivery_exception.handler} 改回
+ *   <li>{@code DefaultEventBus.publish} <b>只写</b> {@code t_event_outbox} 一行 PENDING，
+ *       <b>不再直发</b> —— 4.9 删掉了 publish 末尾那次 {@code publishEvent}
+ *       （4.7 登记的「同一个事件被消费两次」缺陷到此修掉）;</li>
+ *   <li>唯一投递源是 {@code OutboxDispatcher}：选候选 → <b>条件 UPDATE 认领</b>
+ *       （{@code UPDATE ... WHERE status='PENDING'}，靠 {@code rowsAffected} 判归属
+ *       —— 不再用 4.8 那把行锁）→ 消费 + 记账;</li>
+ *   <li>{@code ExceptionEscalatedEventListener} 在 dispatcher 的
+ *       {@code outboxExecutor} 线程 + 独立事务里被<b>同步</b>调用
+ *       （4.9 去掉了它自己的 {@code @Async}）⇒ 每次消费都会把
+ *       {@code wms_delivery_exception.handler} 改回
  *       {@code pickUserForLevel} 生成的 {@code system_{tenant}_{level}}.</li>
  * </ul>
  * 所以本 IT 里"把 handler 改成 cs_supervisor/cs_manager 来模拟升级"这一步
- * 必须与那条异步写赛跑 — 见 {@link #updateExceptionHandler(long, String)}.
+ * 必须与那条后台写赛跑 — 见 {@link #updateExceptionHandler(long, String)}.
  */
 @DisplayName("SLA 升级集成测试")
 @TestPropertySource(properties = "lumen.cs.scan-tenants=100999")
@@ -86,8 +89,8 @@ class CsEscalationIT extends IntegrationBase {
      * handler 观察窗口 (ms): handler 必须在整个窗口内始终等于目标值, 才算「稳住了」.
      *
      * <p>取 3000ms 是为了盖住 {@code OutboxDispatcher} 的一个轮询周期
-     * ({@code lumen.outbox.poll-interval-ms}, 默认 2000ms) + 异步 listener
-     * ({@code @Async("outboxExecutor")}) 的调度延迟.
+     * ({@code lumen.outbox.poll-interval-ms}, 默认 2000ms) + listener 在
+     * {@code outboxExecutor} 线程上的调度延迟.
      */
     private static final long HANDLER_STABILITY_WINDOW_MS = 3_000L;
 
@@ -267,7 +270,8 @@ class CsEscalationIT extends IntegrationBase {
 
         // 模拟 dispatch 侧把 handler 升级成 "cs_supervisor_X" → inferLevel = L2.
         // 注意: 这里必须用 updateExceptionHandler (写完并等它稳得住), 不能用一次性
-        // updateById —— 异步的 ExceptionEscalatedEventListener 会并发改同一行
+        // updateById —— ExceptionEscalatedEventListener 跑在 dispatcher 的
+        // outboxExecutor 线程上, 会并发改同一行
         // (详见 updateExceptionHandler 的 javadoc).
         updateExceptionHandler(exId, "cs_supervisor_42");
 
@@ -317,12 +321,11 @@ class CsEscalationIT extends IntegrationBase {
         // 重要: outbox 也只应该有 1 行 —— 因为 OutboxDispatcher 不按 eventId 去重,
         // 多写一行就会多派发一次。
         //
-        // 但**别把这行断言读成「handler 只会被更新一次」** —— 4.7 收尾实测:
-        // 即使只有 1 行 outbox, handler 也会被写 **2** 次
-        // (DefaultEventBus.publish 写完 outbox 行就直发一次, OutboxDispatcher
-        //  随后把同一行捞出来再发一次) ⇒ 事件被消费两次。
-        // 那是**产品级既有缺陷**, 本轮只登记不修 (见 4.7 spec §九·(b));
-        // 本 IT 之所以能绿, 是因为它压根不断言 handler 被写了几次。
+        // 4.9 起这行断言**可以**读成「listener 只会被调用一次」——
+        // DefaultEventBus.publish 不再直发, 事件的**唯一**投递路径是 OutboxDispatcher,
+        // 而认领是排他的 (条件 UPDATE 的 rowsAffected 判据) ⇒ 同一行只会被消费一次。
+        // (4.9 之前 EventBus 直发 + Dispatcher 再发 ⇒ 同一行被消费两次,
+        //  那是 4.7 登记的产品级缺陷, 4.9 已修。)
         List<EventOutbox> outboxes = outboxMapper.selectList(new LambdaQueryWrapper<EventOutbox>()
             .eq(EventOutbox::getEventType, "exception.escalated")
             .eq(EventOutbox::getAggregateId, String.valueOf(exId)));
@@ -382,8 +385,9 @@ class CsEscalationIT extends IntegrationBase {
      *
      * <p><b>为什么不能直接 {@code updateById}</b> (4.7 收尾修复时核实的事实):
      * <ul>
-     *   <li>{@code ExceptionEscalatedEventListener} 是 {@code @EventListener @Async("outboxExecutor")},
-     *       在<b>同一个 JVM</b> 里真实地跑着 — 它把 handler 改回
+     *   <li>{@code ExceptionEscalatedEventListener} 在<b>同一个 JVM</b> 里真实地跑着
+     *       （4.9 起它不再自己带 {@code @Async}，而是由 dispatcher 在
+     *       {@code outboxExecutor} 线程 + 独立事务里<b>同步</b>调用）—— 它把 handler 改回
      *       {@code EscalationServiceImpl.pickUserForLevel} 生成的
      *       {@code system_{tenant}_{level}};</li>
      *   <li>它用的是 {@code updateById} (乐观锁 {@code WHERE id=? AND version=?}).
@@ -392,9 +396,10 @@ class CsEscalationIT extends IntegrationBase {
      *       {@code system_100999_L2} ⇒ {@code inferLevel} 判成 L1 ⇒ 第三次 scan
      *       升不到 L3 ⇒ 用例间歇性失败 (整包 bootstrap IT 里复现过; 单独跑本类不容易
      *       撞上 —— 竞态窗口只有几毫秒, 而 OutboxDispatcher 的轮询周期是 2s);</li>
-     *   <li>另一个既有缺陷: {@code DefaultEventBus.publish} 直发 +
+     *   <li>4.7 登记的另一个既有缺陷 —— {@code DefaultEventBus.publish} 直发 +
      *       {@code OutboxDispatcher} 再发 ⇒ 同一个事件被消费两次 ⇒ listener 写两遍
-     *       handler. 这是<b>产品级缺陷, 本轮只登记不修</b> (4.7 spec 风险表).</li>
+     *       handler —— <b>4.9 已修</b>（publish 不再直发 ⇒ 投递路径唯一，
+     *       认领是排他的 ⇒ 同一行只会被消费一次）.</li>
      * </ul>
      *
      * <p>本方法的语义 = 「写进去 + 等它稳得住 + 回读断言」:
@@ -434,7 +439,7 @@ class CsEscalationIT extends IntegrationBase {
         }
         fail(String.format(
             "无法把 exception %d 的 handler 稳定成 %s: %d ms 内尝试了 %d 次, 最后一次读到的值是 %s. "
-            + "(异步的 ExceptionEscalatedEventListener 会把 handler 改回 system_{tenant}_{level})",
+            + "(ExceptionEscalatedEventListener 跑在 outboxExecutor 线程上, 会把 handler 改回 system_{tenant}_{level})",
             id, handler, HANDLER_STABLE_TIMEOUT_MS, attempts, lastSeen));
     }
 
@@ -449,8 +454,12 @@ class CsEscalationIT extends IntegrationBase {
             List<EventOutbox> rows = outboxMapper.selectList(new LambdaQueryWrapper<EventOutbox>()
                 .eq(EventOutbox::getEventType, "exception.escalated")
                 .eq(EventOutbox::getAggregateId, String.valueOf(id)));
-            boolean pending = rows.stream().anyMatch(r -> "PENDING".equals(r.getStatus()));
-            if (!pending) {
+            // 4.9: dispatcher 认领后会把行推进到 PROCESSING，消费完成才标 DONE。
+            //      所以「还在飞」的判据是 PENDING **或** PROCESSING ——
+            //      只看 PENDING 会在消费还没做完时就以为派发完了 ⇒ 竞态。
+            boolean inFlight = rows.stream().anyMatch(r ->
+                    "PENDING".equals(r.getStatus()) || "PROCESSING".equals(r.getStatus()));
+            if (!inFlight) {
                 return;
             }
             sleep(HANDLER_POLL_INTERVAL_MS);

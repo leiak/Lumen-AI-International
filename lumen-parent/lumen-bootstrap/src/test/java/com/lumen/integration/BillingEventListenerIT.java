@@ -32,7 +32,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * BusinessEventListener 端到端集成测试 (Iteration 4.3.1, PR3-T3.2).
  *
  * <p>真实 MySQL (testcontainers) + 真实 Spring 上下文. 通过 {@link ApplicationEventPublisher}
- * 注入一个 DeliveryOrderStateChangedEvent → 走 outbox listener (异步 outboxExecutor) →
+ * 注入一个 DeliveryOrderStateChangedEvent → 走 outbox listener (4.9 起 listener 不再带
+ * {@code @Async}, 由 dispatcher 在 outboxExecutor 线程里同步调用) →
  * 触发 BillingEngineService.accrue → 写 event_log + accrual.
  *
  * <p>核心场景:
@@ -144,7 +145,9 @@ class BillingEventListenerIT extends IntegrationBase {
 
         // 5. 重发同 eventId (DomainEvent.eventId 由 UUID 生成, 同一 instance 即同一 id) — 幂等校验
         // 注意: DomainEvent.eventId 是 final, 同一对象重发 eventId 不变 → 应被 event_log UNIQUE 拦截.
-        // 但因为 listener @Async 用同一对象引用, eventId 仍是原始 UUID.
+        // 4.9 起 listener 不再带 @Async ⇒ 这次 publishEvent 是**同步**调用 ⇒
+        // accrue 里 event_log 的 UNIQUE 冲突被 catch 成一行 log.info 后 return null,
+        // 不会抛到这里。（同一对象引用 ⇒ eventId 仍是原始 UUID。）
         publisher.publishEvent(event);
 
         // 等第二波 listener 处理 (即使会被 skip) — Awaitility 比 Thread.sleep 稳, 避免假阴性.

@@ -22,8 +22,9 @@ import static org.awaitility.Awaitility.await;
  * 调 {@code BillingEngineService.accrue} → 写 {@code t_billing_accrual}
  * (business_type='ORDER', business_id=委托单 id)。
  *
- * <p><b>listener 是 {@code @Async("outboxExecutor")}</b> —— 所以断言必须 await,
- * 不能同步查完就断言 (那样会偶发红)。
+ * <p><b>listener 跑在 dispatcher 的 {@code outboxExecutor} 线程上</b>
+ * （4.9 起 listener 本身不再带 {@code @Async}）—— 相对于本测试线程仍是异步的
+ * ⇒ 断言必须 await, 不能同步查完就断言 (那样会偶发红)。
  *
  * <p><b>「未交付就不提单」这条为什么不能直接 {@code untilAsserted(断言 0)}</b> ——
  * 那样会**立刻通过**, 是假绿: 断言「提单数 = 0」在 listener 还没跑到时也成立,
