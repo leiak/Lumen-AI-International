@@ -393,7 +393,8 @@ docs/
 > = 400_002）属于「规则求值失败」**
 > —— 它同样会写 OPEN_FAILED 取证行占住唯一键 ⇒ **重试修不了**。
 > （本节说的「超时」若指 dispatch 的行级预算 `dispatchTimeoutMs`，那是另一回事 ——
-> 那个超时**只在「一次都没跑」那一支不烧** `retry_count`，见上面的四种结局。）
+> 那个超时**只有「一次都没跑」那一支不递增** `retry_count`；**跑了且失败**那一支照常记一次失败
+> （烧 `max_retries` 预算），**不理会中断**那一支留给回收器判龄后回收时 +1。）
 
 - **C2 — 状态机配置化** (`lumen-extension/state/`)：`t_state_transition` 表 + Caffeine 30s TTL 缓存 + `StateMachineEngine.assertTransition`。SysCountry 已迁移至此模式。
 - **C4 — 审批流** (`lumen-extension/approval/`)：`t_approval_record` + yml 配置 `lumen.approval.chains` 路由 + 单级审批 service。SysCountry edit 提交审批 → SUPER_ADMIN 审批通过 → outbox 消费者 listener 应用变更（4.9 起该 listener **不带** `@Async`，由 dispatcher 在 `outboxExecutor` 线程上同步调用）。
@@ -986,7 +987,7 @@ Iteration 4.3 在 4.1/4.2 业务流程基础上落地末端计费 + 财务单据
 ### §15.2 关键设计
 
 - **事件驱动**: `lumen-finance` 的 `BusinessEventListener.onEvent(DomainEvent)` 会收到**所有** outbox 事件，但**只对两个事件计费** —— `delivery_order.state_changed`（仅 `toState=SIGNED`）与 `order.state.changed`（仅 `toState=DELIVERED`，4.6 起）；其余事件（如 `delivery_exception.state_changed` / `exception.escalated`）走 `default → null` **静默跳过、不计费**。不反向依赖 `lumen-dispatch` / `lumen-wms`（解除循环依赖；4.1/4.2 沿用 4.1.x event SPI，靠 `event.getClass().getSimpleName()` + 反射取 getter）。
-- **表达式沙箱**: Aviator 5.4.1 + 9 变量白名单（`amount` / `weight` / `distance` / `quantity` / `customer_level` / `zone` / `service_type` / `is_weekend` / `is_holiday`，即 `BillingScriptEngine.WHITELIST_VARIABLES`；env 的键必须是它的子集，否则抛 `FinanceException_UnknownVar`）+ 沙箱选项（构造时 `setOption`：`ALLOWED_CLASS_SET` 置空 ⇒ 类反射不可用；`ENABLE_PROPERTY_SYNTAX_SUGAR=false` ⇒ 属性语法糖被拒；`MAX_LOOP_COUNT=1000`）+ 100ms hard timeout（`FinanceConstants.EXPRESSION_TIMEOUT_MS = 100`，`Future.get(timeoutMs, MILLISECONDS)`，超时抛 `BillingExpressionException` 的 `EXPRESSION_TIMEOUT` = 400_002）+ 沙箱测试 10 条（反射 exec / classForName / newFile / systemExit / defineFunction / importViaRequire / 属性语法糖 / 未知变量 被拒 + 2 条正常表达式放行）与 1 条求值超时测试（嵌套乘法 ⇒ 超时抛异常）。
+- **表达式沙箱**: Aviator 5.4.1 + 9 变量白名单（`amount` / `weight` / `distance` / `quantity` / `customer_level` / `zone` / `service_type` / `is_weekend` / `is_holiday`，即 `BillingScriptEngine.WHITELIST_VARIABLES`；env 的键必须是它的子集，否则抛 `BillingExpressionException.FinanceException_UnknownVar`）+ 沙箱选项（构造时 `setOption`：`ALLOWED_CLASS_SET` 置空 ⇒ 类反射不可用；`ENABLE_PROPERTY_SYNTAX_SUGAR=false` ⇒ 属性语法糖被拒；`MAX_LOOP_COUNT=1000`；另 2 个 `ALWAYS_PARSE_*_INTO_DECIMAL=true`）+ 100ms hard timeout（`FinanceConstants.EXPRESSION_TIMEOUT_MS = 100`，`Future.get(timeoutMs, MILLISECONDS)`，超时抛 `BillingExpressionException` 的 `EXPRESSION_TIMEOUT` = 400_002）+ 沙箱测试 10 条（反射 exec / classForName / newFile / systemExit / defineFunction / importViaRequire / 属性语法糖 / 未知变量 被拒 + 2 条正常表达式放行）与 1 条求值超时测试（嵌套乘法 ⇒ 超时抛异常）。
 - **2 阶段计费**: `t_billing_accrual` 状态机 OPEN → LOCKED（finalize 由月度 cron 触发，4.3.3）→ `t_billing_invoice` DRAFT（手动开票）→ PENDING_L1 → L1_APPROVED → REJECTED（评论回 DRAFT）。
 - **单币种 CNY**: 4.3.1 仅 CNY；4.3.2 引入 USD + `t_exchange_rate` + `t_tax_rate` + 单据币种字段。
 - **幂等性**: `t_billing_event_log` 用 `uk_event (tenant_id, source_event_id, deleted)` UNIQUE KEY 防重复处理 outbox event（at-least-once → **消费侧幂等**，不是 exactly-once，见 §7 的限制说明）。
@@ -1015,9 +1016,9 @@ V26 主 schema + V27 补 5 条 `finance:*` 权限 + V28 给 `t_billing_invoice` 
 
 ### §15.4 核心引擎
 
-- **`BillingScriptEngine`** (`lumen-finance/.../engine/BillingScriptEngine.java`) — Aviator 5.4.1 包装；构造时只调 `setOption` 设沙箱选项（`ALLOWED_CLASS_SET` 置空 / `ENABLE_PROPERTY_SYNTAX_SUGAR=false` / `MAX_LOOP_COUNT=1000`），**没有** `addCustomFunction`；9 变量白名单是常量 `WHITELIST_VARIABLES`（编译时校验表达式引用的变量、`eval` 时校验 env 的键）；求值入口是 `eval(expression, env)`，包 `Future.get(timeoutMs, MILLISECONDS)`，超时抛 `BillingExpressionException`（`FinanceErrorCode.EXPRESSION_TIMEOUT` = 400_002）；env 键不命中白名单抛 `BillingExpressionException.FinanceException_UnknownVar`（`EXPRESSION_UNKNOWN_VARIABLE` = 400_003）；编译失败或求值返回 null 抛 `BillingExpressionException`（`EXPRESSION_INVALID` = 400_001）。
+- **`BillingScriptEngine`** (`lumen-finance/.../engine/BillingScriptEngine.java`) — Aviator 5.4.1 包装；构造时只调 `setOption` 设沙箱选项（`ALLOWED_CLASS_SET` 置空 / `ENABLE_PROPERTY_SYNTAX_SUGAR=false` / `MAX_LOOP_COUNT=1000` / `ALWAYS_PARSE_FLOATING_POINT_NUMBER_INTO_DECIMAL=true` / `ALWAYS_PARSE_INTEGRAL_NUMBER_INTO_DECIMAL=true`），**没有** `addCustomFunction`；9 变量白名单是常量 `WHITELIST_VARIABLES`（编译时校验表达式引用的变量、`eval` 时校验 env 的键）；求值入口是 `eval(expression, env)`，包 `Future.get(timeoutMs, MILLISECONDS)`，超时抛 `BillingExpressionException`（`FinanceErrorCode.EXPRESSION_TIMEOUT` = 400_002）；env 键不命中白名单抛 `BillingExpressionException.FinanceException_UnknownVar`（`EXPRESSION_UNKNOWN_VARIABLE` = 400_003）；编译失败或求值返回 null 抛 `BillingExpressionException`（`EXPRESSION_INVALID` = 400_001）。
 - **`BillingRuleService`** (`lumen-finance/.../service/BillingRuleService.java`) — 4 endpoint（CRUD + activate/disable + version bump）；`@Transactional` 保证 `t_billing_rule` 与 `t_billing_rule_item` 同写；`@PreAuthorize("hasAuthority('finance:rule:*')")` 4 个权限点。
-- **`BillingEngineService`** (`lumen-finance/.../service/BillingEngineService.java`) — 由 `BusinessEventListener.onEvent(DomainEvent)` 订阅触发，按 `tenant_id + business_type + direction + status=ACTIVE + 生效日期覆盖当天` 匹配规则（且该规则**至少 1 条 rule_item**，否则记 `NO_RULE`、不产生提单；`priority, id` 升序取 1 条），逐条 evaluate → 写 `t_billing_event_log` (UNIQUE 幂等) + 累加到对应 accrual。
+- **`BillingEngineService`** (`lumen-finance/.../service/BillingEngineService.java`) — 由 `BusinessEventListener.onEvent(DomainEvent)` 订阅触发，按 `tenant_id + business_type + direction + status=ACTIVE + 生效日期覆盖当天` 匹配规则（且该规则**至少 1 条 rule_item**，否则记 `NO_RULE`、不产生提单；`priority, id` 升序取 1 条），逐条 `eval`（`scriptEngine.eval(item.getExpression(), env)`）→ 写 `t_billing_event_log` (UNIQUE 幂等) + 累加到对应 accrual。
 - **`AccrualService`** (`lumen-finance/.../service/AccrualService.java`) — `finalize(period)`（OPEN→LOCKED，月度 cron 用）+ `release(accrualId)` 锁后才允许开票。
 - **`InvoiceService`** (`lumen-finance/.../service/InvoiceService.java`) — `submit` / `l1Approve` / `l1Reject`；reject 强制 `comment`；L1 通过后写 `t_billing_audit` + 改 status；并发审批用 `SELECT ... FOR UPDATE` 锁 invoice row。
 
@@ -1076,7 +1077,7 @@ FE service 模块 (`lumen-admin-web/src/services/finance/`)：
 | `BillingInvoiceApprovalIT` | 1 级审批 happy path + reject comment 必填 + 并发锁 | PR3-T3.5 |
 | `BillingPermissionIT` | 角色门控 6 个权限（view / submit / l1_approve） | PR3-T3.5 |
 
-PR3 = **7 IT** 文件（共 ~14 IT method）。沙箱逃逸 11 个 fixture 是 §15.10 PR2 提及 `BillingExpressionSandboxTest` 单元测试（`lumen-finance/src/test`），不走 bootstrap IT 通道。
+PR3 = **7 IT** 文件（共 ~14 IT method）。沙箱逃逸 **10** 个 fixture（8 个恶意被拒 + 2 个合法放行）是 §15.10 PR2 提及 `BillingExpressionSandboxTest` 单元测试（`lumen-finance/src/test`），不走 bootstrap IT 通道。
 
 ### §15.9 已知 follow-up（不在本切片范围内，留 4.3.2/4.3.3）
 
@@ -1103,7 +1104,7 @@ PR3 = **7 IT** 文件（共 ~14 IT method）。沙箱逃逸 11 个 fixture 是 �
 
 新文件 / 改动 (4.3.1 全部 PR)：
 
-- 1 个新 Maven 子模块 `lumen-finance`（骨架 + 6 entities + 6 mappers + 4 services + 4 controllers + 67 单元测试 + 11 sandbox escape fixtures）
+- 1 个新 Maven 子模块 `lumen-finance`（骨架 + 6 entities + 6 mappers + 4 services + 4 controllers + 67 单元测试 + 10 sandbox escape fixtures）
 - 16 BE endpoints (BillingRuleController×4 + BillingAccrualController×4 + BillingInvoiceController×5 + BillingEventLogController×3)
 - 3 个 Flyway 迁移：V26（6 表 + 6 权限 + 2 角色 + state transitions）+ V27（finance:report:view 权限补 seed）+ V28（`t_billing_invoice.error_msg` 列）
 - 2 个 FE service 模块：`financeInvoiceService` + `financeRuleService`
@@ -1341,12 +1342,12 @@ PR3 = **7 IT** 文件（共 ~14 IT method）。沙箱逃逸 11 个 fixture 是 �
 2. **estimateAndAccrue 失败不阻塞下单**: 同步调失败写 `OPEN_FAILED` accrual, 由后台 job 重试。宁可先出一张缺计费的单, 也不能让客户看到"下单失败"。
 3. **取件窗口强制同日**: 跨凌晨取件在城配场景罕见, 4.5B 强制 start/end 同日 + 窗口 ≤ 8h; 4.5C 再放宽。
 4. **PENDING 取消不冲销 accrual**: 计费侧留给 staff 走 EXCEPTION / CANCELLED 路径处理, 4.5B 不实现。
-5. **计费 env 只能用沙箱白名单变量**: `BillingScriptEngine` 的 `WHITELIST_VARIABLES` 只有 9 个 (amount / weight / distance / quantity / customer_level / zone / service_type / is_weekend / is_holiday), env 的 key 必须是其子集, 否则求值抛 `FinanceException_UnknownVar`。
+5. **计费 env 只能用沙箱白名单变量**: `BillingScriptEngine` 的 `WHITELIST_VARIABLES` 只有 9 个 (amount / weight / distance / quantity / customer_level / zone / service_type / is_weekend / is_holiday), env 的 key 必须是其子集, 否则求值抛 `BillingExpressionException.FinanceException_UnknownVar`。
 
 **关键 bug 修复 (集成测试阶段发现并补齐)**:
 
 - **`PortalAuthService.CUSTOMER_PERMS` 漏 `customer:order:cancel`**: 门户 JWT 的 `perms` claim 是 `PortalAuthService` 里硬编码的 `List`, **不查库**。V36 建的权限 + `@PreAuthorize` 双重保障下, 单测全绿, 但线上所有取消端点一律 403。修复: `CUSTOMER_PERMS` 补该 code (8 个权限)。**教训: 门户鉴权有两套真相 (JWT 硬编码 + DB 权限), 加权限 code 时两边都要动**。
-- **计费 env 变量越界 (2 处)**: `PortalOrderController.preview` 与 `DeliveryOrderServiceImpl.createForCustomer` 都往 env 塞了 `stopCount` / `totalWeightKg`, 两个 key 都不在 9 变量白名单里 → `FinanceException_UnknownVar`。preview 因 override 短路而侥幸看不出来; create 路径则是 accrue **恒失败**, 门户下单永远写不出 `t_billing_accrual`。修复: 两处都改成白名单子集 (`quantity` / `weight` / `distance`)。
+- **计费 env 变量越界 (2 处)**: `PortalOrderController.preview` 与 `DeliveryOrderServiceImpl.createForCustomer` 都往 env 塞了 `stopCount` / `totalWeightKg`, 两个 key 都不在 9 变量白名单里 → `BillingExpressionException.FinanceException_UnknownVar`。preview 因 override 短路而侥幸看不出来; create 路径则是 accrue **恒失败**, 门户下单永远写不出 `t_billing_accrual`。修复: 两处都改成白名单子集 (`quantity` / `weight` / `distance`)。
 - **V36 权限 id 撞车 → 2 条悬空 role_permission**: `sys_permission` 有 `UNIQUE KEY uk_perm_tenant_code (tenant_id, code)`, 而 V33 建门户角色时已建过 `customer:order:create` (id 160) 与 `customer:order:view` (id 161)。V36 用 id 166/167 再插同样的 code, 撞的是这个唯一键不是主键, `ON DUPLICATE KEY UPDATE` 把 160/161 就地改名改排序, **166/167 从未存在**; 紧随其后的 `sys_role_permission` 328/329 就指向了两个不存在的权限 id。该表无外键, 不报错, 只是后台权限管理界面多两条空白行。修复: **V37** 删掉悬空绑定 (V36 checksum 已冻结不能改)。168 `customer:order:cancel` 是真新建的, 绑定 330 保留。
 - **前端 `dayjs.toISOString()` 与 `LocalDateTime` 不兼容**: `CreateOrder` 原用 `start.toISOString()` 发时间窗, 产出 `2026-10-20T14:00:00.000Z`, 而后端字段是 `java.time.LocalDateTime`, Jackson 的 `LocalDateTimeDeserializer` 拒绝尾部的 `Z` → 400。除了被拒, `toISOString()` 还会把本地时间**换算成 UTC** (14:00 → 06:00Z), 静默把取件窗口挪 8 小时。修复: 改用 `dayjs.format('YYYY-MM-DDTHH:mm:ss')` 显式格式化, 补单测锁死契约。
 - **`WmsOutboundShippedListener` 丢 customerId (4.5A.3 遗留)**: outbound 出货自动建 DO 时不写 `customer_id`, 客户门户按 customer 过滤, 这些单在商家眼里永远不存在。4.5B.2 修复 (事件携 customerId → listener 回写), 4.5B.4 补 IT 覆盖 (此前 0 覆盖)。
