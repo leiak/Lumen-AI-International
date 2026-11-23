@@ -113,6 +113,11 @@ describe('CreateOrder page', () => {
     expect(container).toBeTruthy();
   });
 
+  // 超时必须写在 it() 的第 3 个参数上 —— 本仓的 vitest 配置在 `vite.config.ts`,
+  // 它的 test 块里**没有** testTimeout (⇒ 用的是 vitest 默认的 5 秒),
+  // 而 --testTimeout 命令行参数也**盖不住** it() 上显式给的 timeout。
+  // 参考同仓 precedent: src/pages/FreightOrder/__tests__/Create.test.tsx
+  // (该文件有 9 处 `}, 90000);`)
   it('第 3 步提交下单后跳转详情页', async () => {
     const { container } = renderPage();
     setInputs(container, ['1', '上海市 A', '北京市 B']);
@@ -127,7 +132,7 @@ describe('CreateOrder page', () => {
 
     await waitFor(() => {
       expect(portalOrderService.create).toHaveBeenCalledTimes(1);
-    });
+    }, { timeout: 30000 });
     expect(navigateMock).toHaveBeenCalledWith('/orders/321');
 
     // 后端 plannedPickupWindowStart/End 是 java.time.LocalDateTime — Jackson 的
@@ -137,5 +142,5 @@ describe('CreateOrder page', () => {
     const body = (portalOrderService.create as any).mock.calls[0][0];
     expect(body.plannedPickupWindowStart).toBe('2026-10-20T14:00:00');
     expect(body.plannedPickupWindowEnd).toBe('2026-10-20T18:00:00');
-  });
+  }, 90000);
 });

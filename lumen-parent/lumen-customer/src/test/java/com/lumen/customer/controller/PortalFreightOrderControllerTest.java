@@ -20,6 +20,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.RecordComponent;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -220,48 +222,7 @@ class PortalFreightOrderControllerTest {
 
         OrderDetailView copy = original.withServiceItems(newItems);
 
-        // --- 41 个组件里除 serviceItems 外的 40 个逐一等于原值 ---
-        assertThat(copy.id()).isEqualTo(original.id());
-        assertThat(copy.orderNo()).isEqualTo(original.orderNo());
-        assertThat(copy.customerId()).isEqualTo(original.customerId());
-        assertThat(copy.businessType()).isEqualTo(original.businessType());
-        assertThat(copy.tradeDirection()).isEqualTo(original.tradeDirection());
-        assertThat(copy.incoterms()).isEqualTo(original.incoterms());
-        assertThat(copy.serviceType()).isEqualTo(original.serviceType());
-        assertThat(copy.originAddress()).isEqualTo(original.originAddress());
-        assertThat(copy.destAddress()).isEqualTo(original.destAddress());
-        assertThat(copy.totalQty()).isEqualByComparingTo(original.totalQty());
-        assertThat(copy.totalWeightKg()).isEqualByComparingTo(original.totalWeightKg());
-        assertThat(copy.totalVolumeCbm()).isEqualByComparingTo(original.totalVolumeCbm());
-        assertThat(copy.orderStatus()).isEqualTo(original.orderStatus());
-        assertThat(copy.settlementCurrency()).isEqualTo(original.settlementCurrency());
-        assertThat(copy.etd()).isEqualTo(original.etd());
-        assertThat(copy.eta()).isEqualTo(original.eta());
-        assertThat(copy.createdAt()).isEqualTo(original.createdAt());
-        assertThat(copy.cargoReadyDate()).isEqualTo(original.cargoReadyDate());
-        assertThat(copy.containerQty()).isEqualTo(original.containerQty());
-        assertThat(copy.containerTypeCode()).isEqualTo(original.containerTypeCode());
-        assertThat(copy.marksAndNos()).isEqualTo(original.marksAndNos());
-        assertThat(copy.cargoDescription()).isEqualTo(original.cargoDescription());
-        assertThat(copy.isDangerous()).isEqualTo(original.isDangerous());
-        assertThat(copy.isOversized()).isEqualTo(original.isOversized());
-        assertThat(copy.temperatureRange()).isEqualTo(original.temperatureRange());
-        assertThat(copy.remark()).isEqualTo(original.remark());
-        assertThat(copy.cancelReason()).isEqualTo(original.cancelReason());
-        assertThat(copy.closeReason()).isEqualTo(original.closeReason());
-        assertThat(copy.voidReason()).isEqualTo(original.voidReason());
-        assertThat(copy.submittedAt()).isEqualTo(original.submittedAt());
-        assertThat(copy.confirmedAt()).isEqualTo(original.confirmedAt());
-        assertThat(copy.deliveredAt()).isEqualTo(original.deliveredAt());
-        assertThat(copy.settledAt()).isEqualTo(original.settledAt());
-        assertThat(copy.closedAt()).isEqualTo(original.closedAt());
-        assertThat(copy.createdBy()).isEqualTo(original.createdBy());
-        assertThat(copy.updatedBy()).isEqualTo(original.updatedBy());
-        assertThat(copy.createdChannel()).isEqualTo(original.createdChannel());
-        assertThat(copy.cargo()).isEqualTo(original.cargo());
-        assertThat(copy.allowedNextStates()).isEqualTo(original.allowedNextStates());
-        assertThat(copy.editable()).isEqualTo(original.editable());
-        // --- 被替换的那一个 ---
+        assertAllComponentsExceptPreserved(original, copy, "serviceItems");
         assertThat(copy.serviceItems()).isEqualTo(newItems);
     }
 
@@ -277,48 +238,7 @@ class PortalFreightOrderControllerTest {
 
         OrderDetailView copy = original.withAllowedNextStates(newStates);
 
-        // --- 41 个组件里除 allowedNextStates 外的 40 个逐一等于原值 ---
-        assertThat(copy.id()).isEqualTo(original.id());
-        assertThat(copy.orderNo()).isEqualTo(original.orderNo());
-        assertThat(copy.customerId()).isEqualTo(original.customerId());
-        assertThat(copy.businessType()).isEqualTo(original.businessType());
-        assertThat(copy.tradeDirection()).isEqualTo(original.tradeDirection());
-        assertThat(copy.incoterms()).isEqualTo(original.incoterms());
-        assertThat(copy.serviceType()).isEqualTo(original.serviceType());
-        assertThat(copy.originAddress()).isEqualTo(original.originAddress());
-        assertThat(copy.destAddress()).isEqualTo(original.destAddress());
-        assertThat(copy.totalQty()).isEqualByComparingTo(original.totalQty());
-        assertThat(copy.totalWeightKg()).isEqualByComparingTo(original.totalWeightKg());
-        assertThat(copy.totalVolumeCbm()).isEqualByComparingTo(original.totalVolumeCbm());
-        assertThat(copy.orderStatus()).isEqualTo(original.orderStatus());
-        assertThat(copy.settlementCurrency()).isEqualTo(original.settlementCurrency());
-        assertThat(copy.etd()).isEqualTo(original.etd());
-        assertThat(copy.eta()).isEqualTo(original.eta());
-        assertThat(copy.createdAt()).isEqualTo(original.createdAt());
-        assertThat(copy.cargoReadyDate()).isEqualTo(original.cargoReadyDate());
-        assertThat(copy.containerQty()).isEqualTo(original.containerQty());
-        assertThat(copy.containerTypeCode()).isEqualTo(original.containerTypeCode());
-        assertThat(copy.marksAndNos()).isEqualTo(original.marksAndNos());
-        assertThat(copy.cargoDescription()).isEqualTo(original.cargoDescription());
-        assertThat(copy.isDangerous()).isEqualTo(original.isDangerous());
-        assertThat(copy.isOversized()).isEqualTo(original.isOversized());
-        assertThat(copy.temperatureRange()).isEqualTo(original.temperatureRange());
-        assertThat(copy.remark()).isEqualTo(original.remark());
-        assertThat(copy.cancelReason()).isEqualTo(original.cancelReason());
-        assertThat(copy.closeReason()).isEqualTo(original.closeReason());
-        assertThat(copy.voidReason()).isEqualTo(original.voidReason());
-        assertThat(copy.submittedAt()).isEqualTo(original.submittedAt());
-        assertThat(copy.confirmedAt()).isEqualTo(original.confirmedAt());
-        assertThat(copy.deliveredAt()).isEqualTo(original.deliveredAt());
-        assertThat(copy.settledAt()).isEqualTo(original.settledAt());
-        assertThat(copy.closedAt()).isEqualTo(original.closedAt());
-        assertThat(copy.createdBy()).isEqualTo(original.createdBy());
-        assertThat(copy.updatedBy()).isEqualTo(original.updatedBy());
-        assertThat(copy.createdChannel()).isEqualTo(original.createdChannel());
-        assertThat(copy.cargo()).isEqualTo(original.cargo());
-        assertThat(copy.serviceItems()).isEqualTo(original.serviceItems());
-        assertThat(copy.editable()).isEqualTo(original.editable());
-        // --- 被替换的那一个 ---
+        assertAllComponentsExceptPreserved(original, copy, "allowedNextStates");
         assertThat(copy.allowedNextStates()).isEqualTo(newStates);
     }
 
@@ -334,49 +254,47 @@ class PortalFreightOrderControllerTest {
 
         OrderDetailView copy = original.withEditable(false);
 
-        // --- 41 个组件里除 editable 外的 40 个逐一等于原值 ---
-        assertThat(copy.id()).isEqualTo(original.id());
-        assertThat(copy.orderNo()).isEqualTo(original.orderNo());
-        assertThat(copy.customerId()).isEqualTo(original.customerId());
-        assertThat(copy.businessType()).isEqualTo(original.businessType());
-        assertThat(copy.tradeDirection()).isEqualTo(original.tradeDirection());
-        assertThat(copy.incoterms()).isEqualTo(original.incoterms());
-        assertThat(copy.serviceType()).isEqualTo(original.serviceType());
-        assertThat(copy.originAddress()).isEqualTo(original.originAddress());
-        assertThat(copy.destAddress()).isEqualTo(original.destAddress());
-        assertThat(copy.totalQty()).isEqualByComparingTo(original.totalQty());
-        assertThat(copy.totalWeightKg()).isEqualByComparingTo(original.totalWeightKg());
-        assertThat(copy.totalVolumeCbm()).isEqualByComparingTo(original.totalVolumeCbm());
-        assertThat(copy.orderStatus()).isEqualTo(original.orderStatus());
-        assertThat(copy.settlementCurrency()).isEqualTo(original.settlementCurrency());
-        assertThat(copy.etd()).isEqualTo(original.etd());
-        assertThat(copy.eta()).isEqualTo(original.eta());
-        assertThat(copy.createdAt()).isEqualTo(original.createdAt());
-        assertThat(copy.cargoReadyDate()).isEqualTo(original.cargoReadyDate());
-        assertThat(copy.containerQty()).isEqualTo(original.containerQty());
-        assertThat(copy.containerTypeCode()).isEqualTo(original.containerTypeCode());
-        assertThat(copy.marksAndNos()).isEqualTo(original.marksAndNos());
-        assertThat(copy.cargoDescription()).isEqualTo(original.cargoDescription());
-        assertThat(copy.isDangerous()).isEqualTo(original.isDangerous());
-        assertThat(copy.isOversized()).isEqualTo(original.isOversized());
-        assertThat(copy.temperatureRange()).isEqualTo(original.temperatureRange());
-        assertThat(copy.remark()).isEqualTo(original.remark());
-        assertThat(copy.cancelReason()).isEqualTo(original.cancelReason());
-        assertThat(copy.closeReason()).isEqualTo(original.closeReason());
-        assertThat(copy.voidReason()).isEqualTo(original.voidReason());
-        assertThat(copy.submittedAt()).isEqualTo(original.submittedAt());
-        assertThat(copy.confirmedAt()).isEqualTo(original.confirmedAt());
-        assertThat(copy.deliveredAt()).isEqualTo(original.deliveredAt());
-        assertThat(copy.settledAt()).isEqualTo(original.settledAt());
-        assertThat(copy.closedAt()).isEqualTo(original.closedAt());
-        assertThat(copy.createdBy()).isEqualTo(original.createdBy());
-        assertThat(copy.updatedBy()).isEqualTo(original.updatedBy());
-        assertThat(copy.createdChannel()).isEqualTo(original.createdChannel());
-        assertThat(copy.cargo()).isEqualTo(original.cargo());
-        assertThat(copy.serviceItems()).isEqualTo(original.serviceItems());
-        assertThat(copy.allowedNextStates()).isEqualTo(original.allowedNextStates());
-        // --- 被替换的那一个 ---
+        assertAllComponentsExceptPreserved(original, copy, "editable");
         assertThat(copy.editable()).isFalse();
+    }
+
+    /**
+     * 反射式哨兵断言 —— 4.8 遗留 I-2 的收口。
+     *
+     * <p><b>为什么改成反射</b>: 4.8 的三个哨兵测试是<b>逐条手写</b> 41 个组件 × 3 个
+     * wither 约 170 行断言（{@code OrderDetailView} 共 41 个组件，其中被替换的那一个
+     * 之外其余 40 个逐个手写一遍）。下一个给 {@code OrderDetailView} 加组件的人，只要漏改其中
+     * 一处，漏掉的那个组件就<b>没人断言</b> ⇒ 位置串了也测不出来。改成遍历
+     * {@code OrderDetailView.class.getRecordComponents()} 之后，
+     * <b>新增组件不需要再手写任何断言</b>。
+     *
+     * <p><b>断言的是什么</b>: wither 只能替换被点名的那一个组件，其余组件必须
+     * <b>原样保留</b>（同实例 ⇒ 同值同 scale）。任一组件被写串位置，这里立刻转红。
+     *
+     * @param except 被替换掉的那个组件名（这个组件由调用方自己断言）
+     */
+    private static void assertAllComponentsExceptPreserved(
+            OrderDetailView original, OrderDetailView copy, String except) {
+        RecordComponent[] components = OrderDetailView.class.getRecordComponents();
+        assertThat(components)
+                .as("OrderDetailView 的组件数 (反射读出来的, 不是手写的数字)")
+                .isNotEmpty();
+        for (RecordComponent rc : components) {
+            if (rc.getName().equals(except)) continue;
+            assertThat(invoke(copy, rc))
+                    .as("组件 %s (%s) 必须原样保留 —— wither 只该替换 %s",
+                            rc.getName(), rc.getType().getSimpleName(), except)
+                    .isEqualTo(invoke(original, rc));
+        }
+    }
+
+    /** 反射调用 record 的访问器。 */
+    private static Object invoke(OrderDetailView view, RecordComponent rc) {
+        try {
+            return rc.getAccessor().invoke(view);
+        } catch (IllegalAccessException | InvocationTargetException e) {
+            throw new AssertionError("读 OrderDetailView." + rc.getName() + " 失败", e);
+        }
     }
 
     /**
