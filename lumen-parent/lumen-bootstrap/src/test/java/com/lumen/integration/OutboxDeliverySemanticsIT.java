@@ -24,6 +24,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -58,7 +59,10 @@ import static org.assertj.core.api.Assertions.within;
  * <b>秒精度</b>的 {@code DATETIME}, 而 publish 写进去的是 {@code occurredAt}
  * （JVM 时钟、带纳秒）⇒ MySQL <b>四舍五入</b> ⇒ 小数部分 ≥ 0.5 时那一行会被存成
  * 「下一秒」⇒ publish 之后最长 0.5 秒内它<b>不是到期行</b>
- * ⇒ 每个用例都用自己的 {@link #pullBack(Long)} 把 {@code next_retry_at} 拨到 1 天前。
+ * ⇒ 每个<b>需要派发</b>的用例（case2 / case4 / case5 / case7）都用自己的
+ * {@link #pullBack(Long)} 把 {@code next_retry_at} 拨到 1 天前。
+ * （case1 / case3 根本不派发; case6 走的是回收任务; case8 直接调 mapper 认领
+ * ⇒ 这 4 条都不需要拨。）
  *
  * <p>⚠ 这个开关是<b>基类 {@link IntegrationBase} 统一设的</b>（Task 5 门禁 2 的修复）：
  * {@code t_event_outbox} 是<b>所有 IT 共享</b>的表, 而候选查询
@@ -74,7 +78,7 @@ import static org.assertj.core.api.Assertions.within;
  * ① 断言必须按 {@code countryId} 过滤;
  * ② 候选查询是 {@code ORDER BY next_retry_at, id LIMIT 50} ⇒ 别的 IT 留下的
  * <b>更早</b>的到期行会把我们的行挤出这一批。
- * ⇒ 所以每个用例都先 {@link #pullBack(Long)} 把自己的行拨到 1 天前
+ * ⇒ 所以每个<b>需要派发</b>的用例都先 {@link #pullBack(Long)} 把自己的行拨到 1 天前
  * （⇒ 一定到期 + 一定排第一），再 dispatch; 循环只是兜底。
  */
 @Import({OutboxTestListener.class, OutboxRetryFailingListener.class, OutboxSwallowingListener.class})
@@ -408,7 +412,10 @@ class OutboxDeliverySemanticsIT extends IntegrationBase {
         //   「把 claimForProcessing 改成显式写 updated_at = #{jvmNow}」这种改动照样绿）。
         LocalDateTime dbNow = jdbcTemplate.queryForObject("SELECT NOW()", LocalDateTime.class);
         assertThat(after.getUpdatedAt())
-                .as("认领后 updated_at 必须被刷成 DB 的当前时间 (ON UPDATE CURRENT_TIMESTAMP)")
+                .as("认领后 updated_at 必须被刷成 DB 的当前时间 (ON UPDATE CURRENT_TIMESTAMP)"
+                        + " —— ⚠ 本机 JVM 时钟与 DB 时钟**同源**（JVM 默认时区 = Asia/Shanghai，"
+                        + "MySQL 的 @@global.time_zone = SYSTEM ⇒ 同一个 Asia/Shanghai）"
+                        + " ⇒ 只比「时钟来源」是分不出来的 ⇒ 真正的护栏是**下面那条结构性断言**")
                 .isCloseTo(dbNow, within(5, ChronoUnit.SECONDS));
 
         // 结构性断言: 认领的 SQL **不得**显式写 updated_at ——
@@ -421,7 +428,18 @@ class OutboxDeliverySemanticsIT extends IntegrationBase {
                 .as("claimForProcessing 必须带 @Update 注解 (反射读它的 SQL)")
                 .isNotNull();
         // ⚠ MyBatis 的 @Update.value() 是 String[]（一条注解可以写多条语句）⇒ 要拼起来看
-        assertThat(String.join(";\n", claimSql.value()).toUpperCase())
+        String claimSqlText = String.join(";\n", claimSql.value());
+        // sanity 锚点: 拼出来的必须**确实是认领那句 SQL** ——
+        // 否则 @Update.value() 万一变成空数组, 拼出来是 "" ⇒ 下面那条 doesNotContain
+        // 会**恒绿**（什么都拦不住）⇒ 这条断言把「读到了真的 SQL」钉住。
+        assertThat(claimSqlText.toUpperCase(Locale.ROOT))
+                .as("拼出来的必须确实是认领语句 (含 PROCESSING) —— 否则下面的 doesNotContain 会恒绿")
+                .contains("PROCESSING");
+        // ⚠ 这里的严格版是**刻意保守**: 宁可误红不可漏红 ——
+        // `updated_at = NOW()` 其实也是 DB 时钟、语义等价, 但本断言会一并拦下;
+        // 那属于「要重新讨论」的改动（讨论清楚了再把这条放宽），
+        // 而不是可以在没讨论的情况下悄悄放行的改动。
+        assertThat(claimSqlText.toUpperCase(Locale.ROOT))
                 .as("认领语句不得显式写 updated_at —— 否则会写进 JVM 时钟, 破坏回收判龄的「两边同源」")
                 .doesNotContain("UPDATED_AT");
     }
@@ -430,9 +448,15 @@ class OutboxDeliverySemanticsIT extends IntegrationBase {
     // helpers
     // ================================================================
 
-    /** 随机 countryId —— 必须落在 [1, 10^9]（{@code Math.floorMod} 保证非负, 再 +1 避开 0）。 */
+    /**
+     * 随机 countryId —— 必须落在 [1, 10^12]（{@code Math.floorMod} 保证非负, 再 +1 避开 0）。
+     *
+     * <p><b>为什么是 10^12</b>: {@code aggregate_id} 是 {@code VARCHAR(64)} ⇒ 放得下;
+     * 取值空间越大 ⇒ 与真实国家主键撞车的概率越低 ⇒ {@link #findRow(long)} 的
+     * {@code hasSize(1)} 越不容易被「上一轮遗留的同 countryId 行」硬失败。
+     */
     private long randomCountryId() {
-        return Math.floorMod(UUID.randomUUID().getLeastSignificantBits(), 1_000_000_000L) + 1;
+        return Math.floorMod(UUID.randomUUID().getLeastSignificantBits(), 1_000_000_000_000L) + 1;
     }
 
     private void publish(long countryId) {
@@ -472,6 +496,12 @@ class OutboxDeliverySemanticsIT extends IntegrationBase {
      *       PENDING 行, 我们的行<b>永远进不了这一批</b>。拨到 1 天前 ⇒
      *       {@code next_retry_at} 最小 ⇒ 永远排第一 ⇒ 一轮就够。</li>
      * </ul>
+     *
+     * <p><b>⚠ 本 UPDATE 也会顺带刷新 {@code updated_at}</b>（{@code ON UPDATE CURRENT_TIMESTAMP}
+     * ⇒ 行只要真的变了就会刷）⇒ <b>别在判龄相关的用例里用它</b>：
+     * 判龄（回收陈旧 {@code PROCESSING} 行）读的就是 {@code updated_at}
+     * ⇒ 一拨就把「这行看起来有多旧」改掉了。本文件里 case6（判龄）不拨、
+     * case8（认领刷新 {@code updated_at}）不走这个 helper ⇒ 不受影响。
      */
     private void pullBack(Long rowId) {
         jdbcTemplate.update(

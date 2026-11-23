@@ -8,7 +8,6 @@ import org.springframework.stereotype.Component;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * <b>故意在内部吞掉异常</b>的 {@code @EventListener}（4.9 回归护栏）。
@@ -29,9 +28,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * （不只本 IT 的上下文）⇒ <b>默认状态必须无害</b>：
  * {@code shouldThrow} 默认 false ⇒ 收到事件就原样返回，<b>不抛也不吞</b>。
  *
- * <p><b>⚠ 计数与「收到哪些事件」是两回事</b>：本 bean 收到的可能是
+ * <p><b>⚠ 「收到哪些事件」与「本用例那一行有没有被投递」是两回事</b>：本 bean 收到的可能是
  * <b>别的 IT 留在共享 outbox 表里的行</b>对应的事件（手工 {@code dispatch()} 会把
- * 表里所有到期的 PENDING 行都捞出来消费）⇒ 「被调用过 N 次」证明不了
+ * 表里所有到期的 PENDING 行都捞出来消费）⇒ 「被调用过」证明不了
  * 「本用例这一行被投递到了」⇒ 断言必须按 {@code countryId} 过滤
  * {@link #getReceived()}。
  */
@@ -40,7 +39,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class OutboxSwallowingListener {
 
     private final AtomicBoolean shouldThrow = new AtomicBoolean(false);
-    private final AtomicInteger callCount = new AtomicInteger(0);
 
     /** 本 bean 收到的**全部**事件（含别的 IT 的行带来的）。 */
     private final List<CountryStateChangedEvent> received = new CopyOnWriteArrayList<>();
@@ -49,25 +47,24 @@ public class OutboxSwallowingListener {
         shouldThrow.set(v);
     }
 
-    /** 被调用的总次数 —— <b>不分</b> countryId ⇒ 混着别的 IT 的行 ⇒ 不能单独当断言依据。 */
-    public int getCallCount() {
-        return callCount.get();
-    }
-
-    /** 清空「收到的事件」—— 每个用例开始前调一次（{@code callCount} 不清, 它只作参考）。 */
+    /** 清空「收到的事件」—— 每个用例开始前调一次。 */
     public void clear() {
         received.clear();
     }
 
-    /** 本 bean 收到的事件列表（<b>可能含别的 IT 的行带来的</b> ⇒ 断言要按 countryId 过滤）。 */
+    /**
+     * 本 bean 收到的事件列表（<b>可能含别的 IT 的行带来的</b> ⇒ 断言要按 countryId 过滤）。
+     *
+     * <p>返回的是<b>不可变快照</b>（{@link List#copyOf}）而不是内部那个可变列表
+     * ⇒ 外部拿到的引用改不动本 bean 的内部状态。
+     */
     public List<CountryStateChangedEvent> getReceived() {
-        return received;
+        return List.copyOf(received);
     }
 
     @EventListener
     public void on(CountryStateChangedEvent e) {
         received.add(e);
-        callCount.incrementAndGet();
         if (!shouldThrow.get()) {
             return;
         }
