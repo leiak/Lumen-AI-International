@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.PropertyAccessor;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.module.SimpleModule;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.lumen.extension.outbox.events.CountryEditApprovedEvent;
 import com.lumen.extension.outbox.events.CountryEditRejectedEvent;
@@ -120,27 +121,17 @@ import java.util.concurrent.atomic.AtomicReference;
  * {@code Visibility.ANY} 只负责 {@code DomainEvent.eventId} 这类
  * <b>没有构造器参数</b>的 final 字段（用反射写入）。
  *
- * <p><b>⚠ {@code DomainEvent.occurredAt} 在反序列化时会被重新生成</b>:
- * {@code DomainEvent.occurredAt} 带 {@code @JsonIgnore} ⇒ <b>Jackson 反序列化时不读它</b>
- * ⇒ dispatcher 反序列化出的事件, 它的 {@code occurredAt} 是<b>反序列化那一刻</b>,
- * 不是事件真正发生的时刻。
- * （payload 里其实<b>有</b> {@code occurredAt} —— 那是 Hutool 写的 epoch millis,
- * 只是被 {@code @JsonIgnore} 忽略了。）
- * <p>4.9 的 <b>Task 3</b>（删掉 {@code DefaultEventBus} 的直发）落地后,
- * outbox 事件的<b>唯一</b>投递路径是本类 ⇒ listener 拿到的 {@code occurredAt}
- * 一律是<b>派发时刻</b>。（Task 3 落地前, 直发路径仍存在 ⇒ listener 会被投递两次:
- * 一次直发（{@code occurredAt} = 真实发生时刻）、一次经本类（= 派发时刻）。）
- * <p>影响面: {@code DeliveryExceptionStateChangedEventListener} 用
- * {@code e.getOccurredAt()} 写 {@code t_sla_event.occurred_at}, 而
- * {@code EscalationServiceImpl.resolveStart()} <b>正是拿它当 SLA 计时起点</b>
- * ⇒ SLA 计时基准比真实发生时刻晚「一个 poll 周期(2s) + 队列积压」。
- * <p><b>本轮只记录、不修</b>: 修它要改 payload 格式（{@code occurredAt} 往返）,
- * 而 {@code t_event_outbox} 的<b>存量行</b> payload 是 Hutool 写的 <b>epoch millis</b>,
- * Jackson 默认拒收裸时间戳给 {@code LocalDateTime}
- * ({@code MismatchedInputException: raw timestamp (...) not allowed for
- * java.time.LocalDateTime: need additional information such as an offset or time-zone})
- * ⇒ 改格式会让存量行全部变成毒丸 ⇒ 有丢事件的风险。
- * ⇒ 登记为 4.10 的第一优先项。
+ * <p><b>⚠ {@code DomainEvent.occurredAt} 的往返（4.10 起已修）</b>:
+ * {@code DomainEvent.occurredAt} <b>参与反序列化</b> ⇒ dispatcher 反序列化出的事件,
+ * 它的 {@code occurredAt} 是<b>事件真正发生的时刻</b>, 不是派发时刻。
+ * <p>（4.9 之前它带 {@code @JsonIgnore} ⇒ Jackson 根本不读它 ⇒ listener 拿到的
+ * {@code occurredAt} 是派发时刻 ⇒ {@code DeliveryExceptionStateChangedEventListener}
+ * 用它写 {@code t_sla_event.occurred_at} ⇒ {@code EscalationServiceImpl.resolveStart()}
+ * 这个 <b>SLA 计时起点</b> 比真实发生时刻晚「一个 poll 周期(2s) + 队列积压」。）
+ * <p>代价与前提: payload 的 {@code occurredAt} 是 <b>Hutool 写的 epoch millis</b>
+ * ⇒ Jackson 必须能吃裸时间戳 ⇒ 本类的 {@code MAPPER} 注册了
+ * {@link EpochMillisLocalDateTimeDeserializer}（<b>只接管数字 token</b>,
+ * 其余仍委托 {@code JavaTimeModule} 的默认实现）⇒ <b>存量行照读, 不会变成毒丸</b>。
  *
  * <p><b>重试次数</b>: 一行最多被尝试 {@code maxRetries} <b>总</b>次
  * （首次 + ({@code maxRetries}-1) 次重试）。第 {@code maxRetries} 次失败后转
@@ -167,13 +158,21 @@ public class OutboxDispatcher {
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
             // 注册 JavaTimeModule 才能反序列化 LocalDateTime。
             // WRITE_DATES_AS_TIMESTAMPS=false 让 LocalDateTime 以 ISO 字符串写入。
-            // ⚠️ occurredAt 带 @JsonIgnore ⇒ Jackson **根本不读它** ⇒ 存量 payload 里
-            //    Hutool 写的那个 epoch millis 对解析没有任何影响。
-            //    （若哪天去掉 @JsonIgnore, 必须先给 LocalDateTime 注册一个能吃
-            //    epoch millis 的自定义反序列化器 —— Jackson 默认拒收裸时间戳:
-            //    MismatchedInputException: raw timestamp (...) not allowed for
-            //    java.time.LocalDateTime ⇒ 否则存量 outbox 行会全部变成毒丸。）
+            //
+            // ⚠️ 4.10: occurredAt 现在**要**从 payload 读回来了（修 4.9 引入的
+            //    「SLA 计时起点漂移」回归）。payload 是 Hutool 写的, occurredAt
+            //    在里面一直是 epoch millis ⇒ 必须让 LocalDateTime 能吃裸时间戳,
+            //    否则 MismatchedInputException: raw timestamp (...) not allowed for
+            //    java.time.LocalDateTime ⇒ **存量 outbox 行会全部变成毒丸**。
+            //    ⇒ 注册 EpochMillisLocalDateTimeDeserializer: 它只接管数字 token,
+            //    其余 token 仍委托 JavaTimeModule 的默认实现 ⇒ 既有行为不变。
+            //
+            // ⚠️ **注册顺序是承重的**: 必须在 JavaTimeModule **之后** ——
+            //    实测(4.10): 顺序对调 ⇒ 回到 MismatchedInputException
+            //    ⇒ 存量行全部变成毒丸。**不要**把这两行的先后调换。
             .registerModule(new JavaTimeModule())
+            .registerModule(new SimpleModule("epoch-millis-localdatetime")
+                    .addDeserializer(LocalDateTime.class, new EpochMillisLocalDateTimeDeserializer()))
             .configure(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS, false);
 
     /**

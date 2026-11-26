@@ -10,6 +10,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
@@ -765,5 +766,112 @@ class OutboxDispatcherTest {
         // ② 整批没有被中断 ⇒ 第二行候选**仍然被认领**
         verify(mapper).claimForProcessing(eq(1L), any());
         verify(mapper).claimForProcessing(eq(2L), any());
+    }
+
+    // ------------------------------------------------------------------
+    // 4.10: occurredAt 的往返。
+    //
+    // payload 是 Hutool 写的 ⇒ occurredAt 在里面是 epoch millis。4.9 之前
+    // occurredAt 带 @JsonIgnore ⇒ Jackson 根本不读它 ⇒ listener 拿到的
+    // occurredAt 是「派发时刻」而不是「真实发生时刻」⇒ SLA 计时起点漂移。
+    // ------------------------------------------------------------------
+
+    /**
+     * 存量 outbox 行（payload 里的 occurredAt 是 epoch millis）必须能被还原。
+     *
+     * <p>这是本轮最关键的一条：<b>存量行不能因为这次改动变成毒丸</b>。
+     * 4.10 之前 Jackson 默认拒收裸时间戳 ⇒ 直接去掉 @JsonIgnore 会让
+     * 每一行都抛 MismatchedInputException ⇒ 重试到 maxRetries 后进 DEAD_LETTER。
+     */
+    @Test
+    void dispatch_restoresOccurredAt_fromEpochMillisPayload() {
+        long epochMilli = 1795654673465L;
+        String payload = "{\"eventId\":\"evt-1\",\"tenantId\":1,\"countryId\":1,"
+                + "\"oldState\":\"DRAFT\",\"newState\":\"ACTIVE\",\"operatorId\":1,"
+                + "\"occurredAt\":" + epochMilli + "}";
+        EventOutbox row = pendingRow(1L, "country.state_changed", payload, 0, 3);
+        when(mapper.selectPendingBatch(anyInt(), any(LocalDateTime.class))).thenReturn(List.of(row));
+        when(mapper.claimForProcessing(1L, 0)).thenReturn(1);
+        when(mapper.markDone(anyLong(), any(), any(LocalDateTime.class))).thenReturn(1);
+
+        dispatcher.dispatch();
+
+        ArgumentCaptor<CountryStateChangedEvent> captor =
+                ArgumentCaptor.forClass(CountryStateChangedEvent.class);
+        verify(publisher).publishEvent(captor.capture());
+        // ⚠ 必须按**毫秒**比较: 写侧是 LocalDateTime.now()（纳秒精度）,
+        // 读侧是 epoch millis（毫秒精度）⇒ LocalDateTime.equals() 必然不等。
+        assertThat(captor.getValue().getOccurredAt()
+                        .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
+                .as("occurredAt 必须从 payload 的 epoch millis 还原 —— 而不是反序列化那一刻")
+                .isEqualTo(epochMilli);
+    }
+
+    /**
+     * ISO 串也要能读 —— 那是 Jackson 自己（WRITE_DATES_AS_TIMESTAMPS=false）
+     * 写出来的格式。将来若有人把 payload 写侧换成 Jackson，这条路径不能炸。
+     */
+    @Test
+    void dispatch_restoresOccurredAt_fromIsoPayload() {
+        String payload = "{\"eventId\":\"evt-1\",\"tenantId\":1,\"countryId\":1,"
+                + "\"oldState\":\"DRAFT\",\"newState\":\"ACTIVE\",\"operatorId\":1,"
+                + "\"occurredAt\":\"2026-11-26T08:57:53.465\"}";
+        EventOutbox row = pendingRow(1L, "country.state_changed", payload, 0, 3);
+        when(mapper.selectPendingBatch(anyInt(), any(LocalDateTime.class))).thenReturn(List.of(row));
+        when(mapper.claimForProcessing(1L, 0)).thenReturn(1);
+        when(mapper.markDone(anyLong(), any(), any(LocalDateTime.class))).thenReturn(1);
+
+        dispatcher.dispatch();
+
+        ArgumentCaptor<CountryStateChangedEvent> captor =
+                ArgumentCaptor.forClass(CountryStateChangedEvent.class);
+        verify(publisher).publishEvent(captor.capture());
+        assertThat(captor.getValue().getOccurredAt())
+                .as("ISO 串形式的 occurredAt 必须能还原")
+                .isEqualTo(LocalDateTime.of(2026, 11, 26, 8, 57, 53, 465_000_000));
+    }
+
+    /**
+     * payload 里没有 occurredAt 时**不得抛异常** —— 字段落到它自己的初始化值
+     * （LocalDateTime.now()）即可。（现成的 COUNTRY_PAYLOAD 就是这个形状。）
+     */
+    @Test
+    void dispatch_acceptsPayloadWithoutOccurredAt() {
+        EventOutbox row = pendingRow(1L, "country.state_changed", COUNTRY_PAYLOAD, 0, 3);
+        when(mapper.selectPendingBatch(anyInt(), any(LocalDateTime.class))).thenReturn(List.of(row));
+        when(mapper.claimForProcessing(1L, 0)).thenReturn(1);
+        when(mapper.markDone(anyLong(), any(), any(LocalDateTime.class))).thenReturn(1);
+
+        dispatcher.dispatch();
+
+        verify(publisher).publishEvent(any(CountryStateChangedEvent.class));
+        verify(mapper).markDone(eq(1L), any(), any(LocalDateTime.class));
+        verify(mapper, never()).markFailed(anyLong(), any(), any(), anyInt(), any(), any());
+    }
+
+    /**
+     * payload 里的 occurredAt **不可解析**时，这一行必须被**记成失败**，
+     * 而不是被静默地当成「发生了但时间未知」。
+     *
+     * <p>为什么锁这条：4.10 之前 @JsonIgnore 让这个字段根本不参与解析 ⇒
+     * 任何 occurredAt 都能过。4.10 之后它参与解析 ⇒ 坏值会让整行失败。
+     * 这是**有意的行为变化**，必须钉住 —— 否则将来有人「顺手」把它
+     * 降级成「解析不了就用 now()」，SLA 计时就又漂回去了。
+     */
+    @Test
+    void dispatch_recordsFailure_whenOccurredAtIsUnparseable() {
+        String payload = "{\"eventId\":\"evt-1\",\"tenantId\":1,\"countryId\":1,"
+                + "\"oldState\":\"DRAFT\",\"newState\":\"ACTIVE\",\"operatorId\":1,"
+                + "\"occurredAt\":\"not-a-date\"}";
+        EventOutbox row = pendingRow(1L, "country.state_changed", payload, 0, 3);
+        when(mapper.selectPendingBatch(anyInt(), any(LocalDateTime.class))).thenReturn(List.of(row));
+        when(mapper.claimForProcessing(1L, 0)).thenReturn(1);
+
+        dispatcher.dispatch();
+
+        verify(publisher, never()).publishEvent(ArgumentMatchers.<Object>any());
+        verify(mapper).markFailed(eq(1L), any(), eq(OutboxStatus.PENDING.name()), eq(1),
+                contains("not-a-date"), any(LocalDateTime.class));
+        verify(mapper, never()).markDone(anyLong(), any(), any());
     }
 }
