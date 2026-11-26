@@ -201,6 +201,20 @@ public class OutboxDispatcher {
             "country.edit_rejected",   CountryEditRejectedEvent.class
     );
 
+    /**
+     * 返回核心事件类型映射（类型字符串 → 事件类）。
+     *
+     * <p>只含 {@code lumen-extension} 自带的 {@code country.*} 类型；
+     * 下游模块的类型由各自的 {@link DomainEventTypeRegistrar} bean 注册，
+     * 那部分<b>不在</b>本方法里（合并后的全量视图见 {@link #resolveEventTypeMap()}）。
+     *
+     * <p>给 4.10 的注册表覆盖哨兵用（断言「每个 {@link DomainEvent} 子类都有注册」）。
+     * 返回的是那张 {@code Map.of(...)} 本身 ⇒ 不可变, 调用方改不了。
+     */
+    public static Map<String, Class<? extends DomainEvent>> coreEventTypes() {
+        return CORE_EVENT_TYPES;
+    }
+
     private final EventOutboxMapper outboxMapper;
     private final ApplicationEventPublisher publisher;
     private final OutboxProperties props;
