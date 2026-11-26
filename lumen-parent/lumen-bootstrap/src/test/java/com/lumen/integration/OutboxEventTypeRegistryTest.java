@@ -7,8 +7,10 @@ import com.lumen.extension.outbox.OutboxDispatcher;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
+import org.springframework.core.annotation.AnnotationUtils;
 import org.springframework.core.type.filter.AssignableTypeFilter;
 import org.springframework.core.type.filter.TypeFilter;
+import org.springframework.stereotype.Component;
 
 import java.lang.reflect.Constructor;
 import java.math.BigDecimal;
@@ -27,7 +29,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p><b>它守什么</b>: dispatcher 的 {@code parseEvent} 按 outbox 行里的
  * {@code event_type} 去注册表里找事件类; 找不到 ⇒ 抛
  * {@code Unknown event type} ⇒ 该行重试到 {@code max_retries} 后进
- * {@code DEAD_LETTER} ⇒ <b>事件被静默丢掉</b>。
+ * {@code DEAD_LETTER} ⇒ 除了日志里一条 WARN 之外<b>没有任何告警/监控</b>
+ * ⇒ 事件被<b>永久丢弃</b>。
  *
  * <p><b>为什么必须落在 bootstrap</b>: {@code CsEventTypeRegistrar}（在 lumen-cs）
  * 注册的是 {@code com.lumen.dispatch.event.ExceptionEscalatedEvent}（在 lumen-dispatch）
@@ -35,11 +38,25 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 模块 ⇒ 只有它能同时看见全部事件类与全部 registrar。
  *
  * <p><b>为什么不用 Spring 容器</b>: 三个 registrar 都是无依赖、无参构造
- * ⇒ 直接 {@code new} 即可 ⇒ 这是一个<b>纯单测</b>（不起 DB、不起容器、毫秒级）。
+ * ⇒ 直接 {@code new} 即可 ⇒ 这是一个<b>纯单测</b>（不起 DB、不起容器;
+ * 实测<b>秒级</b> —— 整类约 1.5–1.7 s; 其中每次 {@code com.lumen}
+ * 全类路径扫描 100–125 ms, 而<b>同一个 JVM 里的第一次</b>扫描要 0.35–0.5 s
+ * （类加载 + JIT））。
  *
  * <p><b>怎么发现事件类</b>: 用 Spring 自带的
  * {@link ClassPathScanningCandidateComponentProvider} 扫 {@code com.lumen}
  * ⇒ 自动覆盖将来新增的类 ⇒ <b>不需要手维护清单</b>（手维护的清单必然漏）。
+ *
+ * <p><b>⚠ 扫描面包含 test-classes</b>: 扫描器扫的是整个 classpath 上的
+ * {@code com/lumen/**}, <b>包括各模块的测试类目录</b> ⇒
+ * <ul>
+ *   <li>在本模块（bootstrap）的<b>测试</b>里写一个 {@link DomainEvent} 子类
+ *       ⇒ 它会被扫到、但没人注册它 ⇒ <b>哨兵会红</b>
+ *       （这属于<b>误报</b>, 不是真的漏注册）;</li>
+ *   <li>将来若给本模块引入<b>任何模块的 test-jar</b> 依赖
+ *       ⇒ 那些模块的测试里定义的 {@link DomainEvent} 子类同样会被扫到
+ *       ⇒ 同上 ⇒ <b>哨兵会红</b>。</li>
+ * </ul>
  */
 class OutboxEventTypeRegistryTest {
 
@@ -150,11 +167,30 @@ class OutboxEventTypeRegistryTest {
         return result;
     }
 
-    /** 扫出全部 {@link DomainEventTypeRegistrar} 实现并直接实例化（它们都是无参构造）。 */
+    /**
+     * 扫出全部 {@link DomainEventTypeRegistrar} 实现并直接实例化（它们都是无参构造）。
+     *
+     * <p><b>⚠ 必须校验它带 Spring stereotype</b>: 生产上 dispatcher 拿的是
+     * <b>容器里</b>的 {@code List<DomainEventTypeRegistrar>} bean; 若某个实现类
+     * <b>没</b>被标成 bean（漏了 {@code @Component} 之类）, 容器根本不会把它交给
+     * dispatcher ⇒ 它注册的类型在生产上<b>没有注册</b> ⇒ 该类型的事件就是毒丸
+     * ⇒ <b>正是这个哨兵要防的坑</b>。
+     * <p>而本方法把 classpath 上<b>所有</b>实现类都 {@code new} 出来当「已注册」
+     * ⇒ 不加这条校验, 生产上的洞会被哨兵判成绿 ⇒ <b>实质盲区</b>。
+     * ⇒ 这里<b>直接抛异常</b>（不新加用例, 用例数保持 4）。
+     */
     private static List<DomainEventTypeRegistrar> scanRegistrars() {
         List<DomainEventTypeRegistrar> result = new ArrayList<>();
         for (BeanDefinition bd : scan(typeFilter(DomainEventTypeRegistrar.class))) {
             Class<?> clazz = loadClass(bd.getBeanClassName());
+            // findAnnotation 会连**元注解**一起找 ⇒ @Service / @Repository 之类
+            // （它们自己标了 @Component）同样算数。
+            if (AnnotationUtils.findAnnotation(clazz, Component.class) == null) {
+                throw new IllegalStateException("registrar " + clazz.getName()
+                        + " 没有 Spring stereotype（@Component / @Service / ...）"
+                        + " ⇒ 生产上容器不会把它当 bean ⇒ dispatcher 拿不到它注册的类型"
+                        + " ⇒ 该类型在生产上是未注册的 ⇒ 事件会变毒丸");
+            }
             try {
                 result.add((DomainEventTypeRegistrar) clazz.getDeclaredConstructor().newInstance());
             } catch (ReflectiveOperationException e) {
@@ -164,19 +200,31 @@ class OutboxEventTypeRegistryTest {
         return result;
     }
 
-    /** 只按类型筛选、不用默认过滤器（{@code false} ⇒ 不限 {@code @Component}）。 */
+    /**
+     * 只按类型筛选 —— 构造扫描器时那个 {@code useDefaultFilters=false}
+     * （即「不限定 {@code @Component}」）在 {@link #scan(TypeFilter)} 里。
+     */
     private static TypeFilter typeFilter(Class<?> target) {
         return new AssignableTypeFilter(target);
     }
 
+    /**
+     * 在 {@code com.lumen} 下按给定过滤器扫描候选组件。
+     *
+     * <p>{@code new ClassPathScanningCandidateComponentProvider(false)} 的
+     * {@code false} = <b>不用默认过滤器</b>（默认过滤器只认 {@code @Component}
+     * 那类注解）⇒ 这里改成「只按类型筛选」, 不限 {@code @Component}。
+     *
+     * <p>⚠ 用 {@code findCandidateComponents(...)} 而不是 {@code scan(SCAN_ROOT)}:
+     * Spring 6.1.6 的 {@code ClassPathScanningCandidateComponentProvider}
+     * <b>没有</b> {@code scan(String...)}（{@code scan} 只在子类
+     * {@code ClassPathBeanDefinitionScanner} 上）—— 旧版的 {@code scan(...)}
+     * 内部就是转调 {@code findCandidateComponents(...)}, 两者等价。
+     */
     private static Set<BeanDefinition> scan(TypeFilter filter) {
         ClassPathScanningCandidateComponentProvider scanner =
                 new ClassPathScanningCandidateComponentProvider(false);
         scanner.addIncludeFilter(filter);
-        // ⚠ 用 findCandidateComponents(...) 而不是 scan(SCAN_ROOT):
-        //   Spring 6.1.6 的 ClassPathScanningCandidateComponentProvider **没有** scan(String...)
-        //   (scan 只在子类 ClassPathBeanDefinitionScanner 上) —— 旧版的 scan(...) 内部
-        //   就是转调 findCandidateComponents(...), 所以两者等价。
         return scanner.findCandidateComponents(SCAN_ROOT);
     }
 
@@ -204,12 +252,13 @@ class OutboxEventTypeRegistryTest {
     /**
      * 用「按类型造一个非空默认值」的方式实例化事件类。
      *
-     * <p>现有事件类的构造器参数类型只有 {@code Long} / {@code String} /
-     * {@code Integer} / {@code BigDecimal}，且 {@code requireNonNull} 只打在
-     * {@code tenantId} / {@code orderId} / {@code exceptionId} / {@code countryId} /
-     * {@code approvalId} / {@code toState} / {@code snapshot} 上 ⇒ 按类型造默认值就能过。
+     * <p>现有事件类的构造器里 {@code requireNonNull} 全部落在 {@code Long} /
+     * {@code String} 上（{@link #sampleValue(Class)} 对这两种类型造出来的值恒非 null）
+     * ⇒ 按类型造默认值就能过。
      *
      * <p><b>遇到不认识的类型直接失败</b>（不静默跳过）—— 静默跳过会让断言②形同虚设。
+     * 将来若新增的事件类带上了别的参数类型, {@link #sampleValue(Class)} 会<b>抛异常</b>
+     * ⇒ 哨兵要求「显式补上这个类型」, 而不是悄悄放过。
      */
     private static DomainEvent instantiate(Class<? extends DomainEvent> clazz) {
         Constructor<?> chosen = pickConstructor(clazz);
