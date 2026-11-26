@@ -30,13 +30,13 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code event_type} 去注册表里找事件类; 找不到 ⇒ 抛
  * {@code Unknown event type} ⇒ 该行重试到 {@code max_retries} 后进
  * {@code DEAD_LETTER}。
- * <p>后果: <b>每次失败记一条 WARN</b>（同一行最多 {@code max_retries} 条）,
- * 但<b>没有任何告警/监控</b> ⇒ 事件<b>不会自动重投</b>
- * （{@code selectPendingBatch} 只选 {@code PENDING} ⇒ {@code DEAD_LETTER} 不会被
- * dispatcher 捞回）。
- * <p><b>但行与 payload 都还在表里</b>（{@code t_event_outbox} 没有 DELETE /
- * 软删路径）⇒ 运维把 {@code DEAD_LETTER} 行改回 {@code PENDING} 即可重放
+ * <p>后果: 该状态<b>不会被 dispatcher 自动捞回</b>（dispatcher 取行的唯一路径是
+ * {@code selectPendingBatch}, WHERE 只有 {@code status='PENDING'}）⇒ 需要人工介入。
+ * <p>⚠ <b>没有告警/监控</b> ⇒ 没人会收到通知, 只能靠人发现。
+ * <p><b>人工怎么救</b>: 运维把该行改回 {@code PENDING} 即可重放
  * （见 {@code DeliveryExceptionStateChangedEventListener} 的「人工重放」口径）。
+ * 行与 payload 都还在表里 —— {@code t_event_outbox} <b>虽有 {@code deleted}
+ * 逻辑删除列</b>（{@code @TableLogic}）, 但<b>全仓没有任何代码删除 outbox 行</b>。
  *
  * <p><b>为什么必须落在 bootstrap</b>: {@code CsEventTypeRegistrar}（在 lumen-cs）
  * 注册的是 {@code com.lumen.dispatch.event.ExceptionEscalatedEvent}（在 lumen-dispatch）
@@ -45,7 +45,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p><b>为什么不用 Spring 容器</b>: 全部 registrar 都是无依赖、无参构造
  * ⇒ 直接 {@code new} 即可 ⇒ 这是一个<b>纯单测</b>（不起 DB、不起容器;
- * 实测<b>秒级</b> —— 整类约 1.4–2.0 s, 随机器负载浮动）。
+ * 实测<b>秒级</b>（同一台机器上多次实测在 1.4–2.1 s 量级浮动, 随机器负载变化
+ * —— 具体数字不是契约, 不写死）。
  *
  * <p><b>怎么发现事件类</b>: 用 Spring 自带的
  * {@link ClassPathScanningCandidateComponentProvider} 扫 {@code com.lumen}
