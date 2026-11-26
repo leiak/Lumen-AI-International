@@ -31,10 +31,19 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code Unknown event type} ⇒ 该行重试到 {@code max_retries} 后进
  * {@code DEAD_LETTER}。
  * <p>后果: 该状态<b>不会被 dispatcher 自动捞回</b>（dispatcher 取行的唯一路径是
- * {@code selectPendingBatch}, WHERE 只有 {@code status='PENDING'}）⇒ 需要人工介入。
+ * {@code selectPendingBatch}, 其 WHERE 的 <b>status 条件</b>只有 {@code 'PENDING'}
+ * ）⇒ 需要人工介入。
  * <p>⚠ <b>没有告警/监控</b> ⇒ 没人会收到通知, 只能靠人发现。
- * <p><b>人工怎么救</b>: 运维把该行改回 {@code PENDING} 即可重放
- * （见 {@code DeliveryExceptionStateChangedEventListener} 的「人工重放」口径）。
+ * <p><b>人工怎么救</b>（运维手工重放, <b>三个条件缺一不可</b>）:
+ * <ul>
+ *   <li>把 {@code status} 改回 {@code PENDING};</li>
+ *   <li>把 {@code next_retry_at} 拨到当前时间 —— 走<b>消费失败</b>路径死的行, 它的
+ *       {@code next_retry_at} = 死亡时刻 + 退避窗口（最长 600 s）⇒ 只改 status
+ *       的话当轮捞不到（仓库自己的 IT 就是这么拨的）; 走<b>回收器</b>路径死的行
+ *       {@code next_retry_at} 就是当时 now, 无需拨;</li>
+ *   <li>把 {@code retry_count} 归零 —— 否则只剩一次机会（再失败立刻回死信）。</li>
+ * </ul>
+ * 见 {@code DeliveryExceptionStateChangedEventListener} 的「人工重放」口径。
  * 行与 payload 都还在表里 —— {@code t_event_outbox} <b>虽有 {@code deleted}
  * 逻辑删除列</b>（{@code @TableLogic}）, 但<b>全仓没有任何代码删除 outbox 行</b>。
  *
