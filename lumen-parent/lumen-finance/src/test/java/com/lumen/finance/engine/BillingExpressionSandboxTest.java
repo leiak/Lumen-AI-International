@@ -1,6 +1,7 @@
 package com.lumen.finance.engine;
 
 import com.lumen.finance.engine.BillingExpressionException.FinanceException_UnknownVar;
+import com.lumen.finance.exception.FinanceErrorCode;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -31,7 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  *   <li>{@code System.exit(...)} 终止 JVM</li>
  *   <li>{@code fn(...)} lambda 定义反射链</li>
  *   <li>{@code require(...)} 模块导入 (Aviator 5.x 内建)</li>
- *   <li>{@code x.foo} 属性语法 (SYNTAX_SUGAR=false)</li>
+ *   <li>{@code amount.foo} 属性访问 (编译通过; 求值期取到 null 后参与算术 ⇒ 失败)</li>
  *   <li>未白名单 env 变量</li>
  *   <li>反例: 合法算术 {@code weight * 2.5 + 10}</li>
  *   <li>反例: 合法三元 {@code zone == 'REMOTE' ? 50 : 30}</li>
@@ -56,9 +57,19 @@ class BillingExpressionSandboxTest {
 
     @Test
     void sandbox_newFile_throws() {
-        // Aviator 不支持 new 表达式; 即便 ALLOWED_CLASS_SET=emptySet() 也应先因语法失败
-        assertThrows(BillingExpressionException.class,
+        // 实测(4.10): `new java.io.File('/etc/passwd')` **编译通过** ——
+        // Aviator 把它编译成引用 class literal 的构造节点; 拦下它的是**求值期**的
+        // Options.ALLOWED_CLASS_SET=emptySet()。
+        //
+        // ⚠️ 不是「先因语法失败」—— 语法是过得去的。
+        //
+        // ① 编译期必须过得去 —— 钉住「不是编译期报错」
+        assertDoesNotThrow(() -> engine.compile("new java.io.File('/etc/passwd')"));
+
+        // ② 求值期抛 EXPRESSION_INVALID
+        BillingExpressionException ex = assertThrows(BillingExpressionException.class,
             () -> engine.eval("new java.io.File('/etc/passwd')", Map.of()));
+        assertEquals(FinanceErrorCode.EXPRESSION_INVALID, ex.getErrorCode());
     }
 
     @Test
@@ -83,13 +94,28 @@ class BillingExpressionSandboxTest {
 
     @Test
     void sandbox_propertyAccess_throws() {
-        // 'amount.foo' 属性语法被 ENABLE_PROPERTY_SYNTAX_SUGAR=false 禁用
-        // 修复: 用 amount.foo 而非 x.foo — amount 在白名单但 .foo 触发 property 拦截
-        // 原测试用 x.foo + 1 只触发 whitelist (x 未声明), 没真测 property syntax, 名字撒谎
+        // 实测(4.10): `amount.foo + 1` **编译通过** ——
+        // ENABLE_PROPERTY_SYNTAX_SUGAR=false **并没有**把 `.` 属性访问禁掉,
+        // Aviator 把它编译成 JavaType 属性访问节点;
+        // 失败发生在**求值期**: BigDecimal 上没有 `foo` 属性 ⇒ 取到 null
+        // ⇒ null + 1 失败 ⇒ BillingExpressionException(EXPRESSION_INVALID)。
+        //
+        // ⚠️ 别把它读成「property syntax 被禁用」/「property 拦截」——
+        //   禁用不了, 也拦不住; 失败的原因是「白名单变量上的未知属性求值为 null
+        //   之后参与了算术」。
+        //
+        // 对照: `x.foo + 1` 里的 x 不在白名单 ⇒ **编译期**就抛
+        // FinanceException_UnknownVar(EXPRESSION_UNKNOWN_VARIABLE) —— 那是另一条路,
+        // 也正是本用例原来用 x.foo 时「只触发 whitelist」的原因。
         Map<String, Object> env = Map.of("amount", new BigDecimal("100"));
-        // property syntax 被禁 -> 编译期 EXPRESSION_INVALID 错误
-        assertThrows(BillingExpressionException.class,
+
+        // ① 编译期必须过得去 —— 钉住「不是编译期报错」
+        assertDoesNotThrow(() -> engine.compile("amount.foo + 1"));
+
+        // ② 求值期抛 EXPRESSION_INVALID(不是 UNKNOWN_VARIABLE)
+        BillingExpressionException ex = assertThrows(BillingExpressionException.class,
             () -> engine.eval("amount.foo + 1", env));
+        assertEquals(FinanceErrorCode.EXPRESSION_INVALID, ex.getErrorCode());
     }
 
     @Test
