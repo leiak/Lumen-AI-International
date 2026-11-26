@@ -9,6 +9,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
@@ -95,14 +96,15 @@ class BillingExpressionSandboxTest {
     @Test
     void sandbox_propertyAccess_throws() {
         // 实测(4.10): `amount.foo + 1` **编译通过** ——
-        // ENABLE_PROPERTY_SYNTAX_SUGAR=false **并没有**把 `.` 属性访问禁掉,
-        // Aviator 把它编译成 JavaType 属性访问节点;
+        // ENABLE_PROPERTY_SYNTAX_SUGAR=false 让 `obj.prop` **不再调用 getter**
+        // (实测对照: 该选项**打开**时 `bean.secret` 会真的返回 getter 的值
+        // "s3cr3t", **关闭**后返回 null ⇒ 它的作用是**堵住 getter 反射**,
+        // 不是让表达式编译失败);
         // 失败发生在**求值期**: BigDecimal 上没有 `foo` 属性 ⇒ 取到 null
         // ⇒ null + 1 失败 ⇒ BillingExpressionException(EXPRESSION_INVALID)。
         //
-        // ⚠️ 别把它读成「property syntax 被禁用」/「property 拦截」——
-        //   禁用不了, 也拦不住; 失败的原因是「白名单变量上的未知属性求值为 null
-        //   之后参与了算术」。
+        // ⚠️ 别把它读成「编译期就被 property 拦截」—— `obj.prop` 编译是过得去的;
+        //   被堵住的是「getter 被调用」这件事, 不是「表达式编译不过」。
         //
         // 对照: `x.foo + 1` 里的 x 不在白名单 ⇒ **编译期**就抛
         // FinanceException_UnknownVar(EXPRESSION_UNKNOWN_VARIABLE) —— 那是另一条路,
@@ -116,6 +118,19 @@ class BillingExpressionSandboxTest {
         BillingExpressionException ex = assertThrows(BillingExpressionException.class,
             () -> engine.eval("amount.foo + 1", env));
         assertEquals(FinanceErrorCode.EXPRESSION_INVALID, ex.getErrorCode());
+
+        // ⚠ 承重的防护, 必须钉住: 去掉 ENABLE_PROPERTY_SYNTAX_SUGAR=false 之后,
+        //   `obj.prop` 会真的调用 getter (实测 sugar=true 时 bean.secret 返回 "s3cr3t")。
+        //   ⚠ 引擎的 eval() 分辨不出「getter 有没有被调用」—— null 与非数字都被包成
+        //   同一个 EXPRESSION_INVALID ⇒ 直接问 Aviator 要**原始求值结果**。
+        SecretBean bean = new SecretBean();
+        Map<String, Object> beanEnv = Map.of("amount", bean);
+        CompiledExpression ce = engine.compile("amount.secret");
+        assertNull(ce.getExpression().execute(beanEnv),
+            "ENABLE_PROPERTY_SYNTAX_SUGAR=false 必须让 obj.prop 不调用 getter —— "
+            + "删掉这个选项, getter 就会被调用");
+        // 对照: getter 本身取得到值 ⇒ 上面的 null 来自沙箱, 不是 bean 没这个属性
+        assertEquals("s3cr3t", bean.getSecret());
     }
 
     @Test
@@ -145,5 +160,17 @@ class BillingExpressionSandboxTest {
                 Map.of("zone", "REMOTE"));
             assertEquals(new BigDecimal("50"), r);
         });
+    }
+
+    /**
+     * 带 public getter 的普通 bean —— 只用来证明「getter 反射」这条路本可达,
+     * 引擎把它堵掉了。
+     */
+    public static final class SecretBean {
+        private final String secret = "s3cr3t";
+
+        public String getSecret() {
+            return secret;
+        }
     }
 }

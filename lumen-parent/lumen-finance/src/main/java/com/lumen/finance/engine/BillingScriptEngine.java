@@ -33,7 +33,10 @@ import java.util.concurrent.TimeoutException;
  *       {@link Expression#getVariableNames()} 反查表达式引用的变量, 不在白名单内即抛
  *       {@link FinanceException_UnknownVar}. 同时校验 env 键也是白名单子集.</li>
  *   <li><b>禁用 property 语法</b> — {@code Options.ENABLE_PROPERTY_SYNTAX_SUGAR = false},
- *       阻止 {@code obj.prop} 反射访问绕过.</li>
+ *       阻止 {@code obj.prop} 反射访问绕过（实测: 该选项<b>关掉</b>后 {@code obj.prop}
+ *       <b>仍编译通过</b>，但求值为 {@code null} —— getter <b>不会</b>被调用；
+ *       <b>打开</b>它则 {@code obj.secret} 会真的返回 getter 的值）。
+ *       ⚠ 关掉它<b>不是</b>让表达式编译失败。</li>
  *   <li><b>禁止 Java 方法调用</b> — Aviator 5.4.1 默认不注册任何 Java 方法, 仅在显式调用
  *       {@code importFunctions}/{@code addStaticFunctions}/{@code defineFunction} 时才会暴露.
  *       本引擎永不调用上述 API, 保证沙箱内无可达 Java 方法.</li>
