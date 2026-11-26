@@ -17,11 +17,12 @@ import java.time.LocalDateTime;
  * 手动触发入口供 admin 端即时刷新.
  *
  * <p><b>cron 调度</b>: 每日 00:30 触发 {@link #syncDaily()}. 异常被吞掉 — log error 后
- * 不抛, 不阻塞其他 cron; 监控告警留到 4.3.3 阶段统一接入.
+ * 不抛, 不阻塞其他 cron; 失败<b>只落在日志里, 不会发出任何告警/通知</b> ⇒ 没有人会被自动
+ * 通知, 只能靠人主动查日志才发现.
  *
- * <p><b>@EnableScheduling</b>: 本服务假设 {@code lumen-finance} 或 {@code lumen-bootstrap}
- * 的 SpringBootApplication 已开启 {@code @EnableScheduling}. 4.3.2 阶段该注解属于 bootstrap
- * 范围, 不在本类声明.
+ * <p><b>@EnableScheduling</b>: 主代码里<b>只有一处</b> {@code @EnableScheduling} ——
+ * {@code lumen-extension} 的 {@code OutboxAutoConfiguration}（它是全应用的调度开关）⇒
+ * 任何模块的 {@code @Scheduled} 都由它开启, 本类不重复声明。
  */
 @Service
 @RequiredArgsConstructor
@@ -34,7 +35,7 @@ public class RateSyncService {
     /**
      * 每日 00:30 拉取 USD→CNY 汇率.
      *
-     * <p>失败时 log error + 告警 (4.3.2 不做监控), 不阻塞其他 cron.
+     * <p>失败时只 log error（<b>没有告警, 也没有任何监控机制</b>）, 不阻塞其他 cron.
      */
     @Scheduled(cron = "0 30 0 * * ?")
     public void syncDaily() {
@@ -44,7 +45,7 @@ public class RateSyncService {
             log.info("Rate synced: 1 USD = {} CNY (date={})", quote.rate(), quote.rateDate());
         } catch (Exception e) {
             log.error("Daily rate sync failed: {}", e.getMessage(), e);
-            // 4.3.2 不抛, 不阻塞其他 cron; 4.3.3 加监控告警
+            // 不抛, 不阻塞其他 cron; 这里只写日志, 不发任何告警 ⇒ 失败只能靠人查日志发现
         }
     }
 
