@@ -29,19 +29,23 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p><b>它守什么</b>: dispatcher 的 {@code parseEvent} 按 outbox 行里的
  * {@code event_type} 去注册表里找事件类; 找不到 ⇒ 抛
  * {@code Unknown event type} ⇒ 该行重试到 {@code max_retries} 后进
- * {@code DEAD_LETTER} ⇒ 除了日志里一条 WARN 之外<b>没有任何告警/监控</b>
- * ⇒ 事件被<b>永久丢弃</b>。
+ * {@code DEAD_LETTER}。
+ * <p>后果: <b>每次失败记一条 WARN</b>（同一行最多 {@code max_retries} 条）,
+ * 但<b>没有任何告警/监控</b> ⇒ 事件<b>不会自动重投</b>
+ * （{@code selectPendingBatch} 只选 {@code PENDING} ⇒ {@code DEAD_LETTER} 不会被
+ * dispatcher 捞回）。
+ * <p><b>但行与 payload 都还在表里</b>（{@code t_event_outbox} 没有 DELETE /
+ * 软删路径）⇒ 运维把 {@code DEAD_LETTER} 行改回 {@code PENDING} 即可重放
+ * （见 {@code DeliveryExceptionStateChangedEventListener} 的「人工重放」口径）。
  *
  * <p><b>为什么必须落在 bootstrap</b>: {@code CsEventTypeRegistrar}（在 lumen-cs）
  * 注册的是 {@code com.lumen.dispatch.event.ExceptionEscalatedEvent}（在 lumen-dispatch）
  * ⇒ 「每个模块测自己模块的类」这条思路<b>不成立</b>。bootstrap 是唯一依赖全部模块的
  * 模块 ⇒ 只有它能同时看见全部事件类与全部 registrar。
  *
- * <p><b>为什么不用 Spring 容器</b>: 三个 registrar 都是无依赖、无参构造
+ * <p><b>为什么不用 Spring 容器</b>: 全部 registrar 都是无依赖、无参构造
  * ⇒ 直接 {@code new} 即可 ⇒ 这是一个<b>纯单测</b>（不起 DB、不起容器;
- * 实测<b>秒级</b> —— 整类约 1.5–1.7 s; 其中每次 {@code com.lumen}
- * 全类路径扫描 100–125 ms, 而<b>同一个 JVM 里的第一次</b>扫描要 0.35–0.5 s
- * （类加载 + JIT））。
+ * 实测<b>秒级</b> —— 整类约 1.4–2.0 s, 随机器负载浮动）。
  *
  * <p><b>怎么发现事件类</b>: 用 Spring 自带的
  * {@link ClassPathScanningCandidateComponentProvider} 扫 {@code com.lumen}
@@ -178,6 +182,12 @@ class OutboxEventTypeRegistryTest {
      * <p>而本方法把 classpath 上<b>所有</b>实现类都 {@code new} 出来当「已注册」
      * ⇒ 不加这条校验, 生产上的洞会被哨兵判成绿 ⇒ <b>实质盲区</b>。
      * ⇒ 这里<b>直接抛异常</b>（不新加用例, 用例数保持 4）。
+     *
+     * <p><b>⚠ 本检查只认「类上」的 stereotype</b>: 若将来改用 {@code @Bean} 方法
+     * 注册 registrar（类本身不标注解）, 本检查会<b>误判成「缺 stereotype」把哨兵
+     * 打红</b> —— 而 {@code @Bean} 注册出来的 bean 恰恰是容器会当 bean 的
+     * ⇒ 本检查在那条路上<b>不适用</b>。今天全仓没有 {@code @Bean} 注册
+     * registrar 的写法 ⇒ 不会误报。
      */
     private static List<DomainEventTypeRegistrar> scanRegistrars() {
         List<DomainEventTypeRegistrar> result = new ArrayList<>();
