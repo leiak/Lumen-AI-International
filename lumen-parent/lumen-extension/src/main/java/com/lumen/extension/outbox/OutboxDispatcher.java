@@ -123,11 +123,19 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * <p><b>⚠ {@code DomainEvent.occurredAt} 的往返（4.10 起已修）</b>:
  * {@code DomainEvent.occurredAt} <b>参与反序列化</b> ⇒ dispatcher 反序列化出的事件,
- * 它的 {@code occurredAt} 是<b>事件真正发生的时刻</b>, 不是派发时刻。
- * <p>（4.9 之前它带 {@code @JsonIgnore} ⇒ Jackson 根本不读它 ⇒ listener 拿到的
- * {@code occurredAt} 是派发时刻 ⇒ {@code DeliveryExceptionStateChangedEventListener}
- * 用它写 {@code t_sla_event.occurred_at} ⇒ {@code EscalationServiceImpl.resolveStart()}
- * 这个 <b>SLA 计时起点</b> 比真实发生时刻晚「一个 poll 周期(2s) + 队列积压」。）
+ * 它的 {@code occurredAt} 是<b>事件真正发生的时刻</b>, 不是派发时刻
+ * （payload 里<b>没有</b> {@code occurredAt} 的行除外 ⇒ 那时落到字段初始化值,
+ * 即反序列化那一刻）。
+ * <p><b>4.9 起它带 {@code @JsonIgnore}</b> ⇒ Jackson 根本不读它 ⇒ dispatcher
+ * 反序列化出的事件其 {@code occurredAt} = <b>派发时刻</b> ⇒
+ * {@code DeliveryExceptionStateChangedEventListener} 用它写
+ * {@code t_sla_event.occurred_at} ⇒ {@code EscalationServiceImpl.resolveStart()}
+ * 这个 <b>SLA 计时起点</b> 比真实发生时刻晚「一个 poll 周期(2s) + 队列积压」。
+ * <p>⚠ <b>4.9 之前没有这个漂移</b>: 那时 {@code DefaultEventBus.publish} 既直发、
+ * 又写 outbox 行 ⇒ listener 被投递两次（一次直发 ⇒ {@code occurredAt} = 真实发生时刻;
+ * 一次经本类 ⇒ = 派发时刻）; 而 {@code t_sla_event} 的 UNIQUE KEY
+ * {@code (exception_id, event_type, current_level, deleted)} 让<b>先落库的那行留下</b>
+ * ⇒ 直发那次（真实发生时刻）赢 ⇒ <b>4.9 删掉直发才是漂移的引入点</b>。
  * <p>代价与前提: payload 的 {@code occurredAt} 是 <b>Hutool 写的 epoch millis</b>
  * ⇒ Jackson 必须能吃裸时间戳 ⇒ 本类的 {@code MAPPER} 注册了
  * {@link EpochMillisLocalDateTimeDeserializer}（<b>只接管数字 token</b>,
@@ -157,7 +165,9 @@ public class OutboxDispatcher {
             .setVisibility(PropertyAccessor.IS_GETTER, JsonAutoDetect.Visibility.NONE)
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
             // 注册 JavaTimeModule 才能反序列化 LocalDateTime。
-            // WRITE_DATES_AS_TIMESTAMPS=false 让 LocalDateTime 以 ISO 字符串写入。
+            // ⚠️ 本 MAPPER **只用于读**（唯一的调用点是 parseEvent 里的 readValue）⇒
+            //    下面那个 WRITE_DATES_AS_TIMESTAMPS=false 只管**写侧** ⇒ 对本类**没有作用**
+            //    （payload 的**写侧**是 Hutool 的 JSONUtil.toJsonStr, 与这个 mapper 无关）。
             //
             // ⚠️ 4.10: occurredAt 现在**要**从 payload 读回来了（修 4.9 引入的
             //    「SLA 计时起点漂移」回归）。payload 是 Hutool 写的, occurredAt

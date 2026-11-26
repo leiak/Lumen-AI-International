@@ -6,6 +6,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
+import org.springframework.context.ApplicationEvent;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
@@ -771,9 +772,15 @@ class OutboxDispatcherTest {
     // ------------------------------------------------------------------
     // 4.10: occurredAt 的往返。
     //
-    // payload 是 Hutool 写的 ⇒ occurredAt 在里面是 epoch millis。4.9 之前
-    // occurredAt 带 @JsonIgnore ⇒ Jackson 根本不读它 ⇒ listener 拿到的
+    // payload 是 Hutool 写的 ⇒ occurredAt 在里面是 epoch millis。
+    // 4.9 起 occurredAt 带 @JsonIgnore ⇒ Jackson 根本不读它 ⇒ listener 拿到的
     // occurredAt 是「派发时刻」而不是「真实发生时刻」⇒ SLA 计时起点漂移。
+    //
+    // ⚠ 4.9 之前**没有**这个漂移: 那时 DefaultEventBus.publish 既直发、又写
+    //   outbox 行 ⇒ listener 被投递两次（直发那次 = 真实发生时刻, 经 dispatcher
+    //   那次 = 派发时刻）; 而 t_sla_event 的 UNIQUE KEY
+    //   (exception_id, event_type, current_level, deleted) 让**先落库的那行留下**
+    //   ⇒ 直发那次赢 ⇒ **4.9 删掉直发**才是漂移的引入点。
     // ------------------------------------------------------------------
 
     /**
@@ -834,19 +841,33 @@ class OutboxDispatcherTest {
     /**
      * payload 里没有 occurredAt 时**不得抛异常** —— 字段落到它自己的初始化值
      * （LocalDateTime.now()）即可。（现成的 COUNTRY_PAYLOAD 就是这个形状。）
+     *
+     * <p>⚠ 断言必须**守住那个初始化值**: 只验「不抛异常 + 标 DONE」的话,
+     * 将来有人把 {@code occurredAt} 的默认值改掉（或者让 payload 缺字段时
+     * 悄悄填成别的时刻）这条用例照样绿 ⇒ 补上窗口断言。
      */
     @Test
     void dispatch_acceptsPayloadWithoutOccurredAt() {
+        LocalDateTime before = LocalDateTime.now();
         EventOutbox row = pendingRow(1L, "country.state_changed", COUNTRY_PAYLOAD, 0, 3);
         when(mapper.selectPendingBatch(anyInt(), any(LocalDateTime.class))).thenReturn(List.of(row));
         when(mapper.claimForProcessing(1L, 0)).thenReturn(1);
         when(mapper.markDone(anyLong(), any(), any(LocalDateTime.class))).thenReturn(1);
 
         dispatcher.dispatch();
+        LocalDateTime after = LocalDateTime.now();
 
-        verify(publisher).publishEvent(any(CountryStateChangedEvent.class));
+        ArgumentCaptor<CountryStateChangedEvent> captor =
+                ArgumentCaptor.forClass(CountryStateChangedEvent.class);
+        verify(publisher).publishEvent(captor.capture());
         verify(mapper).markDone(eq(1L), any(), any(LocalDateTime.class));
         verify(mapper, never()).markFailed(anyLong(), any(), any(), anyInt(), any(), any());
+        // payload 里没有 occurredAt ⇒ 字段落到**它自己的初始化值**
+        // （= 反序列化那一刻, 不是「真实发生时刻」—— 那个值在这个 payload 里
+        //   根本不存在）⇒ 必须落在 [dispatch 前, dispatch 后] 这个窗口里。
+        assertThat(captor.getValue().getOccurredAt())
+                .as("payload 没有 occurredAt 时, 字段必须落到自己的初始化值（反序列化那一刻）")
+                .isBetween(before, after);
     }
 
     /**
@@ -870,6 +891,11 @@ class OutboxDispatcherTest {
         dispatcher.dispatch();
 
         verify(publisher, never()).publishEvent(ArgumentMatchers.<Object>any());
+        // ⚠ 再钉一次 ApplicationEvent 那个重载: dispatcher 现在调的是
+        //   publishEvent(Object)（event 的静态类型是 DomainEvent, 不是 ApplicationEvent）
+        //   ⇒ 上面那条验的正是它; 但将来 dispatcher 若改用 publishEvent(ApplicationEvent),
+        //   上面那条会**静默放过** ⇒ 这里补一条堵住那个口子。
+        verify(publisher, never()).publishEvent(any(ApplicationEvent.class));
         verify(mapper).markFailed(eq(1L), any(), eq(OutboxStatus.PENDING.name()), eq(1),
                 contains("not-a-date"), any(LocalDateTime.class));
         verify(mapper, never()).markDone(anyLong(), any(), any());

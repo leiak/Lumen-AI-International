@@ -29,9 +29,18 @@ import java.time.ZoneId;
  * 其余 token（ISO 串、带偏移量的串等）<b>委托</b>给 {@code JavaTimeModule} 自带的
  * {@link LocalDateTimeDeserializer} ⇒ 既有行为完全不变。
  *
+ * <p>⚠ <b>{@link JsonToken#VALUE_NULL} 不走上面那两条</b>: Jackson 对 null 值
+ * 会问「null 该取什么」⇒ 走 {@code getNullValue} ⇒ 默认给 {@code null} ⇒
+ * {@code occurredAt} 被置成 {@code null}（4.9 是保留 {@code now()}）⇒ 而
+ * {@code t_sla_event.occurred_at} 是 {@code NOT NULL} ⇒ 插入失败 ⇒ 该行重试后
+ * 进 {@code DEAD_LETTER}。Hutool <b>不会</b>写出 null（只有<b>手写</b>的 payload
+ * 才会这样）⇒ 生产上碰不到; 但既然这里逐 token 列了行为, 就一并写明。
+ *
  * <p><b>时区</b>: 写侧是 {@link LocalDateTime#now()}（系统默认时区的墙上时间）,
- * 这里用 {@link ZoneId#systemDefault()} 还原 ⇒ 与写侧同源, 往返后墙上时间一致
- * （精度到毫秒）。
+ * 这里用 {@link ZoneId#systemDefault()} 还原。
+ * <p>⚠ <b>「往返后墙上时间一致」的前提是写侧与读侧的系统默认时区相同</b>:
+ * 同一进程内成立; 但<b>多实例部署且各机器的时区不同</b> ⇒ 墙上时间会<b>整体平移</b>
+ * （换算出的<b>瞬间本身仍然正确</b> —— epoch millis 记的是绝对时刻, 与时区无关）。
  *
  * <p><b>⚠️ 注册顺序是承重的</b>: 必须注册在 {@code JavaTimeModule} <b>之后</b> ——
  * 实测(4.10) 顺序对调会退回 {@code MismatchedInputException}。
@@ -48,7 +57,7 @@ public class EpochMillisLocalDateTimeDeserializer extends StdDeserializer<LocalD
      * （{@code JavaTimeModule} 的字节码里是
      * {@code getstatic LocalDateTimeDeserializer.INSTANCE}）⇒ 行为完全一致。
      */
-    private final LocalDateTimeDeserializer delegate = LocalDateTimeDeserializer.INSTANCE;
+    private static final LocalDateTimeDeserializer delegate = LocalDateTimeDeserializer.INSTANCE;
 
     public EpochMillisLocalDateTimeDeserializer() {
         super(LocalDateTime.class);
