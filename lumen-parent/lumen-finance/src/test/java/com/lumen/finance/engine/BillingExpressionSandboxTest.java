@@ -100,8 +100,10 @@ class BillingExpressionSandboxTest {
         // (实测对照: 该选项**打开**时 `bean.secret` 会真的返回 getter 的值
         // "s3cr3t", **关闭**后返回 null ⇒ 它的作用是**堵住 getter 反射**,
         // 不是让表达式编译失败);
-        // 失败发生在**求值期**: BigDecimal 上没有 `foo` 属性 ⇒ 取到 null
-        // ⇒ null + 1 失败 ⇒ BillingExpressionException(EXPRESSION_INVALID)。
+        // 失败发生在**求值期**: 该选项关掉了 getter 反射 ⇒ `amount.foo` 求值为
+        // null ⇒ null + 1 失败 ⇒ BillingExpressionException(EXPRESSION_INVALID)。
+        // ⚠ 不是「BigDecimal 上没有 foo 属性」—— sugar=false 时**任何** `obj.prop`
+        //   都求值为 null（哪怕那个属性真的存在, getter 也不会被调用）。
         //
         // ⚠️ 别把它读成「编译期就被 property 拦截」—— `obj.prop` 编译是过得去的;
         //   被堵住的是「getter 被调用」这件事, 不是「表达式编译不过」。
