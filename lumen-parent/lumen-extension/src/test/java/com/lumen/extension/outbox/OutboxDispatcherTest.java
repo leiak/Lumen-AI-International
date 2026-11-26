@@ -773,14 +773,15 @@ class OutboxDispatcherTest {
     // 4.10: occurredAt 的往返。
     //
     // payload 是 Hutool 写的 ⇒ occurredAt 在里面是 epoch millis。
-    // 4.9 起 occurredAt 带 @JsonIgnore ⇒ Jackson 根本不读它 ⇒ listener 拿到的
-    // occurredAt 是「派发时刻」而不是「真实发生时刻」⇒ SLA 计时起点漂移。
+    // occurredAt **一直**带 @JsonIgnore（outbox 上线那次提交 98d8546 就有了,
+    // 早于 4.9）⇒ Jackson 根本不读它 ⇒ listener 拿到的 occurredAt 是
+    // 「派发时刻」而不是「真实发生时刻」⇒ SLA 计时起点漂移。
     //
-    // ⚠ 4.9 之前**没有**这个漂移: 那时 DefaultEventBus.publish 既直发、又写
-    //   outbox 行 ⇒ listener 被投递两次（直发那次 = 真实发生时刻, 经 dispatcher
-    //   那次 = 派发时刻）; 而 t_sla_event 的 UNIQUE KEY
-    //   (exception_id, event_type, current_level, deleted) 让**先落库的那行留下**
-    //   ⇒ 直发那次赢 ⇒ **4.9 删掉直发**才是漂移的引入点。
+    // ⚠ 但漂移是 **4.9 才显形**的 —— 4.9 之前**没有**这个漂移: 那时
+    //   DefaultEventBus.publish 既直发、又写 outbox 行 ⇒ listener 被投递两次
+    //   （直发那次 = 真实发生时刻, 经 dispatcher 那次 = 派发时刻）; 而 t_sla_event
+    //   的 UNIQUE KEY (exception_id, event_type, current_level, deleted) 让
+    //   **先落库的那行留下** ⇒ 直发那次赢 ⇒ **4.9 删掉直发**才是漂移的引入点。
     // ------------------------------------------------------------------
 
     /**

@@ -126,16 +126,18 @@ import java.util.concurrent.atomic.AtomicReference;
  * 它的 {@code occurredAt} 是<b>事件真正发生的时刻</b>, 不是派发时刻
  * （payload 里<b>没有</b> {@code occurredAt} 的行除外 ⇒ 那时落到字段初始化值,
  * 即反序列化那一刻）。
- * <p><b>4.9 起它带 {@code @JsonIgnore}</b> ⇒ Jackson 根本不读它 ⇒ dispatcher
- * 反序列化出的事件其 {@code occurredAt} = <b>派发时刻</b> ⇒
+ * <p>它<b>一直</b>带 {@code @JsonIgnore}（outbox 上线那次提交 {@code 98d8546}
+ * 就有了 ⇒ <b>早于 4.9</b>）⇒ Jackson 根本不读它 ⇒ dispatcher 反序列化出的事件其
+ * {@code occurredAt} = <b>派发时刻</b> ⇒
  * {@code DeliveryExceptionStateChangedEventListener} 用它写
  * {@code t_sla_event.occurred_at} ⇒ {@code EscalationServiceImpl.resolveStart()}
- * 这个 <b>SLA 计时起点</b> 比真实发生时刻晚「一个 poll 周期(2s) + 队列积压」。
+ * 这个 <b>SLA 计时起点</b> 会比真实发生时刻晚「一个 poll 周期(2s) + 队列积压」。
  * <p>⚠ <b>4.9 之前没有这个漂移</b>: 那时 {@code DefaultEventBus.publish} 既直发、
  * 又写 outbox 行 ⇒ listener 被投递两次（一次直发 ⇒ {@code occurredAt} = 真实发生时刻;
  * 一次经本类 ⇒ = 派发时刻）; 而 {@code t_sla_event} 的 UNIQUE KEY
  * {@code (exception_id, event_type, current_level, deleted)} 让<b>先落库的那行留下</b>
- * ⇒ 直发那次（真实发生时刻）赢 ⇒ <b>4.9 删掉直发才是漂移的引入点</b>。
+ * ⇒ 直发那次（真实发生时刻）赢 ⇒ <b>{@code @JsonIgnore} 一直都在, 是 4.9 删掉直发
+ * 才让这个漂移显形</b>。
  * <p>代价与前提: payload 的 {@code occurredAt} 是 <b>Hutool 写的 epoch millis</b>
  * ⇒ Jackson 必须能吃裸时间戳 ⇒ 本类的 {@code MAPPER} 注册了
  * {@link EpochMillisLocalDateTimeDeserializer}（<b>只接管数字 token</b>,
