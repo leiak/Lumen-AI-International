@@ -1,5 +1,9 @@
 package com.lumen.cs.service;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lumen.cs.calculator.SlaCalculator;
 import com.lumen.cs.calculator.TenantCalendar;
@@ -20,6 +24,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
@@ -32,6 +37,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -291,6 +297,47 @@ class EscalationServiceTest {
         verify(slaEventService).record(any(), any(), any(), any(), any(), any(), any());
         // 但 outbox 不能发布 — 否则会在 lumen-dispatch 产生重复 handler 更新
         verify(eventBus, never()).publish(any());
+    }
+
+    @Test
+    @DisplayName("payload 序列化失败 → 不写 sla_event、不发 outbox, 且异常被记进日志 (不静默吞)")
+    void scan_payloadSerializationFails_writesNothingAndLogsError() throws JsonProcessingException {
+        ObjectMapper failing = mock(ObjectMapper.class);
+        when(failing.writeValueAsString(any())).thenThrow(new JsonProcessingException("boom") {});
+        EscalationServiceImpl serviceWithBrokenMapper = new EscalationServiceImpl(
+            configMapper, exceptionMapper, calculator,
+            calendarService, holidayService, slaEventService,
+            eventBus, failing, txManager, "1");
+
+        when(exceptionMapper.selectOpenByTenant(1L))
+            .thenReturn(List.of(exception("DAMAGE", "OPEN", null, LONG_AGO)));
+        when(configMapper.selectOne(any())).thenReturn(config("HIGH", "L1", 30, 240, "L2"));
+        when(slaEventService.getLatestResponse(any(), any())).thenReturn(null);
+
+        Logger logger = (Logger) LoggerFactory.getLogger(EscalationServiceImpl.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            serviceWithBrokenMapper.scan();
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        // 1) 没有写 sla_event、没有发 outbox（异常在写事件之前就抛了）
+        verify(slaEventService, never()).record(any(), any(), any(), any(), any(), any(), any());
+        verify(eventBus, never()).publish(any());
+
+        // 2) 异常**不是**被静默吞掉 —— 它被带异常对象记进了日志。
+        //    ⚠ 断言的是 **scanTenant 的内层 catch**（"Escalation check failed: ..."），
+        //      不是 scan() 的外层 catch（"SLA scan failed for tenant ..."）——
+        //      因为异常是在「每条工单一个事务」的内层抛出来的。
+        assertThat(appender.list)
+            .as("异常必须被记进日志 (带异常对象) —— 否则就是静默吞异常")
+            .isNotEmpty();
+        assertThat(appender.list)
+            .anyMatch(e -> e.getFormattedMessage().contains("Escalation check failed")
+                && e.getThrowableProxy() != null);
     }
 
     // ================================================================

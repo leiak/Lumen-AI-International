@@ -193,7 +193,14 @@ public class EscalationServiceImpl implements EscalationService {
         try {
             payloadJson = objectMapper.writeValueAsString(payload);
         } catch (JsonProcessingException e) {
-            payloadJson = "{}";
+            // 4.11: 不再静默降级成 "{}" —— 抛出去让上层 (scanTenant 的 catch, 带异常对象)
+            // 记进日志。事务回滚 ⇒ 不写 t_sla_event、不发 outbox ⇒ 不产生「payload 是 {}
+            // 的假升级记录」; 下一轮扫描会重试。
+            // 用非受检异常: checkOne 是在 TransactionCallback 的 lambda 里调的
+            // (TransactionCallback.doInTransaction 只声明 throws TransactionException,
+            //  是非受检的) ⇒ lambda 里**不能**抛受检异常 ⇒ 必须包一层。
+            throw new IllegalStateException(
+                "Failed to serialize SLA escalation payload for exception=" + ex.getId(), e);
         }
         Optional<SlaEventDto> inserted = slaEventService.record(
             ex.getTenantId(), ex.getId(), EVENT_TYPE_ESCALATED,
