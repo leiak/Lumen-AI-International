@@ -154,7 +154,9 @@ public class EscalationServiceImpl implements EscalationService {
      * 扫一个租户.
      *
      * <p><b>4.11 关键改动 1 —— TenantContext（承重）:</b> 调度线程的 ThreadLocal 是空的
-     * ⇒ MP 的 {@code TenantLineInnerInterceptor} 会给所有 SQL 注入 {@code tenant_id = 0}
+     * ⇒ 本仓 {@code MybatisPlusConfig} 的 {@code TenantLineHandler} 在上下文为空时返回 0
+     * ⇒ MP 的 {@code TenantLineInnerInterceptor} 会给所有 SQL <b>无条件</b>注入
+     * {@code tenant_id = 0}
      * ⇒ 而 {@code findConfig(ex.getTenantId(), …)} / {@code calendarService.list(tenantId, …)}
      * 又显式按真实租户过滤 ⇒ 两条条件冲突（{@code tenant_id = 1 AND tenant_id = 0}）⇒ <b>永远零行</b>
      * ⇒ SLA 升级在生产上<b>根本不会触发</b>（不是「停在 L1」，是压根不升级）。

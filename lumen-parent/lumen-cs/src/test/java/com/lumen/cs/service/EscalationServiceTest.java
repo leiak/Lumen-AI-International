@@ -21,6 +21,7 @@ import com.lumen.cs.service.impl.SlaLevelResolver;
 import com.lumen.common.tenant.TenantContext;
 import com.lumen.dispatch.event.ExceptionEscalatedEvent;
 import com.lumen.extension.outbox.EventBus;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -109,6 +110,10 @@ class EscalationServiceTest {
         // ⚠ lenient: scan_provisionerThrows_restoresCallerTenantContext 里 provisioner 先抛,
         //   scanTenant 走不到 loadCalendar ⇒ 这两个 stub 在那一条里用不上 ⇒ strict stubs 会报
         //   UnnecessaryStubbing。其余 17 条都用得到。
+        //   ⚠ 不能改成「在 exceptionMapper.selectOpenByTenant 处抛」——那样 loadCalendar 会先跑掉,
+        //   日历 stub 反而被用上、就能保持 strict; 但那样就覆盖不到「最早的失败点」
+        //   (provisioner 是 scanTenant 里的第一句), 异常路径的还原语义就少守了一档。
+        //   现在为了覆盖最早的失败点, 这两个 stub 必须 lenient。
         lenient().when(calendarService.list(eq(1L), any())).thenReturn(new CalendarDtos.ListResponse(List.of(
             new CalendarDtos.GetResponse(1L, 1L, 1, java.time.LocalTime.of(9, 0), java.time.LocalTime.of(18, 0), null, null),
             new CalendarDtos.GetResponse(2L, 1L, 2, java.time.LocalTime.of(9, 0), java.time.LocalTime.of(18, 0), null, null),
@@ -123,6 +128,13 @@ class EscalationServiceTest {
             .thenReturn(Optional.of(new SlaEventDto(
                 1L, 1L, 100L, "ESCALATED", "L1", "HIGH",
                 LocalDateTime.now(), "{}")));
+    }
+
+    @AfterEach
+    void clearTenantContext() {
+        // 本类有几条用例会往 TenantContext 里塞值 (借了要还的用例会把 999 留下)
+        // ⇒ 每条用例结束后清干净, 免得留给后面的用例
+        TenantContext.clear();
     }
 
     @Test
@@ -363,7 +375,7 @@ class EscalationServiceTest {
 
     @Test
     @DisplayName("scan: 本来没有 TenantContext ⇒ 扫完仍然是空的 (调度线程复用, 不能留脏)")
-    void scan_clearsTenantContextAfterScan() {
+    void scan_leavesTenantContextEmptyWhenCallerHadNone() {
         when(exceptionMapper.selectOpenByTenant(1L)).thenReturn(List.of());
         TenantContext.clear();
 
@@ -391,6 +403,12 @@ class EscalationServiceTest {
             .when(provisioner).ensureDefaults(1L);
 
         service.scan();   // scan() 内部 catch + log, 异常不外抛
+
+        // ⚠ 必须显式断言「异常路径真的走到了」—— 否则这条用例与「正常路径也能通过」的
+        //   scan_restoresCallerTenantContextAfterScan 没有区别, doThrow 静默失配也照样绿。
+        verify(provisioner).ensureDefaults(1L);
+        // 扫描确实夭折在 provisioner 这一步 ⇒ 根本没走到查工单那一步
+        verify(exceptionMapper, never()).selectOpenByTenant(anyLong());
 
         assertThat(TenantContext.get()).isEqualTo(999L);
     }

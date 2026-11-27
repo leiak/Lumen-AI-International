@@ -64,7 +64,7 @@ import static org.assertj.core.api.Assertions.fail;
  *       （4.9 去掉了它自己的 {@code @Async}）⇒ 每次消费都会把
  *       {@code wms_delivery_exception.handler} 改回
  *       {@code SlaLevelResolver#pickUserForLevel} 选出的值 —— 该租户有真人时是
- *       <b>真人用户名</b>，没有真人时才兜底 {@code system_{tenant}_{level}}.</li>
+ *       <b>真人用户名</b>，没有真人时才兜底 {@code system_{tenantId}_{level}}.</li>
  * </ul>
  * 所以本 IT 里"把 handler 改成 cs_supervisor/cs_manager 来模拟升级"这一步
  * 必须与那条后台写赛跑 — 见 {@link #updateExceptionHandler(long, String)}.
@@ -296,7 +296,7 @@ class CsEscalationIT extends IntegrationBase {
         // UNIQUE KEY (exception_id, event_type, current_level, deleted) — 第二次不会写入新行
         assertThat(events).hasSize(1);
 
-        // 模拟 dispatch 侧把 handler 升级成 "cs_supervisor_X" → inferLevel = L2.
+        // 模拟 dispatch 侧把 handler 升级成 "cs_supervisor_X" → 层级判定 = L2 (走 SlaLevelResolver#resolveLevel).
         // 注意: 这里必须用 updateExceptionHandler (写完并等它稳得住), 不能用一次性
         // updateById —— ExceptionEscalatedEventListener 跑在 dispatcher 的
         // outboxExecutor 线程上, 会并发改同一行
@@ -314,7 +314,7 @@ class CsEscalationIT extends IntegrationBase {
         assertThat(events.get(1).getCurrentLevel()).isEqualTo("L2");
         assertThat(events.get(1).getPayload()).contains("\"toLevel\"", "L3");
 
-        // 第四次扫: handler = cs_manager_1 → inferLevel = L3 → config HIGH/L3 的
+        // 第四次扫: handler = cs_manager_1 → 层级判定 = L3 (走 SlaLevelResolver#resolveLevel) → config HIGH/L3 的
         // escalate_to_level = null → 不再升级 (下面 hasSize(2) 是在"确实是 L3 不升级"
         // 这个前提下成立的, 而不是碰巧被 UNIQUE KEY 挡下来).
         updateExceptionHandler(exId, "cs_manager_1");
@@ -419,15 +419,16 @@ class CsEscalationIT extends IntegrationBase {
      *       （4.9 起它不再自己带 {@code @Async}，而是由 dispatcher 在
      *       {@code outboxExecutor} 线程 + 独立事务里<b>同步</b>调用）—— 它把 handler 改回
      *       {@code SlaLevelResolver#pickUserForLevel} 选出的值 —— 该租户有真人时是
-     *       <b>真人用户名</b>，没有真人时才兜底 {@code system_{tenant}_{level}};</li>
+     *       <b>真人用户名</b>，没有真人时才兜底 {@code system_{tenantId}_{level}};</li>
      *   <li>它用的是 {@code updateById} (乐观锁 {@code WHERE id=? AND version=?}).
      *       测试若也用 {@code updateById} 改同一行, 两边撞车时 MyBatis-Plus 对
      *       「0 行更新」<b>不报错</b> ⇒ 测试那次写被静默丢弃, handler 仍是
      *       {@code system_100999_L2} ⇒ 4.11 起层级判定把它读成 <b>L2</b>
-     *       （不再像 4.11 之前那样被当成 L1）⇒ 第三次 scan 的行为随之改变
-     *       （这一段的用例重构属于 4.11 Task 8 的范围, 本轮只订正注释）
-     *       ⇒ 用例间歇性失败 (整包 bootstrap IT 里复现过; 单独跑本类不容易
-     *       撞上 —— 竞态窗口只有几毫秒, 而 OutboxDispatcher 的轮询周期是 2s);</li>
+     *       （与目标值 {@code cs_supervisor_42} 同层）⇒ 第三次 scan 的结果<b>不受</b>这条竞态影响
+     *       ⇒ <b>4.11 之前</b>这里会间歇性失败（那时它被读成 L1 ⇒ 升不到 L3 ⇒
+     *       {@code hasSize(2)} 不成立; 整包 bootstrap IT 里复现过, 单独跑本类不容易
+     *       撞上 —— 竞态窗口只有几毫秒, 而 OutboxDispatcher 的轮询周期是 2s）。
+     *       （这一段的用例重构属于 4.11 Task 8 的范围, 本轮只订正注释）</li>
      *   <li>4.7 登记的另一个既有缺陷 —— {@code DefaultEventBus.publish} 直发 +
      *       {@code OutboxDispatcher} 再发 ⇒ 同一个事件被消费两次 ⇒ listener 写两遍
      *       handler —— <b>4.9 已修</b>（publish 不再直发 ⇒ 投递路径唯一，
@@ -473,7 +474,7 @@ class CsEscalationIT extends IntegrationBase {
         }
         fail(String.format(
             "无法把 exception %d 的 handler 稳定成 %s: %d ms 内尝试了 %d 次, 最后一次读到的值是 %s. "
-            + "(ExceptionEscalatedEventListener 跑在 outboxExecutor 线程上, 会把 handler 改回 system_{tenant}_{level})",
+            + "(ExceptionEscalatedEventListener 跑在 outboxExecutor 线程上, 会把 handler 改回 system_{tenantId}_{level})",
             id, handler, HANDLER_STABLE_TIMEOUT_MS, attempts, lastSeen));
     }
 
