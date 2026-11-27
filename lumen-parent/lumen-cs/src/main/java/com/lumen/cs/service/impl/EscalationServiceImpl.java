@@ -68,7 +68,7 @@ import java.util.stream.Collectors;
  * 未映射类型抛 {@link CsErrorCode#SEVERITY_MAPPING_MISSING}.
  *
  * <p><b>Level 推断（4.11）:</b> 交给 {@link SlaLevelResolver} ——
- * {@code system_{tenant}_{L2|L3}} 假名 → L2/L3；含 {@code cs_manager} → L3、
+ * {@code system_{tenantId}_{L2|L3}} 假名 → L2/L3；含 {@code cs_manager} → L3、
  * 含 {@code cs_supervisor} → L2（存量启发式）；真人用户名 → 按角色还原；其余 → L1.
  *
  * <p><b>事务边界:</b> 每条工单的升级是独立事务 (用 {@link TransactionTemplate}
@@ -158,23 +158,33 @@ public class EscalationServiceImpl implements EscalationService {
      * ⇒ 而 {@code findConfig(ex.getTenantId(), …)} / {@code calendarService.list(tenantId, …)}
      * 又显式按真实租户过滤 ⇒ 两条条件冲突（{@code tenant_id = 1 AND tenant_id = 0}）⇒ <b>永远零行</b>
      * ⇒ SLA 升级在生产上<b>根本不会触发</b>（不是「停在 L1」，是压根不升级）。
-     * ⇒ 这里在扫描期间把上下文设成被扫租户，结束时清理（调度线程是复用的，不能留脏）。
+     * ⇒ 这里在扫描期间把上下文设成被扫租户，结束时<b>按「借了要还」处理</b>（见下）。
+     *
+     * <p><b>上下文语义是「借了要还」（4.11 修复）:</b> {@link #scan()} 是 <b>public</b> 方法，
+     * 集成测试会在<b>持有</b> {@link TenantContext} 的情况下调用它 ⇒ 扫完如果无条件
+     * {@code clear()}，就把<b>调用方</b>的上下文吃掉了 ⇒ 调用方随后的 SQL 被 MP 注入
+     * {@code tenant_id = 0} ⇒ 读到 0 行。
+     * ⇒ 这里的做法是 <b>save / restore</b>：进来先存下调用方的上下文，扫完原样还回去；
+     * 调用方本来就没有（调度线程）⇒ 扫完必须清干净，不能留脏。
      *
      * <p><b>4.11 关键改动 2 —— 默认配置就位:</b> 租户还没有自己的 SLA 配置 / 工作日历时，
      * 先从 tenant 0 的模板补齐（<b>必须在 loadCalendar 之前</b> ⇒ 否则业务分钟恒 0 ⇒ 永不超期）。
      */
     private void scanTenant(long tenantId) {
+        Long previous = TenantContext.get();
         TenantContext.set(tenantId);
         try {
             provisioner.ensureDefaults(tenantId);
 
             TenantCalendar cal = loadCalendar(tenantId);
-            // 4.11: 该租户的 cs 处理人一次载入, 整轮扫描复用 (无 N+1)
-            List<CsHandlerUser> handlers = levelResolver.loadHandlers(tenantId);
             List<WmsDeliveryExceptionView> open = exceptionMapper.selectOpenByTenant(tenantId);
             if (open.isEmpty()) {
                 return;
             }
+            // 4.11: 该租户的 cs 处理人一次载入, 整轮扫描复用 (无 N+1)。
+            //      放在「没有待处理工单」的早退之后 —— 它是 sys_user ⋈ sys_user_role ⋈ sys_role
+            //      三表 join, 而「这轮没有 OPEN/INVESTIGATING 工单」是常态 ⇒ 空跑时不必查。
+            List<CsHandlerUser> handlers = levelResolver.loadHandlers(tenantId);
             log.debug("SLA scan tenant={}: {} OPEN/INVESTIGATING exceptions", tenantId, open.size());
             for (WmsDeliveryExceptionView ex : open) {
                 try {
@@ -185,7 +195,12 @@ public class EscalationServiceImpl implements EscalationService {
                 }
             }
         } finally {
-            TenantContext.clear();
+            // 借了要还: 调度线程本来就没有 ⇒ clear; 调用方自己有 ⇒ 原样还回去
+            if (previous == null) {
+                TenantContext.clear();
+            } else {
+                TenantContext.set(previous);
+            }
         }
     }
 

@@ -28,7 +28,7 @@ import org.springframework.stereotype.Component;
  *
  * <p><b>幂等 (4.9 修正):</b> 同一事件被重复投递时, handler 字段多次写入<b>相同值</b> ——
  * L2/L3 的 handler 由 {@code SlaLevelResolver#pickUserForLevel} 选出: 租户内第一个
- * 持有对应 cs_* 角色的用户; 该租户没有真人时兜底 {@code system_{tenant}_{level}}。
+ * 持有对应 cs_* 角色的用户; 该租户没有真人时兜底 {@code system_{tenantId}_{level}}。
  * <b>不会</b>因为「乐观锁冲突」而抛异常:
  * MyBatis-Plus 的乐观锁拦截器 ({@code OptimisticLockerInnerInterceptor}) 在
  * 「UPDATE 影响 0 行」时<b>不抛任何异常</b>（MP 3.5.7 里压根没有

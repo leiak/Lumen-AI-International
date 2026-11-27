@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
  *
  * <p><b>判定顺序（承重，resolver 按这个顺序走）:</b>
  * <ol>
- *   <li>{@code system_{tenant}_{L2|L3}} ⇒ L2 / L3 —— 4.11 新增。升级写进去的假名必须能回读，
+ *   <li>{@code system_{tenantId}_{L2|L3}} ⇒ L2 / L3 —— 4.11 新增。升级写进去的假名必须能回读，
  *       否则链自锁（写进去的 handler 下一轮读不出层级）。</li>
  *   <li>含 {@code cs_manager} ⇒ L3、含 {@code cs_supervisor} ⇒ L2 —— 4.2 起的既有启发式，
  *       存量数据（{@code cs_supervisor_42} 之类）与既有单测都依赖它，<b>不能删</b>。</li>

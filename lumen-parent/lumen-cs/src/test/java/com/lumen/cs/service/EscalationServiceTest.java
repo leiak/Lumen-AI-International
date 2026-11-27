@@ -10,7 +10,6 @@ import com.lumen.cs.calculator.TenantCalendar;
 import com.lumen.cs.dto.CalendarDtos;
 import com.lumen.cs.dto.EscalationDtos.SlaEventDto;
 import com.lumen.cs.dto.HolidayDtos;
-import com.lumen.cs.entity.CsHandlerUser;
 import com.lumen.cs.entity.SlaConfig;
 import com.lumen.cs.entity.WmsDeliveryExceptionView;
 import com.lumen.cs.mapper.CsUserRoleViewMapper;
@@ -43,6 +42,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -56,12 +56,16 @@ import static org.mockito.Mockito.when;
  * <ul>
  *   <li>severity 派生 (DAMAGE → HIGH; OVERTIME/REJECTED → MEDIUM; ADDR_ERR → LOW;
  *       未知 type 跳过)</li>
- *   <li>level 推断 (handler 含 cs_supervisor → L2; 普通 handler → L1)</li>
+ *   <li>level 判定走 {@code SlaLevelResolver} (handler 含 cs_supervisor → L2;
+ *       普通 handler → L1)</li>
  *   <li>{@code scan()} 不超期 → 不写 t_sla_event / 不发 outbox</li>
  *   <li>{@code scan()} 超期 → 写 ESCALATED + 发 ExceptionEscalatedEvent</li>
  *   <li>{@code scan()} L3 (escalate_to_level=NULL) → 不升级</li>
  *   <li>{@code scan()} 没配 config → 不升级</li>
  *   <li>没 L1_RESPONDED → 用 createdAt 作为计时起点</li>
+ *   <li>payload 序列化失败 → 不写事件、不发 outbox，且异常被记进日志</li>
+ *   <li>{@code scan()} 对 {@code TenantContext} 是「借了要还」: 本来没有 ⇒ 扫完仍空;
+ *       本来有 ⇒ 原样还回; 异常路径也还原</li>
  * </ul>
  */
 @ExtendWith(MockitoExtension.class)
@@ -102,14 +106,17 @@ class EscalationServiceTest {
             eventBus, objectMapper, txManager, levelResolver, provisioner, "1");
 
         // 默认日历: Mon-Fri 9-18 + 无节假日
-        when(calendarService.list(eq(1L), any())).thenReturn(new CalendarDtos.ListResponse(List.of(
+        // ⚠ lenient: scan_provisionerThrows_restoresCallerTenantContext 里 provisioner 先抛,
+        //   scanTenant 走不到 loadCalendar ⇒ 这两个 stub 在那一条里用不上 ⇒ strict stubs 会报
+        //   UnnecessaryStubbing。其余 17 条都用得到。
+        lenient().when(calendarService.list(eq(1L), any())).thenReturn(new CalendarDtos.ListResponse(List.of(
             new CalendarDtos.GetResponse(1L, 1L, 1, java.time.LocalTime.of(9, 0), java.time.LocalTime.of(18, 0), null, null),
             new CalendarDtos.GetResponse(2L, 1L, 2, java.time.LocalTime.of(9, 0), java.time.LocalTime.of(18, 0), null, null),
             new CalendarDtos.GetResponse(3L, 1L, 3, java.time.LocalTime.of(9, 0), java.time.LocalTime.of(18, 0), null, null),
             new CalendarDtos.GetResponse(4L, 1L, 4, java.time.LocalTime.of(9, 0), java.time.LocalTime.of(18, 0), null, null),
             new CalendarDtos.GetResponse(5L, 1L, 5, java.time.LocalTime.of(9, 0), java.time.LocalTime.of(18, 0), null, null)
         ), 5L));
-        when(holidayService.list(eq(1L), any())).thenReturn(new HolidayDtos.ListResponse(List.of(), 0L));
+        lenient().when(holidayService.list(eq(1L), any())).thenReturn(new HolidayDtos.ListResponse(List.of(), 0L));
 
         // 默认: sla_event 写入成功 (新插入) → 调用方应发 outbox
         lenient().when(slaEventService.record(any(), any(), any(), any(), any(), any(), any()))
@@ -182,8 +189,8 @@ class EscalationServiceTest {
     }
 
     @Test
-    @DisplayName("level 推断: handler 含 cs_supervisor → L2")
-    void inferLevel_supervisor_returnsL2() {
+    @DisplayName("level 判定: handler 含 cs_supervisor → L2")
+    void resolveLevel_supervisor_returnsL2() {
         when(exceptionMapper.selectOpenByTenant(1L)).thenReturn(List.of(exception("DAMAGE", "INVESTIGATING", "cs_supervisor_42", LONG_AGO)));
         when(configMapper.selectOne(any())).thenReturn(config("HIGH", "L2", 30, 480, "L3"));
         when(slaEventService.getLatestResponse(any(), any())).thenReturn(null);
@@ -202,8 +209,8 @@ class EscalationServiceTest {
     }
 
     @Test
-    @DisplayName("level 推断: handler=客服Alice → L1")
-    void inferLevel_normalHandler_returnsL1() {
+    @DisplayName("level 判定: handler=客服Alice → L1")
+    void resolveLevel_normalHandler_returnsL1() {
         when(exceptionMapper.selectOpenByTenant(1L)).thenReturn(List.of(exception("DAMAGE", "INVESTIGATING", "客服Alice", LONG_AGO)));
         when(configMapper.selectOne(any())).thenReturn(config("HIGH", "L1", 30, 240, "L2"));
         when(slaEventService.getLatestResponse(any(), any())).thenReturn(null);
@@ -355,14 +362,37 @@ class EscalationServiceTest {
     }
 
     @Test
-    @DisplayName("scan: 扫完把 TenantContext 清掉 (调度线程复用, 不能留脏)")
+    @DisplayName("scan: 本来没有 TenantContext ⇒ 扫完仍然是空的 (调度线程复用, 不能留脏)")
     void scan_clearsTenantContextAfterScan() {
+        when(exceptionMapper.selectOpenByTenant(1L)).thenReturn(List.of());
+        TenantContext.clear();
+
+        service.scan();
+
+        assertThat(TenantContext.get()).isNull();
+    }
+
+    @Test
+    @DisplayName("scan: 扫完把调用方原有的 TenantContext 原样还回去 (借了要还)")
+    void scan_restoresCallerTenantContextAfterScan() {
         when(exceptionMapper.selectOpenByTenant(1L)).thenReturn(List.of());
         TenantContext.set(999L);
 
         service.scan();
 
-        assertThat(TenantContext.get()).isNull();
+        assertThat(TenantContext.get()).isEqualTo(999L);
+    }
+
+    @Test
+    @DisplayName("scan: provisioner 抛异常 → 调用方的 TenantContext 仍被还原")
+    void scan_provisionerThrows_restoresCallerTenantContext() {
+        TenantContext.set(999L);
+        doThrow(new IllegalStateException("provision failed"))
+            .when(provisioner).ensureDefaults(1L);
+
+        service.scan();   // scan() 内部 catch + log, 异常不外抛
+
+        assertThat(TenantContext.get()).isEqualTo(999L);
     }
 
     @Test

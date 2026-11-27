@@ -16,7 +16,7 @@ import java.util.List;
  *       结果在一次扫描内复用；</li>
  *   <li>{@link #resolveLevel(String, List)} —— 字符串启发式 → 角色查询 → L1；</li>
  *   <li>{@link #pickUserForLevel(long, String, List)} —— 选该层的真实处理人，
- *       没有真人时兜底 {@code system_{tenant}_{level}}（存量行为不变）。</li>
+ *       没有真人时兜底 {@code system_{tenantId}_{level}}（存量行为不变）。</li>
  * </ol>
  *
  * <p><b>为什么 handler 里不再带角色码:</b> {@code wms_delivery_exception.handler} 是人可见字段
@@ -67,7 +67,7 @@ public class SlaLevelResolver {
     /**
      * 该层的目标处理人：租户内第一个承担对应角色的活跃用户。
      *
-     * <p><b>兜底</b>：该租户没有对应角色的用户 ⇒ {@code system_{tenant}_{level}}
+     * <p><b>兜底</b>：该租户没有对应角色的用户 ⇒ {@code system_{tenantId}_{level}}
      * ⇒ 存量行为不变（既有单测 {@code assertThat(ev.getNewHandlerUsername()).isEqualTo("system_1_L2")} 继续成立）。
      */
     public String pickUserForLevel(long tenantId, String level, List<CsHandlerUser> handlers) {

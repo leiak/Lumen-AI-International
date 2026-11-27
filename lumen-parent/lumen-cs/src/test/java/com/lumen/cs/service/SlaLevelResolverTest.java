@@ -87,7 +87,7 @@ class SlaLevelResolverTest {
     }
 
     @Test
-    @DisplayName("pickUserForLevel: 没有真人 → 兜底 system_{tenant}_{level} (存量行为不变)")
+    @DisplayName("pickUserForLevel: 没有真人 → 兜底 system_{tenantId}_{level} (存量行为不变)")
     void pickUserForLevel_fallsBackToSystemName() {
         assertThat(resolver.pickUserForLevel(1L, "L2", List.of())).isEqualTo("system_1_L2");
         assertThat(resolver.pickUserForLevel(1L, "L3", null)).isEqualTo("system_1_L3");

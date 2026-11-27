@@ -47,15 +47,19 @@ import java.util.stream.Collectors;
  *   ADDR_ERR → LOW
  * </pre>
  * 未知 type 抛 {@link IllegalArgumentException} (供 controller 翻译成 4xx). 这里同
- * {@link EscalationServiceImpl#deriveSeverity} 的硬编码保持一致, 但作为 public static 暴露,
+ * {@code EscalationServiceImpl#deriveSeverity} 的硬编码保持一致, 但作为 public static 暴露,
  * 以便 {@code typesForSeverity(...)} 反向映射复用. (PR6 之后若新加 type, 两边需同步.)
  *
  * <p><b>severity → types 反向映射:</b> 给 FE 的 severity 过滤器 (HIGH / MEDIUM / LOW)
  * 翻译成 {@code wms_delivery_exception.type} 的 IN 子句. 未知 severity 返空 set,
  * controller 据此跳过 mapper, 直接返空 PageResult.
  *
- * <p><b>handler → level 推断:</b> 与 {@link EscalationServiceImpl#inferLevel} 同算法, 暴露
- * 静态是为了 controller 不必再去 spawn 一个可注入 service 来获得级别.
+ * <p><b>handler → level 推断:</b> 本类是「handler 字符串启发式」的<b>遗留静态副本</b>
+ * (含 cs_manager → L3, 含 cs_supervisor → L2, 其余含 null/blank → L1)。
+ * 4.11 起, <b>权威</b>的层级判定在 {@link SlaLevelResolver#resolveLevel}
+ * —— 它在此基础上还多做两件事: {@code system_{tid}_{L2|L3}} 假名回读、
+ * 以及按用户名查租户内 cs_* 角色还原层级。保留静态方法是为了 controller 的 severity
+ * filter 之外的既有调用方不必注入 service.
  *
  * <p><b>escalationStatus 阈值:</b> 与 FE 端 {@code computeEscalationStatus} 保持一致
  * (80% → WARNING, 100% → BREACHED), 这里用同样的公式, 因为 FE 也用这两条 row
@@ -142,8 +146,13 @@ public class ExceptionSlaAggregationService {
 
     /**
      * handler username → 当前升级 level ({@code "L1" / "L2" / "L3"}).
-     * 与 {@link EscalationServiceImpl#inferLevel} 同算法: handler 字符串含
-     * {@code cs_manager} → L3, 含 {@code cs_supervisor} → L2, 其余 (含 null / blank) → L1.
+     *
+     * <p>本方法是「handler 字符串启发式」的静态副本: 含 {@code cs_manager} → L3,
+     * 含 {@code cs_supervisor} → L2, 其余 (含 null / blank) → L1。
+     *
+     * <p>⚠ 4.11 起<b>权威</b>的层级判定在 {@link SlaLevelResolver#resolveLevel} ——
+     * 它还认 {@code system_{tid}_{L2|L3}} 假名并按用户名查租户内 cs_* 角色。
+     * 本方法不做这两件事 ⇒ 只在「仅凭 handler 字符串粗判」的场景下可用。
      */
     public static String inferLevel(String handlerUsername) {
         if (handlerUsername == null || handlerUsername.isBlank()) {

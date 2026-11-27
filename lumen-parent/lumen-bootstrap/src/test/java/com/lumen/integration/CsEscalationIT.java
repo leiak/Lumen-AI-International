@@ -63,7 +63,8 @@ import static org.assertj.core.api.Assertions.fail;
  *       {@code outboxExecutor} 线程 + 独立事务里被<b>同步</b>调用
  *       （4.9 去掉了它自己的 {@code @Async}）⇒ 每次消费都会把
  *       {@code wms_delivery_exception.handler} 改回
- *       {@code pickUserForLevel} 生成的 {@code system_{tenant}_{level}}.</li>
+ *       {@code SlaLevelResolver#pickUserForLevel} 选出的值 —— 该租户有真人时是
+ *       <b>真人用户名</b>，没有真人时才兜底 {@code system_{tenant}_{level}}.</li>
  * </ul>
  * 所以本 IT 里"把 handler 改成 cs_supervisor/cs_manager 来模拟升级"这一步
  * 必须与那条后台写赛跑 — 见 {@link #updateExceptionHandler(long, String)}.
@@ -277,7 +278,7 @@ class CsEscalationIT extends IntegrationBase {
             LocalDateTime.now().minusDays(7));
         createdExceptionIds.add(exId);
 
-        // 第一次扫: L1 → L2 (handler 仍然 null, inferLevel 还是 L1, 还会再升级到 L2)
+        // 第一次扫: L1 → L2 (handler 仍然 null ⇒ 层级判定落到 L1 ⇒ 还会再升级到 L2)
         escalationService.scan();
 
         List<SlaEvent> events = slaEventMapper.selectList(new LambdaQueryWrapper<SlaEvent>()
@@ -417,13 +418,15 @@ class CsEscalationIT extends IntegrationBase {
      *   <li>{@code ExceptionEscalatedEventListener} 在<b>同一个 JVM</b> 里真实地跑着
      *       （4.9 起它不再自己带 {@code @Async}，而是由 dispatcher 在
      *       {@code outboxExecutor} 线程 + 独立事务里<b>同步</b>调用）—— 它把 handler 改回
-     *       {@code EscalationServiceImpl.pickUserForLevel} 生成的
-     *       {@code system_{tenant}_{level}};</li>
+     *       {@code SlaLevelResolver#pickUserForLevel} 选出的值 —— 该租户有真人时是
+     *       <b>真人用户名</b>，没有真人时才兜底 {@code system_{tenant}_{level}};</li>
      *   <li>它用的是 {@code updateById} (乐观锁 {@code WHERE id=? AND version=?}).
      *       测试若也用 {@code updateById} 改同一行, 两边撞车时 MyBatis-Plus 对
      *       「0 行更新」<b>不报错</b> ⇒ 测试那次写被静默丢弃, handler 仍是
-     *       {@code system_100999_L2} ⇒ {@code inferLevel} 判成 L1 ⇒ 第三次 scan
-     *       升不到 L3 ⇒ 用例间歇性失败 (整包 bootstrap IT 里复现过; 单独跑本类不容易
+     *       {@code system_100999_L2} ⇒ 4.11 起层级判定把它读成 <b>L2</b>
+     *       （不再像 4.11 之前那样被当成 L1）⇒ 第三次 scan 的行为随之改变
+     *       （这一段的用例重构属于 4.11 Task 8 的范围, 本轮只订正注释）
+     *       ⇒ 用例间歇性失败 (整包 bootstrap IT 里复现过; 单独跑本类不容易
      *       撞上 —— 竞态窗口只有几毫秒, 而 OutboxDispatcher 的轮询周期是 2s);</li>
      *   <li>4.7 登记的另一个既有缺陷 —— {@code DefaultEventBus.publish} 直发 +
      *       {@code OutboxDispatcher} 再发 ⇒ 同一个事件被消费两次 ⇒ listener 写两遍

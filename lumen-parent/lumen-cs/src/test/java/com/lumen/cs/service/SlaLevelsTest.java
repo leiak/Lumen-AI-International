@@ -42,7 +42,7 @@ class SlaLevelsTest {
     }
 
     @Test
-    @DisplayName("systemLevel: system_{tenant}_{L2|L3} → 对应层级")
+    @DisplayName("systemLevel: system_{tenantId}_{L2|L3} → 对应层级")
     void systemLevel_readsBackFakeName() {
         assertThat(SlaLevels.systemLevel("system_1_L2")).isEqualTo("L2");
         assertThat(SlaLevels.systemLevel("system_100999_L3")).isEqualTo("L3");
