@@ -155,7 +155,7 @@ class CsExceptionListIT extends IntegrationBase {
     @Test
     @SuppressWarnings({"unchecked", "rawtypes"})
     void happyPath_returnsExceptionSlaViewWithAllFields() {
-        // 1) 插入一条 DAMAGE/OPEN exception, handler=null → inferLevel=L1
+        // 1) 插入一条 DAMAGE/OPEN exception, handler=null → level 判定落到 L1
         //    createdAt 必须落在业务时段 (Mon-Fri 9-18), 否则 elapsed=0.
         LocalDateTime createdAt = recentWeekdayMorning(3);
         long exId = insertException("DAMAGE", "OPEN", null, createdAt);

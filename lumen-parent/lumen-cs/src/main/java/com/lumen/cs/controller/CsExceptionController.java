@@ -96,9 +96,8 @@ public class CsExceptionController {
         }
 
         Page<WmsDeliveryExceptionView> result = mapper.selectPage(page, q);
-        List<ExceptionSlaView> views = result.getRecords().stream()
-            .map(aggregator::toView)
-            .toList();
+        // 批量转换: 一次载入该租户的 cs 处理人 (逐行转会变成 N+1)
+        List<ExceptionSlaView> views = aggregator.toViews(result.getRecords());
         return R.ok(PageResult.of(views, result.getTotal(), current, effectiveSize));
     }
 }

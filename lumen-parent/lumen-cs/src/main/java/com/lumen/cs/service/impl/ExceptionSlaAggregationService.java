@@ -7,6 +7,7 @@ import com.lumen.cs.dto.CalendarDtos;
 import com.lumen.cs.dto.EscalationDtos.ExceptionSlaView;
 import com.lumen.cs.dto.EscalationDtos.SlaEventDto;
 import com.lumen.cs.dto.HolidayDtos;
+import com.lumen.cs.entity.CsHandlerUser;
 import com.lumen.cs.entity.SlaConfig;
 import com.lumen.cs.entity.WmsDeliveryExceptionView;
 import com.lumen.cs.mapper.SlaConfigMapper;
@@ -54,12 +55,8 @@ import java.util.stream.Collectors;
  * 翻译成 {@code wms_delivery_exception.type} 的 IN 子句. 未知 severity 返空 set,
  * controller 据此跳过 mapper, 直接返空 PageResult.
  *
- * <p><b>handler → level 推断:</b> 本类是「handler 字符串启发式」的<b>遗留静态副本</b>
- * (含 cs_manager → L3, 含 cs_supervisor → L2, 其余含 null/blank → L1)。
- * 4.11 起, <b>权威</b>的层级判定在 {@link SlaLevelResolver#resolveLevel}
- * —— 它在此基础上还多做两件事: {@code system_{tid}_{L2|L3}} 假名回读、
- * 以及按用户名查租户内 cs_* 角色还原层级。保留静态方法是为了 controller 的 severity
- * filter 之外的既有调用方不必注入 service.
+ * <p><b>handler → level 推断:</b> 交给 {@link SlaLevelResolver}（4.11 起与扫描器同源），
+ * 不再在本类里另有一份实现。
  *
  * <p><b>escalationStatus 阈值:</b> 与 FE 端 {@code computeEscalationStatus} 保持一致
  * (80% → WARNING, 100% → BREACHED), 这里用同样的公式, 因为 FE 也用这两条 row
@@ -98,17 +95,20 @@ public class ExceptionSlaAggregationService {
     private final BusinessCalendarService businessCalendarService;
     private final HolidayService holidayService;
     private final SlaCalculator slaCalculator;
+    private final SlaLevelResolver levelResolver;
 
     public ExceptionSlaAggregationService(SlaConfigMapper slaConfigMapper,
                                           SlaEventService slaEventService,
                                           BusinessCalendarService businessCalendarService,
                                           HolidayService holidayService,
-                                          SlaCalculator slaCalculator) {
+                                          SlaCalculator slaCalculator,
+                                          SlaLevelResolver levelResolver) {
         this.slaConfigMapper = slaConfigMapper;
         this.slaEventService = slaEventService;
         this.businessCalendarService = businessCalendarService;
         this.holidayService = holidayService;
         this.slaCalculator = slaCalculator;
+        this.levelResolver = levelResolver;
     }
 
     // ============================================================
@@ -145,25 +145,6 @@ public class ExceptionSlaAggregationService {
     }
 
     /**
-     * handler username → 当前升级 level ({@code "L1" / "L2" / "L3"}).
-     *
-     * <p>本方法是「handler 字符串启发式」的静态副本: 含 {@code cs_manager} → L3,
-     * 含 {@code cs_supervisor} → L2, 其余 (含 null / blank) → L1。
-     *
-     * <p>⚠ 4.11 起<b>权威</b>的层级判定在 {@link SlaLevelResolver#resolveLevel} ——
-     * 它还认 {@code system_{tid}_{L2|L3}} 假名并按用户名查租户内 cs_* 角色。
-     * 本方法不做这两件事 ⇒ 只在「仅凭 handler 字符串粗判」的场景下可用。
-     */
-    public static String inferLevel(String handlerUsername) {
-        if (handlerUsername == null || handlerUsername.isBlank()) {
-            return "L1";
-        }
-        if (handlerUsername.contains("cs_manager")) return "L3";
-        if (handlerUsername.contains("cs_supervisor")) return "L2";
-        return "L1";
-    }
-
-    /**
      * {@code escalationStatus} 阈值判断 — 与 FE 端 {@code computeEscalationStatus} 一致
      * ({@code < 0.8 → OK}, {@code ≥ 0.8 → WARNING}, {@code ≥ 1.0 → BREACHED}).
      * {@code target <= 0} 时返 {@code "OK"} (防御: 没配 config 时不爆).
@@ -181,11 +162,38 @@ public class ExceptionSlaAggregationService {
     // ============================================================
 
     /**
+     * 把一行 {@link WmsDeliveryExceptionView} 转成 {@link ExceptionSlaView}（单行入口）.
+     *
+     * <p>⚠ 每次调用都会查一次该租户的 cs 处理人 ⇒ <b>列表场景请用
+     * {@link #toViews(List)}</b>（一次查询处理所有行）。
+     */
+    public ExceptionSlaView toView(WmsDeliveryExceptionView row) {
+        return toView(row, levelResolver.loadHandlers(row.getTenantId()));
+    }
+
+    /**
+     * 批量转换 —— <b>一次</b>载入该租户的 cs 处理人, 避免每行一次查询（N+1）.
+     *
+     * @param rows 同一租户的工单行（取第一行的 tenantId 载入处理人）
+     */
+    public List<ExceptionSlaView> toViews(List<WmsDeliveryExceptionView> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return List.of();
+        }
+        List<CsHandlerUser> handlers = levelResolver.loadHandlers(rows.get(0).getTenantId());
+        List<ExceptionSlaView> views = new ArrayList<>(rows.size());
+        for (WmsDeliveryExceptionView row : rows) {
+            views.add(toView(row, handlers));
+        }
+        return views;
+    }
+
+    /**
      * 把一行 {@link WmsDeliveryExceptionView} 转成 {@link ExceptionSlaView}.
      *
      * <p>算法:
      * <ol>
-     *   <li>派生 severity + currentLevel (静态, 与 {@link EscalationServiceImpl} 同步)</li>
+     *   <li>派生 severity + currentLevel（level 由 {@link SlaLevelResolver} 判定）</li>
      *   <li>最近一次 {@code L1_RESPONDED} → 没则用 {@code createdAt}, 作 SLA 计时起点</li>
      *   <li>{@link SlaCalculator#businessMinutes} 算 {@code businessMinutesElapsed} (走
      *       {@link TenantCalendar} 跨日历+节假日)</li>
@@ -196,11 +204,11 @@ public class ExceptionSlaAggregationService {
      *       {@code slaEvents} 列表</li>
      * </ol>
      */
-    public ExceptionSlaView toView(WmsDeliveryExceptionView row) {
+    private ExceptionSlaView toView(WmsDeliveryExceptionView row, List<CsHandlerUser> handlers) {
         long tenantId = row.getTenantId();
         Long exceptionId = row.getId();
         String severity = deriveSeverity(row.getType());
-        String currentLevel = inferLevel(row.getHandler());
+        String currentLevel = levelResolver.resolveLevel(row.getHandler(), handlers);
 
         // 1) SLA 计时起点
         SlaEventDto latestResponse = slaEventService.getLatestResponse(tenantId, exceptionId);
@@ -248,7 +256,7 @@ public class ExceptionSlaAggregationService {
     /**
      * 拼装 tenant 的 {@link TenantCalendar}: weekday → [TimeRange], 节假日 set.
      * <p>失败回退到空 calendar (而非抛) — 让 {@link SlaCalculator} 算出 0,
-     * controller 仍能 200 渲染默认态. 与 {@link EscalationServiceImpl#loadCalendar}
+     * controller 仍能 200 渲染默认态. 与 {@code EscalationServiceImpl#loadCalendar}
      * 巧合一致.
      */
     private TenantCalendar loadCalendar(long tenantId) {

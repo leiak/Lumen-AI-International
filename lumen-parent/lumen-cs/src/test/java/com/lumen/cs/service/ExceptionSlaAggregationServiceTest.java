@@ -5,10 +5,13 @@ import com.lumen.cs.dto.CalendarDtos;
 import com.lumen.cs.dto.EscalationDtos.ExceptionSlaView;
 import com.lumen.cs.dto.EscalationDtos.SlaEventDto;
 import com.lumen.cs.dto.HolidayDtos;
+import com.lumen.cs.entity.CsHandlerUser;
 import com.lumen.cs.entity.SlaConfig;
 import com.lumen.cs.entity.WmsDeliveryExceptionView;
+import com.lumen.cs.mapper.CsUserRoleViewMapper;
 import com.lumen.cs.mapper.SlaConfigMapper;
 import com.lumen.cs.service.impl.ExceptionSlaAggregationService;
+import com.lumen.cs.service.impl.SlaLevelResolver;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -23,8 +26,11 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -33,12 +39,17 @@ import static org.mockito.Mockito.when;
  * <p>覆盖 CS 异常工单 → SLA 视角视图的转换:
  * <ul>
  *   <li>type → severity 派生 (DAMAGE→HIGH; OVERTIME/REJECTED→MEDIUM; ADDR_ERR→LOW)</li>
- *   <li>handler → level 推断 (cs_manager → L3; cs_supervisor → L2; 其他 → L1)</li>
  *   <li>severity → types 反向映射 (HIGH ↔ {DAMAGE}; MEDIUM ↔ {OVERTIME, REJECTED}; LOW ↔ {ADDR_ERR})</li>
  *   <li>{@code computeEscalationStatus} 阈值 (BREACHED ≥ 1.0; WARNING ≥ 0.8; OK < 0.8)</li>
  *   <li>{@code toView} 聚合一行字段 (currentLevel, severity, businessMinutesElapsed,
  *       resolveTargetMinutes, escalationStatus, slaEvents 列表)</li>
+ *   <li>{@code toViews} 批量转换（一次载入处理人，无 N+1）</li>
  * </ul>
+ *
+ * <p><b>4.11 变更:</b> 层级判定从本类自己的静态 {@code inferLevel} 迁到
+ * {@link SlaLevelResolver} ⇒ 原来直接调静态方法的 5 条用例
+ * （含 cs_manager → L3 / 含 cs_supervisor → L2 / 普通 → L1 / null → L1 / blank → L1）
+ * 迁到了 {@code SlaLevelsTest} 与 {@code SlaLevelResolverTest}（断言内容不变）。
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("ExceptionSlaAggregationService 单元测试")
@@ -48,6 +59,7 @@ class ExceptionSlaAggregationServiceTest {
     @Mock private SlaEventService slaEventService;
     @Mock private BusinessCalendarService businessCalendarService;
     @Mock private HolidayService holidayService;
+    @Mock private CsUserRoleViewMapper csUserRoleViewMapper;
 
     private final SlaCalculator calculator = new SlaCalculator();
 
@@ -59,7 +71,11 @@ class ExceptionSlaAggregationServiceTest {
     @BeforeEach
     void setUp() {
         aggregator = new ExceptionSlaAggregationService(
-            slaConfigMapper, slaEventService, businessCalendarService, holidayService, calculator);
+            slaConfigMapper, slaEventService, businessCalendarService,
+            holidayService, calculator, new SlaLevelResolver(csUserRoleViewMapper));
+
+        // 该租户没有 cs 处理人 ⇒ 层级判定落到 L1（不查库也能跑）
+        lenient().when(csUserRoleViewMapper.selectCsHandlers(anyLong())).thenReturn(List.of());
 
         // 默认: Mon-Fri 9-18, 无节假日
         lenient().when(businessCalendarService.list(eq(TENANT), any())).thenReturn(
@@ -157,37 +173,13 @@ class ExceptionSlaAggregationServiceTest {
 
     // =========================================================
     // handler → level 推断
+    // ------------------------------------------------------------
+    // 4.11: 原来这里的 5 条用例直接调本类的静态 inferLevel
+    // (含 cs_manager → L3 / 含 cs_supervisor → L2 / 普通 → L1 /
+    //  null → L1 / blank → L1) —— 该静态副本已删除, 断言迁到:
+    //   · SlaLevelsTest        —— 纯字符串启发式 (含 cs_manager/cs_supervisor)
+    //   · SlaLevelResolverTest —— null/blank → L1 + 查角色还原层级
     // =========================================================
-
-    @Test
-    @DisplayName("inferLevel: 含 cs_manager → L3")
-    void inferLevel_manager() {
-        assertThat(ExceptionSlaAggregationService.inferLevel("cs_manager_1")).isEqualTo("L3");
-    }
-
-    @Test
-    @DisplayName("inferLevel: 含 cs_supervisor → L2")
-    void inferLevel_supervisor() {
-        assertThat(ExceptionSlaAggregationService.inferLevel("cs_supervisor_42")).isEqualTo("L2");
-    }
-
-    @Test
-    @DisplayName("inferLevel: 普通 handler → L1")
-    void inferLevel_normal() {
-        assertThat(ExceptionSlaAggregationService.inferLevel("客服Alice")).isEqualTo("L1");
-    }
-
-    @Test
-    @DisplayName("inferLevel: null handler → L1 (未分配, 刚创建)")
-    void inferLevel_null() {
-        assertThat(ExceptionSlaAggregationService.inferLevel(null)).isEqualTo("L1");
-    }
-
-    @Test
-    @DisplayName("inferLevel: blank handler → L1")
-    void inferLevel_blank() {
-        assertThat(ExceptionSlaAggregationService.inferLevel("")).isEqualTo("L1");
-    }
 
     // =========================================================
     // computeEscalationStatus 阈值 (与 FE computeEscalationStatus 一致)
@@ -310,6 +302,25 @@ class ExceptionSlaAggregationServiceTest {
         assertThat(v.resolveTargetMinutes()).isEqualTo(240L);
         assertThat(v.businessMinutesElapsed()).isGreaterThan(240L);
         assertThat(v.escalationStatus()).isEqualTo("BREACHED");
+    }
+
+    // =========================================================
+    // toViews - 批量转换 (无 N+1)
+    // =========================================================
+
+    @Test
+    @DisplayName("toViews: 一次载入处理人, 多行不重复查 (无 N+1)")
+    void toViews_loadsHandlersOnce() {
+        WmsDeliveryExceptionView r1 = row("DAMAGE", "OPEN", "客服Alice", recentWeekdayMorning(1));
+        WmsDeliveryExceptionView r2 = row("DAMAGE", "OPEN", "客服Bob", recentWeekdayMorning(1));
+        // 该租户没有 cs 处理人 ⇒ 层级判定落到 L1
+        List<CsHandlerUser> noHandlers = List.of();
+        when(csUserRoleViewMapper.selectCsHandlers(anyLong())).thenReturn(noHandlers);
+
+        List<ExceptionSlaView> views = aggregator.toViews(List.of(r1, r2));
+
+        assertThat(views).hasSize(2);
+        verify(csUserRoleViewMapper, times(1)).selectCsHandlers(anyLong());
     }
 
     // =========================================================

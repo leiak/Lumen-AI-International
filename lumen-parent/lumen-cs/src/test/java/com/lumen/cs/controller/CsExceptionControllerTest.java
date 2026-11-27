@@ -65,17 +65,17 @@ class CsExceptionControllerTest {
     }
 
     /**
-     * 构造一个 aggregator.toView() 的简单 stub — returns ExceptionSlaView derived from row.
+     * 构造一个 aggregator.toViews() 的简单 stub — 返回与 rows 一一对应的 ExceptionSlaView.
      * 详尽的字段填齐逻辑在 {@code ExceptionSlaAggregationServiceTest} 里覆盖, 这里只要
      * shape 对就够.
      */
     private void stubAggregatorForRow(WmsDeliveryExceptionView row, String severity, String level) {
-        when(aggregator.toView(row)).thenReturn(new ExceptionSlaView(
+        when(aggregator.toViews(any())).thenReturn(List.of(new ExceptionSlaView(
             row.getId(), row.getType(), row.getStatus(), row.getHandler(),
             level, severity,
             0L, 0L, "OK",
             List.<SlaEventDto>of()
-        ));
+        )));
     }
 
     @Test
@@ -256,12 +256,12 @@ class CsExceptionControllerTest {
         when(mapper.selectPage(any(), any())).thenReturn(page);
 
         LocalDateTime now = LocalDateTime.now();
-        when(aggregator.toView(ex)).thenReturn(new ExceptionSlaView(
+        when(aggregator.toViews(any())).thenReturn(List.of(new ExceptionSlaView(
             ex.getId(), ex.getType(), ex.getStatus(), ex.getHandler(),
             "L1", "MEDIUM",
             0L, 0L, "OK",
             List.of(new SlaEventDto(99L, 1L, 5L, "L1_RESPONSE_DUE", "L1", "MEDIUM", now, null))
-        ));
+        )));
 
         var res = controller.list(1L, 20L, null, null);
 
