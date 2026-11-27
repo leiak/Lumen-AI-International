@@ -24,6 +24,7 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -65,12 +66,13 @@ class CsExceptionControllerTest {
     }
 
     /**
-     * 构造一个 aggregator.toViews() 的简单 stub — 返回与 rows 一一对应的 ExceptionSlaView.
+     * 构造一个 aggregator.toViews() 的简单 stub —— 固定返回 1 个 ExceptionSlaView
+     * （<b>不校验 controller 传了哪几行</b>；返回条数由 stub 返回的 list 长度决定）.
      * 详尽的字段填齐逻辑在 {@code ExceptionSlaAggregationServiceTest} 里覆盖, 这里只要
      * shape 对就够.
      */
     private void stubAggregatorForRow(WmsDeliveryExceptionView row, String severity, String level) {
-        when(aggregator.toViews(any())).thenReturn(List.of(new ExceptionSlaView(
+        when(aggregator.toViews(anyList())).thenReturn(List.of(new ExceptionSlaView(
             row.getId(), row.getType(), row.getStatus(), row.getHandler(),
             level, severity,
             0L, 0L, "OK",
@@ -256,7 +258,7 @@ class CsExceptionControllerTest {
         when(mapper.selectPage(any(), any())).thenReturn(page);
 
         LocalDateTime now = LocalDateTime.now();
-        when(aggregator.toViews(any())).thenReturn(List.of(new ExceptionSlaView(
+        when(aggregator.toViews(anyList())).thenReturn(List.of(new ExceptionSlaView(
             ex.getId(), ex.getType(), ex.getStatus(), ex.getHandler(),
             "L1", "MEDIUM",
             0L, 0L, "OK",

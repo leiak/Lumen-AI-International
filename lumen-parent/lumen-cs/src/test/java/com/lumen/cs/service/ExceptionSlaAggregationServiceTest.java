@@ -49,7 +49,12 @@ import static org.mockito.Mockito.when;
  * <p><b>4.11 变更:</b> 层级判定从本类自己的静态 {@code inferLevel} 迁到
  * {@link SlaLevelResolver} ⇒ 原来直接调静态方法的 5 条用例
  * （含 cs_manager → L3 / 含 cs_supervisor → L2 / 普通 → L1 / null → L1 / blank → L1）
- * 迁到了 {@code SlaLevelsTest} 与 {@code SlaLevelResolverTest}（断言内容不变）。
+ * 迁到了 {@code SlaLevelsTest}（纯字符串启发式）与 {@code SlaLevelResolverTest}
+ * （null/blank → L1 + 按角色还原层级）。
+ *
+ * <p>⚠ <b>语义等价只在 resolver 层成立</b>：{@code SlaLevels} 层把「判不出来」显式成
+ * {@code null}（老的静态实现返回 {@code "L1"}）⇒ 对应的断言是 {@code isNull()}
+ * 而不是 {@code isEqualTo("L1")}。
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("ExceptionSlaAggregationService 单元测试")
@@ -313,14 +318,28 @@ class ExceptionSlaAggregationServiceTest {
     void toViews_loadsHandlersOnce() {
         WmsDeliveryExceptionView r1 = row("DAMAGE", "OPEN", "客服Alice", recentWeekdayMorning(1));
         WmsDeliveryExceptionView r2 = row("DAMAGE", "OPEN", "客服Bob", recentWeekdayMorning(1));
-        // 该租户没有 cs 处理人 ⇒ 层级判定落到 L1
-        List<CsHandlerUser> noHandlers = List.of();
-        when(csUserRoleViewMapper.selectCsHandlers(anyLong())).thenReturn(noHandlers);
+        // 客服Alice 承担 cs_supervisor 角色 ⇒ 层级判定应还原成 L2 (不是字符串启发式,
+        // 也不是「查不到就当 L1」). 这条同时钉住「查到的 handlers 真的被用上了」——
+        // 若 toViews 把查到的结果丢掉 (传 List.of()/null), 下面的 L2 断言就会红.
+        CsHandlerUser alice = new CsHandlerUser();
+        alice.setUserId(1L);
+        alice.setUsername("客服Alice");
+        alice.setRoleCode("cs_supervisor");
+        when(csUserRoleViewMapper.selectCsHandlers(anyLong())).thenReturn(List.of(alice));
 
         List<ExceptionSlaView> views = aggregator.toViews(List.of(r1, r2));
 
         assertThat(views).hasSize(2);
-        verify(csUserRoleViewMapper, times(1)).selectCsHandlers(anyLong());
+        // 客服Alice 有 cs_supervisor 角色 ⇒ L2
+        assertThat(views.get(0).currentLevel()).isEqualTo("L2");
+        // 客服Bob 不在 handlers 里 ⇒ L1
+        assertThat(views.get(1).currentLevel()).isEqualTo("L1");
+        // ⚠ 顺序重要: 单行入口会再查一次 handlers, 这条 verify 必须放在调 toView 之前
+        verify(csUserRoleViewMapper, times(1)).selectCsHandlers(TENANT);
+
+        // 单行入口与批量入口对同一行的层级判定必须一致
+        ExceptionSlaView single = aggregator.toView(r1);
+        assertThat(single.currentLevel()).isEqualTo("L2");
     }
 
     // =========================================================

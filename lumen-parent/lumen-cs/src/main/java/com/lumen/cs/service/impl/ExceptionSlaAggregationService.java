@@ -166,6 +166,12 @@ public class ExceptionSlaAggregationService {
      *
      * <p>⚠ 每次调用都会查一次该租户的 cs 处理人 ⇒ <b>列表场景请用
      * {@link #toViews(List)}</b>（一次查询处理所有行）。
+     *
+     * <p>⚠ 调用前必须 {@code TenantContext.set(<与 row 相同的租户>)} —— 否则 MP 租户拦截器
+     * 注入的条件（{@code tenant_id = <上下文>}）与这里的显式条件（{@code row.getTenantId()}）
+     * 冲突 ⇒ 永远零行 ⇒ 层级静默落 L1（见 {@code CsUserRoleViewMapper} 的 javadoc）。
+     *
+     * @param row 待转换的工单行（其 {@code tenantId} 决定查哪个租户的 cs 处理人）
      */
     public ExceptionSlaView toView(WmsDeliveryExceptionView row) {
         return toView(row, levelResolver.loadHandlers(row.getTenantId()));
@@ -173,6 +179,10 @@ public class ExceptionSlaAggregationService {
 
     /**
      * 批量转换 —— <b>一次</b>载入该租户的 cs 处理人, 避免每行一次查询（N+1）.
+     *
+     * <p>⚠ 调用前必须 {@code TenantContext.set(<与 rows 相同的租户>)} —— 否则 MP 租户拦截器
+     * 注入的条件（{@code tenant_id = <上下文>}）与这里的显式条件（{@code rows.get(0).getTenantId()}）
+     * 冲突 ⇒ 永远零行 ⇒ 层级静默落 L1（见 {@code CsUserRoleViewMapper} 的 javadoc）。
      *
      * @param rows 同一租户的工单行（取第一行的 tenantId 载入处理人）
      */
