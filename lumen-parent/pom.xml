@@ -27,6 +27,18 @@
         <mapstruct.version>1.5.5.Final</mapstruct.version>
         <lombok.version>1.18.32</lombok.version>
         <testcontainers.version>1.21.4</testcontainers.version>
+        <!-- surefire / failsafe 的 forked JVM 的堆上限。
+             4.10 实测：不传 -Xmx ⇒ JVM 取默认堆 = 物理内存的 1/4（本机 JDK 17 MaxHeapSize
+             = 8506048512 B，≈ 8.5 GB）⇒ lumen-finance 的 BillingRuleMapperTest 随机报
+             OutOfMemoryError: Java heap space ⇒ 全 reactor 的回归信号是随机的。
+             临时调大：-Dlumen.test.heap=-Xmx3g
+             完全接管：-DargLine="..."（优先级高于 -Dlumen.test.heap）。
+             ⚠ 4.11 实测（控制实验：把本段删掉再跑同一个命令）：
+             只有当 pom 的 <argLine> 本身写成 ${argLine} 时，命令行的 -DargLine 才会被求值进去；
+             若写成 ${lumen.test.heap} 或直接写死 -Xmx2g，-DargLine 会被【静默忽略】
+             （fork 仍拿 pom 里的值，构建照样绿）⇒ 逃生口靠下面这层 ${argLine} 属性占位来保。 -->
+        <lumen.test.heap>-Xmx2g</lumen.test.heap>
+        <argLine>${lumen.test.heap}</argLine>
     </properties>
 
     <modules>
@@ -160,4 +172,31 @@
             </dependency>
         </dependencies>
     </dependencyManagement>
+
+    <build>
+        <!-- pluginManagement（不是 plugins）：只提供默认配置，模块自己声明的插件
+             （bootstrap / dispatch / wms 声明了 failsafe）自动继承；
+             全仓没有任何模块自己配过 argLine，所以加在 parent 上不会覆盖模块配置。
+             两个插件都不写 <version>：继承 spring-boot-dependencies 3.2.5 钉的 3.1.2。
+             <argLine> 必须写成 ${argLine}（而不是 ${lumen.test.heap}）——
+             见上面属性的注释：这样 -DargLine 才会真的进到 forked JVM 的命令行。 -->
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-surefire-plugin</artifactId>
+                    <configuration>
+                        <argLine>${argLine}</argLine>
+                    </configuration>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-failsafe-plugin</artifactId>
+                    <configuration>
+                        <argLine>${argLine}</argLine>
+                    </configuration>
+                </plugin>
+            </plugins>
+        </pluginManagement>
+    </build>
 </project>
