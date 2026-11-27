@@ -10,11 +10,16 @@ import com.lumen.cs.calculator.TenantCalendar;
 import com.lumen.cs.dto.CalendarDtos;
 import com.lumen.cs.dto.EscalationDtos.SlaEventDto;
 import com.lumen.cs.dto.HolidayDtos;
+import com.lumen.cs.entity.CsHandlerUser;
 import com.lumen.cs.entity.SlaConfig;
 import com.lumen.cs.entity.WmsDeliveryExceptionView;
+import com.lumen.cs.mapper.CsUserRoleViewMapper;
 import com.lumen.cs.mapper.SlaConfigMapper;
 import com.lumen.cs.mapper.WmsDeliveryExceptionViewMapper;
 import com.lumen.cs.service.impl.EscalationServiceImpl;
+import com.lumen.cs.service.impl.SlaDefaultsProvisioner;
+import com.lumen.cs.service.impl.SlaLevelResolver;
+import com.lumen.common.tenant.TenantContext;
 import com.lumen.dispatch.event.ExceptionEscalatedEvent;
 import com.lumen.extension.outbox.EventBus;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,9 +36,11 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.lenient;
@@ -71,21 +78,28 @@ class EscalationServiceTest {
     @Mock private SlaEventService slaEventService;
     @Mock private EventBus eventBus;
     @Mock private PlatformTransactionManager txManager;
+    @Mock private CsUserRoleViewMapper csUserRoleViewMapper;
+    @Mock private SlaDefaultsProvisioner provisioner;
 
     private final SlaCalculator calculator = new SlaCalculator();
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private EscalationServiceImpl service;
+    private SlaLevelResolver levelResolver;
 
     @BeforeEach
     void setUp() {
         // 事务模板: getTransaction 返回简单 status; commit 默认 doNothing
         lenient().when(txManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
 
+        // 真 resolver + mock mapper ⇒ 断言的是真实规则 (不是 mock 的返回值)
+        levelResolver = new SlaLevelResolver(csUserRoleViewMapper);
+        lenient().when(csUserRoleViewMapper.selectCsHandlers(anyLong())).thenReturn(List.of());
+
         service = new EscalationServiceImpl(
             configMapper, exceptionMapper, calculator,
             calendarService, holidayService, slaEventService,
-            eventBus, objectMapper, txManager, "1");
+            eventBus, objectMapper, txManager, levelResolver, provisioner, "1");
 
         // 默认日历: Mon-Fri 9-18 + 无节假日
         when(calendarService.list(eq(1L), any())).thenReturn(new CalendarDtos.ListResponse(List.of(
@@ -307,7 +321,7 @@ class EscalationServiceTest {
         EscalationServiceImpl serviceWithBrokenMapper = new EscalationServiceImpl(
             configMapper, exceptionMapper, calculator,
             calendarService, holidayService, slaEventService,
-            eventBus, failing, txManager, "1");
+            eventBus, failing, txManager, levelResolver, provisioner, "1");
 
         when(exceptionMapper.selectOpenByTenant(1L))
             .thenReturn(List.of(exception("DAMAGE", "OPEN", null, LONG_AGO)));
@@ -338,6 +352,33 @@ class EscalationServiceTest {
         assertThat(appender.list)
             .anyMatch(e -> e.getFormattedMessage().contains("Escalation check failed")
                 && e.getThrowableProxy() != null);
+    }
+
+    @Test
+    @DisplayName("scan: 扫完把 TenantContext 清掉 (调度线程复用, 不能留脏)")
+    void scan_clearsTenantContextAfterScan() {
+        when(exceptionMapper.selectOpenByTenant(1L)).thenReturn(List.of());
+        TenantContext.set(999L);
+
+        service.scan();
+
+        assertThat(TenantContext.get()).isNull();
+    }
+
+    @Test
+    @DisplayName("scan: 扫描期间把 TenantContext 设成被扫租户 (MP 拦截器靠它注入 tenant_id)")
+    void scan_setsTenantContextDuringScan() {
+        AtomicReference<Long> seen = new AtomicReference<>();
+        // ⚠ 只 stub 一次: 同一个方法 stub 两遍 (1L 与 anyLong()) 会让前一个变成
+        //   UnnecessaryStubbing —— 本测试类用 MockitoExtension 默认的 STRICT_STUBS。
+        when(exceptionMapper.selectOpenByTenant(anyLong())).thenAnswer(inv -> {
+            seen.set(TenantContext.get());
+            return List.of();
+        });
+
+        service.scan();
+
+        assertThat(seen.get()).isEqualTo(1L);
     }
 
     // ================================================================

@@ -8,6 +8,8 @@ import com.lumen.cs.calculator.TenantCalendar;
 import com.lumen.cs.dto.CalendarDtos;
 import com.lumen.cs.dto.EscalationDtos.SlaEventDto;
 import com.lumen.cs.dto.HolidayDtos;
+import com.lumen.common.tenant.TenantContext;
+import com.lumen.cs.entity.CsHandlerUser;
 import com.lumen.cs.entity.SlaConfig;
 import com.lumen.cs.entity.WmsDeliveryExceptionView;
 import com.lumen.cs.exception.CsErrorCode;
@@ -65,8 +67,9 @@ import java.util.stream.Collectors;
  * </pre>
  * 未映射类型抛 {@link CsErrorCode#SEVERITY_MAPPING_MISSING}.
  *
- * <p><b>Level 推断:</b> handler username 包含 {@code cs_manager} → L3,
- * 包含 {@code cs_supervisor} → L2, 其余 (含未分配) → L1.
+ * <p><b>Level 推断（4.11）:</b> 交给 {@link SlaLevelResolver} ——
+ * {@code system_{tenant}_{L2|L3}} 假名 → L2/L3；含 {@code cs_manager} → L3、
+ * 含 {@code cs_supervisor} → L2（存量启发式）；真人用户名 → 按角色还原；其余 → L1.
  *
  * <p><b>事务边界:</b> 每条工单的升级是独立事务 (用 {@link TransactionTemplate}
  * 包裹), 一条失败不影响其他. {@link EventBus#publish} 是
@@ -75,10 +78,6 @@ import java.util.stream.Collectors;
 @Slf4j
 @Service
 public class EscalationServiceImpl implements EscalationService {
-
-    private static final String LEVEL_L1 = "L1";
-    private static final String LEVEL_L2 = "L2";
-    private static final String LEVEL_L3 = "L3";
 
     /** SLA event type: 升级决策. */
     private static final String EVENT_TYPE_ESCALATED = "ESCALATED";
@@ -92,6 +91,10 @@ public class EscalationServiceImpl implements EscalationService {
     private final EventBus eventBus;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate tx;
+    /** 层级判定 + 目标处理人选人（4.11：职责从本类搬出）。 */
+    private final SlaLevelResolver levelResolver;
+    /** 默认 SLA 配置 / 工作日历补齐（4.11：租户 0 的模板 → 目标租户）。 */
+    private final SlaDefaultsProvisioner provisioner;
     /**
      * 启用扫描的 tenant 列表. 默认 {@code [1L]} (dev 单租户), 生产环境由
      * {@code lumen.cs.scan-tenants} 配置注入 (PR5+ 接 sys_tenant 表后由
@@ -108,6 +111,8 @@ public class EscalationServiceImpl implements EscalationService {
                                  EventBus eventBus,
                                  ObjectMapper objectMapper,
                                  PlatformTransactionManager txManager,
+                                 SlaLevelResolver levelResolver,
+                                 SlaDefaultsProvisioner provisioner,
                                  @org.springframework.beans.factory.annotation.Value(
                                      "${lumen.cs.scan-tenants:1}") String scanTenantsCsv) {
         this.configMapper = configMapper;
@@ -119,6 +124,8 @@ public class EscalationServiceImpl implements EscalationService {
         this.eventBus = eventBus;
         this.objectMapper = objectMapper;
         this.tx = new TransactionTemplate(txManager);
+        this.levelResolver = levelResolver;
+        this.provisioner = provisioner;
         this.scanTenants = parseCsv(scanTenantsCsv);
     }
 
@@ -143,22 +150,46 @@ public class EscalationServiceImpl implements EscalationService {
         }
     }
 
+    /**
+     * 扫一个租户.
+     *
+     * <p><b>4.11 关键改动 1 —— TenantContext（承重）:</b> 调度线程的 ThreadLocal 是空的
+     * ⇒ MP 的 {@code TenantLineInnerInterceptor} 会给所有 SQL 注入 {@code tenant_id = 0}
+     * ⇒ 而 {@code findConfig(ex.getTenantId(), …)} / {@code calendarService.list(tenantId, …)}
+     * 又显式按真实租户过滤 ⇒ 两条条件冲突（{@code tenant_id = 1 AND tenant_id = 0}）⇒ <b>永远零行</b>
+     * ⇒ SLA 升级在生产上<b>根本不会触发</b>（不是「停在 L1」，是压根不升级）。
+     * ⇒ 这里在扫描期间把上下文设成被扫租户，结束时清理（调度线程是复用的，不能留脏）。
+     *
+     * <p><b>4.11 关键改动 2 —— 默认配置就位:</b> 租户还没有自己的 SLA 配置 / 工作日历时，
+     * 先从 tenant 0 的模板补齐（<b>必须在 loadCalendar 之前</b> ⇒ 否则业务分钟恒 0 ⇒ 永不超期）。
+     */
     private void scanTenant(long tenantId) {
-        TenantCalendar cal = loadCalendar(tenantId);
-        List<WmsDeliveryExceptionView> open = exceptionMapper.selectOpenByTenant(tenantId);
-        if (open.isEmpty()) return;
-        log.debug("SLA scan tenant={}: {} OPEN/INVESTIGATING exceptions", tenantId, open.size());
-        for (WmsDeliveryExceptionView ex : open) {
-            try {
-                tx.executeWithoutResult(status -> checkOne(cal, ex));
-            } catch (Exception e) {
-                log.warn("Escalation check failed: exception={} type={}",
-                    ex.getId(), ex.getType(), e);
+        TenantContext.set(tenantId);
+        try {
+            provisioner.ensureDefaults(tenantId);
+
+            TenantCalendar cal = loadCalendar(tenantId);
+            // 4.11: 该租户的 cs 处理人一次载入, 整轮扫描复用 (无 N+1)
+            List<CsHandlerUser> handlers = levelResolver.loadHandlers(tenantId);
+            List<WmsDeliveryExceptionView> open = exceptionMapper.selectOpenByTenant(tenantId);
+            if (open.isEmpty()) {
+                return;
             }
+            log.debug("SLA scan tenant={}: {} OPEN/INVESTIGATING exceptions", tenantId, open.size());
+            for (WmsDeliveryExceptionView ex : open) {
+                try {
+                    tx.executeWithoutResult(status -> checkOne(cal, ex, handlers));
+                } catch (Exception e) {
+                    log.warn("Escalation check failed: exception={} type={}",
+                        ex.getId(), ex.getType(), e);
+                }
+            }
+        } finally {
+            TenantContext.clear();
         }
     }
 
-    private void checkOne(TenantCalendar cal, WmsDeliveryExceptionView ex) {
+    private void checkOne(TenantCalendar cal, WmsDeliveryExceptionView ex, List<CsHandlerUser> handlers) {
         String severity;
         try {
             severity = deriveSeverity(ex.getType());
@@ -167,7 +198,7 @@ public class EscalationServiceImpl implements EscalationService {
                 ex.getType(), ex.getId());
             return;
         }
-        String currentLevel = inferLevel(ex.getHandler());
+        String currentLevel = levelResolver.resolveLevel(ex.getHandler(), handlers);
         SlaConfig config = findConfig(ex.getTenantId(), severity, currentLevel);
         if (config == null || config.getEscalateToLevel() == null) {
             // 没配 config 或已到 L3 (escalate_to_level=NULL) — 不升级
@@ -214,7 +245,8 @@ public class EscalationServiceImpl implements EscalationService {
         }
 
         // 2. 发 outbox ExceptionEscalatedEvent → lumen-dispatch 收到后更新 handler
-        String newHandler = pickUserForLevel(ex.getTenantId(), config.getEscalateToLevel());
+        String newHandler = levelResolver.pickUserForLevel(
+            ex.getTenantId(), config.getEscalateToLevel(), handlers);
         eventBus.publish(new ExceptionEscalatedEvent(
             ex.getTenantId(), ex.getId(),
             currentLevel, config.getEscalateToLevel(),
@@ -235,20 +267,6 @@ public class EscalationServiceImpl implements EscalationService {
             case "ADDR_ERR" -> "LOW";
             default -> throw new CsException(CsErrorCode.SEVERITY_MAPPING_MISSING, type);
         };
-    }
-
-    /**
-     * handler username → 当前 level. 没 handler 视为 L1 (刚创建).
-     * 简化规则 (PR4 + PR5): handler 字符串含 {@code cs_manager} → L3,
-     * 含 {@code cs_supervisor} → L2, 其余 (e.g. "客服Alice") → L1.
-     */
-    private String inferLevel(String handlerUsername) {
-        if (handlerUsername == null || handlerUsername.isBlank()) {
-            return LEVEL_L1;
-        }
-        if (handlerUsername.contains("cs_manager")) return LEVEL_L3;
-        if (handlerUsername.contains("cs_supervisor")) return LEVEL_L2;
-        return LEVEL_L1;
     }
 
     /**
@@ -297,14 +315,5 @@ public class EscalationServiceImpl implements EscalationService {
             log.warn("Failed to load holidays for tenant={}, fallback to empty", tenantId, e);
         }
         return new TenantCalendar(weekdayRanges, holidays);
-    }
-
-    /**
-     * 简化: 返回形如 {@code "system_{tenant}_{level}"}. PR4 阶段未接入
-     * user-role 表, 由 PR5 引入 3 个 cs_* 角色 + role_assignment 后改为
-     * "查 sys_user by role.code = 'cs_supervisor' AND tenant_id = ? LIMIT 1".
-     */
-    private String pickUserForLevel(long tenantId, String level) {
-        return "system_" + tenantId + "_" + level;
     }
 }
