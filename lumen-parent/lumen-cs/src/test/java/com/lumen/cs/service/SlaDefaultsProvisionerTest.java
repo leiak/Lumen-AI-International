@@ -55,8 +55,10 @@ class SlaDefaultsProvisionerTest {
         lenient().when(calendarMapper.selectList(any())).thenReturn(List.of());
         lenient().when(holidayMapper.selectList(any())).thenReturn(List.of());
         // ⚠ selectCount 默认 0（=「这个租户还没有自己的行」⇒ 会走复制分支）。
-        //   必须显式 stub 三个 mapper 的 selectCount —— 否则未 stub 的那个返回 null，
-        //   而 ensureDefaults 内部把异常 catch 掉只记 warn ⇒ 用例会「因为错误的原因而绿」。
+        //   三个 mapper 显式 stub，避免依赖 Mockito 的默认返回值 ——
+        //   实测确认：未 stub 的 Long 返回值是 0L（**不是** null）；
+        //   所以漏 stub 不会 NPE，但会把「这个租户已有配置/日历」判定成「没有」
+        //   ⇒ 用例会「因为错误的原因而绿」。
         lenient().when(configMapper.selectCount(any())).thenReturn(0L);
         lenient().when(calendarMapper.selectCount(any())).thenReturn(0L);
         lenient().when(holidayMapper.selectCount(any())).thenReturn(0L);
