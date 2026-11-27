@@ -99,9 +99,29 @@ class DeliveryOrderServiceCreateForCustomerTest {
         TenantContext.clear();
     }
 
+    /**
+     * 取件窗口起点 —— 锚到「明天 10:00」, 与墙上时钟无关.
+     *
+     * <p>为什么不能用 {@code LocalDateTime.now().plusHours(3)}: {@code DeliveryOrderServiceImpl.validatePickupWindow}
+     * 要求窗口**同一自然日**, 而 {@code now()+3h} 配上服务兜底的 {@code end = start+4h} (= {@code now+7h})
+     * 每天 17:00 之后就会越过午夜 ⇒ 用例每天傍晚会红 (4.10 实测).
+     *
+     * <p>锚到明天 10:00 之后, 三条业务约束恒成立:
+     * <ul>
+     *   <li>start 与 end 同日 (end = start+4h ⇒ 明天 14:00);</li>
+     *   <li>start ≥ now+2h (最早 00:00 跑 ⇒ 差 34 小时, 最晚 23:59 跑 ⇒ 差 10 小时 1 分);</li>
+     *   <li>start ≤ now+30d (最多差 34 小时)。</li>
+     * </ul>
+     */
+    private static LocalDateTime pickupWindowStart() {
+        return LocalDateTime.now()
+                .plusDays(1).withHour(10).withMinute(0).withSecond(0).withNano(0);
+    }
+
     @Test
     @DisplayName("happy path: 持久化 PENDING_DISPATCH DO + 调 estimateAndAccrue + 发状态变更事件")
     void createForCustomer_happyPath_persistsPendingDispatchAndCallsEstimate() {
+        LocalDateTime pickupStart = pickupWindowStart();
         PortalOrderRequest req = new PortalOrderRequest(
                 10L,                                       // warehouseId
                 "shipper addr 北京海淀",                       // shipperAddress
@@ -109,8 +129,8 @@ class DeliveryOrderServiceCreateForCustomerTest {
                 new BigDecimal("20"),                       // totalWeightKg
                 new BigDecimal("0.5"),                      // totalVolumeM3
                 2,                                          // stopCount
-                LocalDateTime.now().plusHours(3),           // plannedPickupWindowStart (>= now+2h)
-                LocalDateTime.now().plusHours(6),           // plannedPickupWindowEnd (> start, <= +8h, 同日)
+                pickupStart,                                // plannedPickupWindowStart (明天 10:00)
+                pickupStart.plusHours(4),                   // plannedPickupWindowEnd (同日, ≤ start+8h)
                 "客户备注"                                    // remark
         );
         // mapper.insert 后让返回值 1, 并把 id 写回 — 模拟 MyBatis-Plus 的回填
@@ -171,6 +191,7 @@ class DeliveryOrderServiceCreateForCustomerTest {
     @Test
     @DisplayName("billing 失败: DO 仍持久化, 不抛异常 (关键路径不阻塞)")
     void createForCustomer_billingFails_doesNotBlockDoInsert() {
+        LocalDateTime pickupStart = pickupWindowStart();
         PortalOrderRequest req = new PortalOrderRequest(
                 10L,
                 "shipper",
@@ -178,8 +199,8 @@ class DeliveryOrderServiceCreateForCustomerTest {
                 new BigDecimal("20"),
                 new BigDecimal("0.5"),
                 1,
-                LocalDateTime.now().plusHours(3),
-                null,                          // end null → 用 start+4h 兜底
+                pickupStart,
+                null,                          // end null → 用 start+4h 兜底 (仍是同一天)
                 null
         );
         when(orderMapper.insert(any(WmsDeliveryOrder.class))).thenAnswer(inv -> {
