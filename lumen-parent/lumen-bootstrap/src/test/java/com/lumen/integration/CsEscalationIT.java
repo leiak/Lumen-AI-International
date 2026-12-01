@@ -137,6 +137,10 @@ class CsEscalationIT extends IntegrationBase {
     private static final String CS_SUPERVISOR_USERNAME = "it_supervisor";
     private static final String CS_MANAGER_USERNAME = "it_manager";
 
+    /** 低阶客服（无任何 cs_* 角色）—— 4.12 产品口径的验证载体。 */
+    private static final long IT_AGENT_USER_ID = 990_003L;
+    private static final String IT_AGENT_USERNAME = "it_agent";
+
     /** 观察窗口内的回读间隔 (ms). */
     private static final long HANDLER_POLL_INTERVAL_MS = 100L;
 
@@ -428,6 +432,44 @@ class CsEscalationIT extends IntegrationBase {
         TenantContext.set(TEST_TENANT);
     }
 
+    @Test
+    @DisplayName("4.12: 低阶客服接手已达 L2 的工单 ⇒ 层级不回落, 链继续升到 L3")
+    void lowTierTakeover_afterL2_escalatesToL3() {
+        seedSlaConfigs();
+        createCsUsersForTenant();
+
+        long exId = insertException("DAMAGE", "INVESTIGATING", null,
+            LocalDateTime.now().minusDays(7));
+        createdExceptionIds.add(exId);
+
+        // L1 → L2, handler 落到主管账号
+        scanAsScheduler();
+        awaitHandlerEquals(exId, CS_SUPERVISOR_USERNAME);
+
+        // 低阶客服接手：有账号但无 cs_* 角色 ⇒ 4.11 口径会把它读回 L1 ⇒ 卡死；
+        // 4.12 口径按历史最高层保持 L2 ⇒ 下一轮仍能升到 L3。
+        jdbcTemplate.update("UPDATE wms_delivery_exception SET handler = ? WHERE id = ?",
+            IT_AGENT_USERNAME, exId);
+        assertThat(readHandler(exId)).isEqualTo(IT_AGENT_USERNAME);
+
+        scanAsScheduler();
+        awaitHandlerEquals(exId, CS_MANAGER_USERNAME);
+
+        List<SlaEvent> events = slaEventMapper.selectList(new LambdaQueryWrapper<SlaEvent>()
+            .eq(SlaEvent::getTenantId, TEST_TENANT)
+            .eq(SlaEvent::getExceptionId, exId)
+            .eq(SlaEvent::getEventType, "ESCALATED")
+            .orderByAsc(SlaEvent::getCurrentLevel));
+        assertThat(events).hasSize(2);
+        assertThat(events.get(0).getCurrentLevel()).isEqualTo("L1");
+        assertThat(events.get(1).getCurrentLevel()).isEqualTo("L2");
+
+        List<EventOutbox> outboxes = outboxMapper.selectList(new LambdaQueryWrapper<EventOutbox>()
+            .eq(EventOutbox::getEventType, "exception.escalated")
+            .eq(EventOutbox::getAggregateId, String.valueOf(exId)));
+        assertThat(outboxes).hasSize(2);
+    }
+
     // ================================================================
     // helpers
     // ================================================================
@@ -460,6 +502,11 @@ class CsEscalationIT extends IntegrationBase {
             "INSERT IGNORE INTO sys_user (id, tenant_id, username, password_hash, status, created_at, updated_at, deleted, version) "
                 + "VALUES (?, ?, ?, ?, 1, NOW(), NOW(), 0, 0)",
             CS_MANAGER_USER_ID, TEST_TENANT, CS_MANAGER_USERNAME, "{noop}it-test-only");
+        // 低阶客服：有账号但不授任何 cs_* 角色 ⇒ resolver 按 handler 判成 L1
+        jdbcTemplate.update(
+            "INSERT IGNORE INTO sys_user (id, tenant_id, username, password_hash, status, created_at, updated_at, deleted, version) "
+                + "VALUES (?, ?, ?, ?, 1, NOW(), NOW(), 0, 0)",
+            IT_AGENT_USER_ID, TEST_TENANT, IT_AGENT_USERNAME, "{noop}it-test-only");
 
         jdbcTemplate.update(
             "INSERT IGNORE INTO sys_user_role (id, user_id, role_id, tenant_id, created_at) VALUES (?, ?, ?, ?, NOW())",
