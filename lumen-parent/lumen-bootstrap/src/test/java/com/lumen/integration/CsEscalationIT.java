@@ -115,13 +115,19 @@ class CsEscalationIT extends IntegrationBase {
     private static final long TEST_TENANT = 100_999L;
     private static final String SCAN_TENANT_KEY = "100999";
 
-    /** 测试用的 cs 用户 —— 固定 id 段（9000+），与其它模块的种子 id 不冲突。 */
-    private static final long CS_SUPERVISOR_USER_ID = 9_001L;
-    private static final long CS_MANAGER_USER_ID = 9_002L;
-    private static final long CS_SUPERVISOR_ROLE_ID = 9_101L;
-    private static final long CS_MANAGER_ROLE_ID = 9_102L;
-    private static final long CS_SUPERVISOR_USER_ROLE_ID = 9_201L;
-    private static final long CS_MANAGER_USER_ROLE_ID = 9_202L;
+    /**
+     * 测试用的 cs 用户 —— 固定 id 段（990_xxx）.
+     *
+     * <p>⚠ 不能用 9001/9002: RbacIsolationIT 用 9001、CsCrossModuleIT 用 900_001、
+     * CsExceptionListIT 用 900_002/900_003 ⇒ 全量 IT 共享同一张 sys_user 表时撞 PRIMARY
+     * （Task 9 全量回归实测过一次）。
+     */
+    private static final long CS_SUPERVISOR_USER_ID = 990_001L;
+    private static final long CS_MANAGER_USER_ID = 990_002L;
+    private static final long CS_SUPERVISOR_ROLE_ID = 990_101L;
+    private static final long CS_MANAGER_ROLE_ID = 990_102L;
+    private static final long CS_SUPERVISOR_USER_ROLE_ID = 990_201L;
+    private static final long CS_MANAGER_USER_ROLE_ID = 990_202L;
 
     /**
      * 测试用的真人账号名 —— <b>刻意不含 {@code cs_supervisor} / {@code cs_manager} 前缀</b>:
