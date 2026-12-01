@@ -12,5 +12,14 @@ public record QuoteResult(
     BigDecimal costTotal,
     BigDecimal grossProfit,
     BigDecimal grossMarginPct,
-    String rateSource
-) {}
+    String rateSource,
+    boolean needsApproval
+) {
+    /** 兼容 Task 4 的调用方：默认无需审批. */
+    public QuoteResult(List<QuoteLine> lines, BigDecimal subtotalAmount, BigDecimal discountAmount,
+                       BigDecimal totalAmount, BigDecimal costTotal, BigDecimal grossProfit,
+                       BigDecimal grossMarginPct, String rateSource) {
+        this(lines, subtotalAmount, discountAmount, totalAmount, costTotal, grossProfit,
+             grossMarginPct, rateSource, false);
+    }
+}
