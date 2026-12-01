@@ -315,6 +315,9 @@ class OutboxEventTypeRegistryTest {
         if (type == Integer.class || type == int.class) return 1;
         if (type == String.class) return "x";
         if (type == BigDecimal.class) return BigDecimal.ONE;
+        // 4.13 询价事件带 LocalDateTime 时间字段（SLA due / occurredAt 由基类提供）
+        if (type == java.time.LocalDateTime.class) return java.time.LocalDateTime.now();
+        if (type == java.time.LocalDate.class) return java.time.LocalDate.now();
         throw new IllegalStateException("未知的事件构造器参数类型 " + type.getName()
                 + " —— 哨兵必须能实例化每个事件类, 请在本方法里补上它");
     }

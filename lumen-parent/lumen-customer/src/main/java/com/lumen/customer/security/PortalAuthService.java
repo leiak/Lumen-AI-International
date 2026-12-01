@@ -90,7 +90,14 @@ public class PortalAuthService {
         "customer:freight_order:confirm",
         "customer:freight_order:cancel",
         // 4.7 — 客户自助编辑 (V43 seed 到 sys_permission id 186, 并绑 role 14)
-        "customer:freight_order:update"
+        "customer:freight_order:update",
+        // 4.13 — 询价与报价门户端 (V46 seed 到 sys_permission id 201..206, 并绑 role 14)
+        "customer:inquiry:create",
+        "customer:inquiry:view",
+        "customer:quotation:view",
+        "customer:quotation:accept",
+        "customer:quotation:reject",
+        "customer:quotation:mark-view"
     );
 
     @Autowired SysUserMapper userMapper;

@@ -7,6 +7,9 @@ import java.util.List;
 /** 报价单服务. */
 public interface QuotationService {
 
+    /** 试算，不落库. */
+    QuoteResult compute(Long tenantId, Long inquiryId, List<QuotationDtos.FeeRuleRequest> feeRules);
+
     QuotationDtos.View createDraft(Long tenantId, Long salesId, QuotationDtos.CreateDraftRequest request);
 
     QuotationDtos.View submit(Long tenantId, Long quotationId);
@@ -22,6 +25,9 @@ public interface QuotationService {
     QuotationDtos.View withdraw(Long tenantId, Long quotationId);
 
     QuotationDtos.View get(Long tenantId, Long quotationId);
+
+    /** 门户详情：强制客户归属校验. */
+    QuotationDtos.View getOwned(Long tenantId, Long quotationId, Long customerId);
 
     List<QuotationDtos.View> list(Long tenantId, String status, Long customerId);
 

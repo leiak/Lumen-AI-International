@@ -55,6 +55,7 @@ class QuotationServiceTest {
     @Mock private StateMachineEngine stateMachineEngine;
     @Mock private EventBus eventBus;
     @Mock private ExchangeRateService exchangeRateService;
+    @Mock private QuotationExpiryWriter expiryWriter;
 
     private QuotationService service;
 
@@ -63,7 +64,7 @@ class QuotationServiceTest {
         QuotePipeline pipeline = new QuotePipeline(List.of(), List.of(), new DefaultAutoQuotePolicy());
         service = new QuotationServiceImpl(quotationMapper, itemMapper, baseRateMapper, surchargeMapper,
             inquiryMapper, numberGenerator, pipeline, stateMachineEngine, eventBus,
-            exchangeRateService, new BigDecimal("0.08"));
+            exchangeRateService, expiryWriter, new BigDecimal("0.08"));
     }
 
     @Test

@@ -22,6 +22,7 @@ import com.lumen.quotation.mapper.QuotationItemMapper;
 import com.lumen.quotation.mapper.QuotationMapper;
 import com.lumen.quotation.mapper.SurchargeMapper;
 import com.lumen.quotation.service.FeeRule;
+import com.lumen.quotation.service.QuotationExpiryWriter;
 import com.lumen.quotation.service.QuotationService;
 import com.lumen.quotation.service.QuoteContext;
 import com.lumen.quotation.service.QuotePipeline;
@@ -70,6 +71,7 @@ public class QuotationServiceImpl implements QuotationService {
     private final StateMachineEngine stateMachineEngine;
     private final EventBus eventBus;
     private final ExchangeRateService exchangeRateService;
+    private final QuotationExpiryWriter expiryWriter;
     private final BigDecimal marginFloor;
 
     public QuotationServiceImpl(QuotationMapper quotationMapper,
@@ -82,6 +84,7 @@ public class QuotationServiceImpl implements QuotationService {
                                 StateMachineEngine stateMachineEngine,
                                 EventBus eventBus,
                                 ExchangeRateService exchangeRateService,
+                                QuotationExpiryWriter expiryWriter,
                                 @Value("${quotation.gross_margin_floor:0.08}") BigDecimal marginFloor) {
         this.quotationMapper = quotationMapper;
         this.itemMapper = itemMapper;
@@ -93,7 +96,20 @@ public class QuotationServiceImpl implements QuotationService {
         this.stateMachineEngine = stateMachineEngine;
         this.eventBus = eventBus;
         this.exchangeRateService = exchangeRateService;
+        this.expiryWriter = expiryWriter;
         this.marginFloor = marginFloor;
+    }
+
+    @Override
+    public QuoteResult compute(Long tenantId, Long inquiryId, List<QuotationDtos.FeeRuleRequest> reqRules) {
+        Inquiry inquiry = inquiryMapper.selectById(inquiryId);
+        if (inquiry == null || !Objects.equals(inquiry.getTenantId(), tenantId)) {
+            throw new QuotationException(QuotationErrorCode.INQUIRY_NOT_FOUND);
+        }
+        QuoteContext ctx = contextOf(tenantId, inquiry, "CNY", null);
+        List<FeeRule> rules = new ArrayList<>(loadRules(tenantId, inquiry.getEtd()));
+        rules.addAll(requestRules(reqRules));
+        return pipeline.compute(ctx, rules);
     }
 
     @Override
@@ -107,19 +123,10 @@ public class QuotationServiceImpl implements QuotationService {
             throw new QuotationException(QuotationErrorCode.INQUIRY_NOT_FOUND);
         }
         String currency = req.currencyCode() == null ? "CNY" : req.currencyCode();
-        QuoteContext ctx = new QuoteContext(tenantId, inquiry.getCustomerId(), currency,
-            inquiry.getEtd(), inquiry.getOriginPort(), inquiry.getDestPort(),
-            inquiry.getContainerType(), inquiry.getContainerQty(), inquiry.getTotalQty(),
-            inquiry.getTotalWeightKg(), inquiry.getTotalVolumeCbm(), req.discountAmount());
+        QuoteContext ctx = contextOf(tenantId, inquiry, currency, req.discountAmount());
 
         List<FeeRule> rules = new ArrayList<>(loadRules(tenantId, inquiry.getEtd()));
-        if (req.feeRules() != null) {
-            for (QuotationDtos.FeeRuleRequest r : req.feeRules()) {
-                rules.add(new FeeRule(r.feeType(), r.feeName(), r.feeCategory(), r.calcBasis(),
-                    r.unitPrice(), r.costUnitPrice(), r.currencyCode(), r.rateSource(),
-                    r.validFrom(), r.supplierId()));
-            }
-        }
+        rules.addAll(requestRules(req.feeRules()));
         QuoteResult result = pipeline.compute(ctx, rules);
 
         Quotation row = new Quotation();
@@ -275,6 +282,11 @@ public class QuotationServiceImpl implements QuotationService {
     }
 
     @Override
+    public QuotationDtos.View getOwned(Long tenantId, Long quotationId, Long customerId) {
+        return toView(requireOwned(tenantId, quotationId, customerId));
+    }
+
+    @Override
     public List<QuotationDtos.View> list(Long tenantId, String status, Long customerId) {
         var q = new LambdaQueryWrapper<Quotation>().eq(Quotation::getTenantId, tenantId);
         if (status != null && !status.isBlank()) q.eq(Quotation::getQuotationStatus, status);
@@ -304,8 +316,8 @@ public class QuotationServiceImpl implements QuotationService {
             throw new QuotationException(QuotationErrorCode.STATE_TRANSITION_INVALID);
         }
         if (row.getValidUntil() != null && LocalDateTime.now().isAfter(row.getValidUntil())) {
-            transition(row, from, EXPIRED, r -> r.setExpiresAt(LocalDateTime.now()));
-            publish(row, QuotationEvent.EXPIRED, "过期采纳");
+            // 必须先提交 EXPIRED，再抛 410；同一事务里抛异常会把状态回滚掉
+            expiryWriter.expire(tenantId, quotationId);
             throw new QuotationException(QuotationErrorCode.QUOTATION_EXPIRED);
         }
         transition(row, from, ACCEPTED, r -> r.setAcceptedAt(LocalDateTime.now()));
@@ -404,8 +416,25 @@ public class QuotationServiceImpl implements QuotationService {
     }
 
     private void publish(Quotation row, String eventType, String reason) {
-        eventBus.publish(new QuotationEvent(row.getTenantId(), row.getId(), row.getInquiryId(),
-            row.getCustomerId(), eventType, reason));
+        eventBus.publish(QuotationEvent.of(eventType, row.getTenantId(), row.getId(),
+            row.getInquiryId(), row.getCustomerId(), reason));
+    }
+
+    private static QuoteContext contextOf(Long tenantId, Inquiry inquiry, String currency,
+                                          BigDecimal discount) {
+        return new QuoteContext(tenantId, inquiry.getCustomerId(), currency,
+            inquiry.getEtd(), inquiry.getOriginPort(), inquiry.getDestPort(),
+            inquiry.getContainerType(), inquiry.getContainerQty(), inquiry.getTotalQty(),
+            inquiry.getTotalWeightKg(), inquiry.getTotalVolumeCbm(), discount);
+    }
+
+    private static List<FeeRule> requestRules(List<QuotationDtos.FeeRuleRequest> requests) {
+        if (requests == null) return List.of();
+        return requests.stream()
+            .map(r -> new FeeRule(r.feeType(), r.feeName(), r.feeCategory(), r.calcBasis(),
+                r.unitPrice(), r.costUnitPrice(), r.currencyCode(), r.rateSource(),
+                r.validFrom(), r.supplierId()))
+            .toList();
     }
 
     private List<FeeRule> loadRules(Long tenantId, LocalDate etd) {

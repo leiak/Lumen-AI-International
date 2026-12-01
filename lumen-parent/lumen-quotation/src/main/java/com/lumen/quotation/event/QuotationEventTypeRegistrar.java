@@ -20,14 +20,14 @@ public class QuotationEventTypeRegistrar implements DomainEventTypeRegistrar {
             Map.entry("inquiry.assigned", InquiryAssignedEvent.class),
             Map.entry("inquiry.accepted", InquiryAcceptedEvent.class),
             Map.entry("inquiry.expired", InquiryExpiredEvent.class),
-            Map.entry(QuotationEvent.SUBMITTED, QuotationEvent.class),
-            Map.entry(QuotationEvent.APPROVED, QuotationEvent.class),
-            Map.entry(QuotationEvent.ISSUED, QuotationEvent.class),
-            Map.entry(QuotationEvent.ACCEPTED, QuotationEvent.class),
-            Map.entry(QuotationEvent.REJECTED, QuotationEvent.class),
-            Map.entry(QuotationEvent.EXPIRED, QuotationEvent.class),
-            Map.entry(QuotationEvent.WITHDRAWN, QuotationEvent.class),
-            Map.entry(QuotationEvent.VOIDED, QuotationEvent.class)
+            Map.entry(QuotationEvent.SUBMITTED, QuotationEvent.Submitted.class),
+            Map.entry(QuotationEvent.APPROVED, QuotationEvent.Approved.class),
+            Map.entry(QuotationEvent.ISSUED, QuotationEvent.Issued.class),
+            Map.entry(QuotationEvent.ACCEPTED, QuotationEvent.Accepted.class),
+            Map.entry(QuotationEvent.REJECTED, QuotationEvent.Rejected.class),
+            Map.entry(QuotationEvent.EXPIRED, QuotationEvent.Expired.class),
+            Map.entry(QuotationEvent.WITHDRAWN, QuotationEvent.Withdrawn.class),
+            Map.entry(QuotationEvent.VOIDED, QuotationEvent.Voided.class)
         );
     }
 }
