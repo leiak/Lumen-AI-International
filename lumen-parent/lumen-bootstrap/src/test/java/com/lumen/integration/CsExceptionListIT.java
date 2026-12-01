@@ -421,7 +421,16 @@ class CsExceptionListIT extends IntegrationBase {
             slaConfigService.create(TEST_TENANT, new SlaConfigDtos.CreateRequest(
                 severity, level, responseMin, resolveMin, escalateTo));
         } catch (Exception e) {
-            // already exists
+            // 4.12 全量回归暴露：后台 provisioner 会先从 tenant 0 模板把 tenant 1 的配置补齐
+            // （HIGH/L1 resolve=240），此时 create 撞 UNIQUE KEY。本用例要的是 30，
+            // 所以必须显式更新成测试期望值，不能「已存在就跳过」——否则全量套件的
+            // 执行顺序会让这条断言随机拿到模板值。
+            var existing = slaConfigService.list(TEST_TENANT,
+                new SlaConfigDtos.ListRequest(severity, level, 1, 10)).items();
+            if (existing.size() == 1) {
+                slaConfigService.update(TEST_TENANT, existing.get(0).id(),
+                    new SlaConfigDtos.UpdateRequest(responseMin, resolveMin, escalateTo));
+            }
         }
     }
 
