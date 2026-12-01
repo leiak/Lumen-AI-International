@@ -54,6 +54,8 @@
         <module>lumen-finance</module>
         <module>lumen-customer</module>
         <module>lumen-order</module>
+        <!-- 4.13: 询价与报价域（切片 D） -->
+        <module>lumen-quotation</module>
         <module>lumen-bootstrap</module>
     </modules>
 
@@ -113,6 +115,12 @@
             <dependency>
                 <groupId>com.lumen</groupId>
                 <artifactId>lumen-order</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- 4.13: 询价与报价域（切片 D） -->
+            <dependency>
+                <groupId>com.lumen</groupId>
+                <artifactId>lumen-quotation</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

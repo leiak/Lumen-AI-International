@@ -64,6 +64,12 @@
             <artifactId>lumen-order</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- 4.13: 询价与报价域. 显式声明, 保证 V46 迁移与 QuotationController 在 classpath 上 -->
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-quotation</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>

@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.lumen</groupId>
+        <artifactId>lumen-parent</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+    <artifactId>lumen-quotation</artifactId>
+    <name>lumen-quotation</name>
+    <description>询价与报价域: 询价单 + 报价单 + 价目库 + EP-1 计算引擎 + 锁价锁汇率</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-common</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-rbac</artifactId>
+        </dependency>
+        <!-- StateMachineEngine / DomainEvent / EventBus / outbox registrar -->
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-extension</artifactId>
+        </dependency>
+        <!-- 单号规则 INQ / QT -->
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-numbering</artifactId>
+        </dependency>
+        <!-- 锁汇率: ExchangeRateService.getRate(from, to, asOf) -->
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-finance</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!-- 采纳后转委托: OrderService.create(CreateOrderRequest) -->
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-order</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.baomidou</groupId>
+            <artifactId>mybatis-plus-spring-boot3-starter</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>
