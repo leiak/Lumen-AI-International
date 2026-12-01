@@ -12,6 +12,7 @@ import com.lumen.cs.entity.SlaConfig;
 import com.lumen.cs.entity.WmsDeliveryExceptionView;
 import com.lumen.cs.mapper.SlaConfigMapper;
 import com.lumen.cs.service.BusinessCalendarService;
+import com.lumen.cs.service.SlaEventLevels;
 import com.lumen.cs.service.HolidayService;
 import com.lumen.cs.service.SlaEventService;
 import lombok.extern.slf4j.Slf4j;
@@ -56,7 +57,8 @@ import java.util.stream.Collectors;
  * controller 据此跳过 mapper, 直接返空 PageResult.
  *
  * <p><b>handler → level 推断:</b> 交给 {@link SlaLevelResolver}（4.11 起与扫描器同源），
- * 不再在本类里另有一份实现。
+ * 不再在本类里另有一份实现。4.12 起再把 {@link SlaEventLevels#highestFromEvents}
+ * 算出的历史最高层交给三参重载 ⇒ 客服台显示与扫描器判定始终一致（低阶客服接手不回落）。
  *
  * <p><b>escalationStatus 阈值:</b> 与 FE 端 {@code computeEscalationStatus} 保持一致
  * (80% → WARNING, 100% → BREACHED), 这里用同样的公式, 因为 FE 也用这两条 row
@@ -203,38 +205,39 @@ public class ExceptionSlaAggregationService {
      *
      * <p>算法:
      * <ol>
-     *   <li>派生 severity + currentLevel（level 由 {@link SlaLevelResolver} 判定）</li>
-     *   <li>最近一次 {@code L1_RESPONDED} → 没则用 {@code createdAt}, 作 SLA 计时起点</li>
+ *   <li>派生 severity；先拉该 exception 的全 {@code t_sla_event}，再算 currentLevel
+ *       = {@link SlaLevelResolver} 三参重载（handler 判定 + 历史最高层取大）</li>
+ *   <li>最近一次 {@code L1_RESPONDED} → 没则用 {@code createdAt}, 作 SLA 计时起点</li>
      *   <li>{@link SlaCalculator#businessMinutes} 算 {@code businessMinutesElapsed} (走
      *       {@link TenantCalendar} 跨日历+节假日)</li>
      *   <li>查 {@code t_sla_config} (severity, level) → {@code resolveMinutes},
      *       没有则 {@code resolveTargetMinutes=0} + {@code escalationStatus=OK} (前端会读
      *       0 target 走 "OK" 分支)</li>
-     *   <li>拉该 exception 的全 {@code t_sla_event} 按 {@code occurred_at} 升序, 作为
-     *       {@code slaEvents} 列表</li>
+ *   <li>第一步拉到的事件列表按 {@code occurred_at} 原序作为 {@code slaEvents} 返回</li>
      * </ol>
      */
     private ExceptionSlaView toView(WmsDeliveryExceptionView row, List<CsHandlerUser> handlers) {
         long tenantId = row.getTenantId();
         Long exceptionId = row.getId();
         String severity = deriveSeverity(row.getType());
-        String currentLevel = levelResolver.resolveLevel(row.getHandler(), handlers);
 
-        // 1) SLA 计时起点
+        // 1) sla_events 列表（4.12: 提前到层级判定之前 —— 历史最高层与扫描器同源）
+        List<SlaEventDto> events = slaEventService.listByException(tenantId, exceptionId);
+        String currentLevel = levelResolver.resolveLevel(
+            row.getHandler(), handlers, SlaEventLevels.highestFromEvents(events));
+
+        // 2) SLA 计时起点
         SlaEventDto latestResponse = slaEventService.getLatestResponse(tenantId, exceptionId);
         LocalDateTime start = latestResponse != null ? latestResponse.occurredAt() : row.getCreatedAt();
 
-        // 2) 业务分钟数 (要 calendar + holiday 才能算 — 仿 EscalationServiceImpl 写法)
+        // 3) 业务分钟数 (要 calendar + holiday 才能算 — 仿 EscalationServiceImpl 写法)
         long elapsed = slaCalculator.businessMinutes(
             loadCalendar(tenantId), start, LocalDateTime.now());
 
-        // 3) 当前 (severity, level) 的 resolve 配置
+        // 4) 当前 (severity, level) 的 resolve 配置
         Long target = lookupResolveMinutes(tenantId, severity, currentLevel);
         long resolveTargetMinutes = target != null ? target : 0L;
         String escalationStatus = computeEscalationStatus(elapsed, resolveTargetMinutes);
-
-        // 4) sla_events 列表
-        List<SlaEventDto> events = slaEventService.listByException(tenantId, exceptionId);
 
         return new ExceptionSlaView(
             exceptionId,

@@ -429,6 +429,38 @@ class EscalationServiceTest {
         assertThat(seen.get()).isEqualTo(1L);
     }
 
+    @Test
+    @DisplayName("4.12: 普通客服接手 + 历史已达 L3 → 不写 SLA 事件、不发 outbox")
+    void scan_plainHandler_afterHistoryL3_doesNotEscalate() {
+        when(exceptionMapper.selectOpenByTenant(1L)).thenReturn(List.of(
+            exception("DAMAGE", "INVESTIGATING", "客服Alice", LONG_AGO)));
+        when(slaEventService.getHighestLevel(1L, 100L)).thenReturn("L3");
+
+        service.scan();
+
+        verify(slaEventService, never()).record(any(), any(), any(), any(), any(), any(), any());
+        verify(eventBus, never()).publish(any());
+    }
+
+    @Test
+    @DisplayName("4.12: 普通客服接手 + 历史已达 L2 → 仍按 L2 升到 L3")
+    void scan_plainHandler_afterHistoryL2_escalatesToL3() {
+        when(exceptionMapper.selectOpenByTenant(1L)).thenReturn(List.of(
+            exception("DAMAGE", "INVESTIGATING", "客服Alice", LONG_AGO)));
+        when(slaEventService.getHighestLevel(1L, 100L)).thenReturn("L2");
+        when(configMapper.selectOne(any())).thenReturn(config("HIGH", "L2", 30, 480, "L3"));
+        when(slaEventService.getLatestResponse(any(), any())).thenReturn(null);
+
+        service.scan();
+
+        verify(slaEventService).record(any(), any(), any(),
+            eq("L2"), eq("HIGH"), any(), any());
+        ArgumentCaptor<ExceptionEscalatedEvent> cap = ArgumentCaptor.forClass(ExceptionEscalatedEvent.class);
+        verify(eventBus).publish(cap.capture());
+        assertThat(cap.getValue().getFromLevel()).isEqualTo("L2");
+        assertThat(cap.getValue().getToLevel()).isEqualTo("L3");
+    }
+
     // ================================================================
     // helpers
     // ================================================================

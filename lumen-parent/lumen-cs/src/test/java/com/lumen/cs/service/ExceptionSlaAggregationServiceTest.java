@@ -253,6 +253,22 @@ class ExceptionSlaAggregationServiceTest {
     }
 
     @Test
+    @DisplayName("4.12: 普通客服 handler + 历史 toLevel=L3 → currentLevel=L3")
+    void toView_plainHandler_withHistoryL3_showsL3() {
+        LocalDateTime startTime = recentWeekdayMorning(2);
+        WmsDeliveryExceptionView row = row("DAMAGE", "INVESTIGATING", "客服Alice", startTime);
+        when(slaConfigMapper.selectOne(any())).thenReturn(config("HIGH", "L3", 30, 60, null));
+        when(slaEventService.listByException(eq(TENANT), eq(EXCEPTION_ID))).thenReturn(List.of(
+            new SlaEventDto(12L, TENANT, EXCEPTION_ID, "ESCALATED", "L1", "HIGH",
+                startTime, "{\"toLevel\":\"L3\"}")
+        ));
+
+        ExceptionSlaView v = aggregator.toView(row);
+
+        assertThat(v.currentLevel()).isEqualTo("L3");
+    }
+
+    @Test
     @DisplayName("toView: 配不到 config → resolveTargetMinutes=0, escalationStatus=OK (防御)")
     void toView_noConfig() {
         // createdAt 用工作日 10:00 前几天 — 避免 0 elapsed (mock config 也没关系, elapsed

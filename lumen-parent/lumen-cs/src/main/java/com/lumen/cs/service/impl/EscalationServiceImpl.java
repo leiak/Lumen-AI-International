@@ -67,9 +67,11 @@ import java.util.stream.Collectors;
  * </pre>
  * 未映射类型抛 {@link CsErrorCode#SEVERITY_MAPPING_MISSING}.
  *
- * <p><b>Level 推断（4.11）:</b> 交给 {@link SlaLevelResolver} ——
+ * <p><b>Level 推断（4.11 → 4.12）:</b> 交给 {@link SlaLevelResolver} ——
  * {@code system_{tenantId}_{L2|L3}} 假名 → L2/L3；含 {@code cs_manager} → L3、
  * 含 {@code cs_supervisor} → L2（存量启发式）；真人用户名 → 按角色还原；其余 → L1.
+ * 4.12 起再与该工单的<b>历史已达最高层</b>取大（{@code SlaEventService#getHighestLevel}），
+ * 低阶客服接手不再让层级回落 ⇒ 升级链不会卡在 UNIQUE KEY 上。计时起点不变。
  *
  * <p><b>事务边界:</b> 每条工单的升级是独立事务 (用 {@link TransactionTemplate}
  * 包裹), 一条失败不影响其他. {@link EventBus#publish} 是
@@ -215,7 +217,10 @@ public class EscalationServiceImpl implements EscalationService {
                 ex.getType(), ex.getId());
             return;
         }
-        String currentLevel = levelResolver.resolveLevel(ex.getHandler(), handlers);
+        // 4.12: level 与「历史已达最高层」取大 —— 低阶客服接手已升级工单时不再回落 L1，
+        // 否则 UNIQUE KEY 会抑制重复 ESCALATED，链永久卡死。
+        String achievedLevel = slaEventService.getHighestLevel(ex.getTenantId(), ex.getId());
+        String currentLevel = levelResolver.resolveLevel(ex.getHandler(), handlers, achievedLevel);
         SlaConfig config = findConfig(ex.getTenantId(), severity, currentLevel);
         if (config == null || config.getEscalateToLevel() == null) {
             // 没配 config 或已到 L3 (escalate_to_level=NULL) — 不升级
