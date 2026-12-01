@@ -1,16 +1,20 @@
 package com.lumen.integration;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.lumen.common.tenant.TenantContext;
 import com.lumen.cs.dto.SlaConfigDtos;
+import com.lumen.cs.entity.BusinessCalendar;
+import com.lumen.cs.entity.SlaConfig;
 import com.lumen.cs.entity.SlaEvent;
+import com.lumen.cs.mapper.BusinessCalendarMapper;
+import com.lumen.cs.mapper.SlaConfigMapper;
 import com.lumen.cs.mapper.SlaEventMapper;
 import com.lumen.cs.service.BusinessCalendarService;
 import com.lumen.cs.service.EscalationService;
 import com.lumen.cs.service.HolidayService;
 import com.lumen.cs.service.SlaConfigService;
 import com.lumen.cs.service.SlaEventService;
+import com.lumen.cs.service.impl.SlaDefaultsProvisioner;
 import com.lumen.dispatch.entity.WmsDeliveryException;
 import com.lumen.dispatch.mapper.WmsDeliveryExceptionMapper;
 import com.lumen.extension.outbox.EventBus;
@@ -23,6 +27,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 
 import java.time.LocalDateTime;
@@ -36,13 +41,14 @@ import static org.assertj.core.api.Assertions.fail;
 /**
  * SLA 升级扫描器集成测试 (Iteration 4.2 PR4).
  *
- * <p>覆盖 5 个场景:
+ * <p>覆盖 6 个场景:
  * <ul>
  *   <li>HIGH severity 不超期 → 不写 sla_event, 不发 outbox</li>
  *   <li>HIGH severity 超期 → L1 → L2 升级, 写 ESCALATED + outbox</li>
  *   <li>MEDIUM severity 路由到 MEDIUM config</li>
- *   <li>L1 → L2 → L3 多级升级链 (先后 4 次 scan)</li>
+ *   <li>L1 → L2 → L3 多级升级链 (handler 由真角色选出, 链自己走通)</li>
  *   <li>幂等: UNIQUE KEY 阻止重复 ESCALATED 写入</li>
+ *   <li>空租户 → 从 tenant 0 的模板补齐默认 SLA 配置 + 工作日历 (幂等)</li>
  * </ul>
  *
  * <p>每个测试独占一个 tenantId (从 100000 起, 避开真实业务租户 1), 通过
@@ -66,8 +72,15 @@ import static org.assertj.core.api.Assertions.fail;
  *       {@code SlaLevelResolver#pickUserForLevel} 选出的值 —— 该租户有真人时是
  *       <b>真人用户名</b>，没有真人时才兜底 {@code system_{tenantId}_{level}}.</li>
  * </ul>
- * 所以本 IT 里"把 handler 改成 cs_supervisor/cs_manager 来模拟升级"这一步
- * 必须与那条后台写赛跑 — 见 {@link #updateExceptionHandler(long, String)}.
+ *
+ * <p><b>4.11 起：升级链自己走通</b>（本 IT 不再手工改 handler）——
+ * 扫描器在升级时把目标处理人选出来（租户内第一个持有对应 cs_* 角色的真人，
+ * 没有真人时兜底 {@code system_{tenantId}_{level}}），
+ * {@code ExceptionEscalatedEventListener} 在后台把它写回
+ * {@code wms_delivery_exception.handler} ⇒ 下一轮扫描按角色还原出层级 ⇒ 链自己往上走。
+ * ⇒ 4.11 之前这里用 {@code updateExceptionHandler} <b>手写</b> handler 来模拟升级，
+ * 那个绕过让本 IT <b>没有复现生产场景</b>（生产写的是 {@code system_{tid}_{L2}}，
+ * 老代码读不出层级），也把「上下文为空 ⇒ MP 注入 tenant_id=0」这个真 bug 放过了。
  *
  * <p><b>为什么只有本 IT 开着后台 poller</b>（4.9 门禁 2 修复）: 全仓所有 IT 上下文
  * 默认都关掉了后台 poller（{@link IntegrationBase} 统一设
@@ -93,19 +106,30 @@ class CsEscalationIT extends IntegrationBase {
     @Autowired private EventOutboxMapper outboxMapper;
     @Autowired private WmsDeliveryExceptionMapper dispatchExceptionMapper;
     @Autowired private OutboxProperties outboxProperties;
+    @Autowired private JdbcTemplate jdbcTemplate;
+    @Autowired private SlaDefaultsProvisioner slaDefaultsProvisioner;
+    @Autowired private SlaConfigMapper slaConfigMapper;
+    @Autowired private BusinessCalendarMapper businessCalendarMapper;
 
     /** 测试独占 tenantId. */
     private static final long TEST_TENANT = 100_999L;
     private static final String SCAN_TENANT_KEY = "100999";
 
+    /** 测试用的 cs 用户 —— 固定 id 段（9000+），与其它模块的种子 id 不冲突。 */
+    private static final long CS_SUPERVISOR_USER_ID = 9_001L;
+    private static final long CS_MANAGER_USER_ID = 9_002L;
+    private static final long CS_SUPERVISOR_ROLE_ID = 9_101L;
+    private static final long CS_MANAGER_ROLE_ID = 9_102L;
+    private static final long CS_SUPERVISOR_USER_ROLE_ID = 9_201L;
+    private static final long CS_MANAGER_USER_ROLE_ID = 9_202L;
+
     /**
-     * handler 观察窗口 (ms): handler 必须在整个窗口内始终等于目标值, 才算「稳住了」.
-     *
-     * <p>取 3000ms 是为了盖住 {@code OutboxDispatcher} 的一个轮询周期
-     * ({@code lumen.outbox.poll-interval-ms}, 默认 2000ms) + listener 在
-     * {@code outboxExecutor} 线程上的调度延迟.
+     * 测试用的真人账号名 —— <b>刻意不含 {@code cs_supervisor} / {@code cs_manager} 前缀</b>:
+     * 含了就会命中存量启发式 {@code SlaLevels.fromHandlerName} ⇒ 走不到「查角色还原层级」
+     * 这条新路径 ⇒ 用例就白写了。
      */
-    private static final long HANDLER_STABILITY_WINDOW_MS = 3_000L;
+    private static final String CS_SUPERVISOR_USERNAME = "it_supervisor";
+    private static final String CS_MANAGER_USERNAME = "it_manager";
 
     /** 观察窗口内的回读间隔 (ms). */
     private static final long HANDLER_POLL_INTERVAL_MS = 100L;
@@ -183,7 +207,7 @@ class CsEscalationIT extends IntegrationBase {
             LocalDateTime.now().minusMinutes(10));
         createdExceptionIds.add(exId);
 
-        escalationService.scan();
+        scanAsScheduler();
 
         // 1) 没有 sla_event 写入
         List<SlaEvent> events = slaEventMapper.selectList(new LambdaQueryWrapper<SlaEvent>()
@@ -208,7 +232,7 @@ class CsEscalationIT extends IntegrationBase {
             LocalDateTime.now().minusDays(7));
         createdExceptionIds.add(exId);
 
-        escalationService.scan();
+        scanAsScheduler();
 
         // 1) t_sla_event 写入了 1 条 ESCALATED, currentLevel=L1, severity=HIGH
         List<SlaEvent> events = slaEventMapper.selectList(new LambdaQueryWrapper<SlaEvent>()
@@ -232,7 +256,14 @@ class CsEscalationIT extends IntegrationBase {
         assertThat(row.getAggregateType()).isEqualTo("WmsDeliveryException");
         assertThat(row.getPayload()).contains("\"fromLevel\"", "L1");
         assertThat(row.getPayload()).contains("\"toLevel\"", "L2");
-        assertThat(row.getPayload()).contains("\"newHandlerUsername\"", "system_100999_L2");
+        // ⚠ 4.11 放宽: 处理人可能是「租户内第一个持有 cs_supervisor 角色的真人」
+        //   （链用例会建真人用户 it_supervisor），也可能是「没有真人时的兜底假名
+        //   system_{tenantId}_{level}」—— 用例共用同一个 tenant，JUnit 不保证顺序
+        //   ⇒ 只钉住「升级时带了一个非空的目标处理人」，不钉具体人名。
+        assertThat(row.getPayload()).contains("\"newHandlerUsername\"");
+        // ⚠ 实测 payload 是 Jackson 默认带空格的 JSON（"newHandlerUsername": "it_supervisor"）
+        //   ⇒ 正则必须容忍冒号后的空白，否则会假红（4.11 Task 8 实测订正）。
+        assertThat(row.getPayload()).containsPattern("\"newHandlerUsername\"\\s*:\\s*\"[^\"]+\"");
     }
 
     /**
@@ -255,7 +286,7 @@ class CsEscalationIT extends IntegrationBase {
             LocalDateTime.now().minusDays(7));
         createdExceptionIds.add(exId);
 
-        escalationService.scan();
+        scanAsScheduler();
 
         List<SlaEvent> events = slaEventMapper.selectList(new LambdaQueryWrapper<SlaEvent>()
             .eq(SlaEvent::getTenantId, TEST_TENANT)
@@ -269,17 +300,19 @@ class CsEscalationIT extends IntegrationBase {
     }
 
     @Test
-    @DisplayName("L1→L2→L3: handler 含 cs_supervisor 后第二次扫描升级到 L3")
+    @DisplayName("L1→L2→L3: 升级后 handler 由角色选出的真人接手, 链自己走通 (无手工改 handler)")
     void escalationChain_l1ToL2ToL3() {
         seedSlaConfigs();
+        createCsUsersForTenant();
 
-        // 先建一个 L1 状态的异常 (handler=null → L1)
+        // handler=null → L1
         long exId = insertException("DAMAGE", "INVESTIGATING", null,
             LocalDateTime.now().minusDays(7));
         createdExceptionIds.add(exId);
 
-        // 第一次扫: L1 → L2 (handler 仍然 null ⇒ 层级判定落到 L1 ⇒ 还会再升级到 L2)
-        escalationService.scan();
+        // ---- 第一次扫: L1 → L2, 处理人 = 主管账号 (it_supervisor) ----
+        scanAsScheduler();
+        awaitHandlerEquals(exId, CS_SUPERVISOR_USERNAME);
 
         List<SlaEvent> events = slaEventMapper.selectList(new LambdaQueryWrapper<SlaEvent>()
             .eq(SlaEvent::getTenantId, TEST_TENANT)
@@ -288,23 +321,10 @@ class CsEscalationIT extends IntegrationBase {
         assertThat(events.get(0).getCurrentLevel()).isEqualTo("L1");
         assertThat(events.get(0).getPayload()).contains("\"toLevel\"", "L2");
 
-        // 第二次扫: 仍 handler=null → 仍 L1 → 仍会升 L2. UNIQUE KEY 阻止重复.
-        escalationService.scan();
-        events = slaEventMapper.selectList(new LambdaQueryWrapper<SlaEvent>()
-            .eq(SlaEvent::getTenantId, TEST_TENANT)
-            .eq(SlaEvent::getExceptionId, exId));
-        // UNIQUE KEY (exception_id, event_type, current_level, deleted) — 第二次不会写入新行
-        assertThat(events).hasSize(1);
+        // ---- 第二次扫: handler = it_supervisor ⇒ 按角色还原成 L2 ⇒ 升级到 L3, 处理人 = it_manager ----
+        scanAsScheduler();
+        awaitHandlerEquals(exId, CS_MANAGER_USERNAME);
 
-        // 模拟 dispatch 侧把 handler 升级成 "cs_supervisor_X" → 层级判定 = L2 (走 SlaLevelResolver#resolveLevel).
-        // 注意: 这里必须用 updateExceptionHandler (写完并等它稳得住), 不能用一次性
-        // updateById —— ExceptionEscalatedEventListener 跑在 dispatcher 的
-        // outboxExecutor 线程上, 会并发改同一行
-        // (详见 updateExceptionHandler 的 javadoc).
-        updateExceptionHandler(exId, "cs_supervisor_42");
-
-        // 第三次扫: handler 含 cs_supervisor → L2 → 升级到 L3
-        escalationService.scan();
         events = slaEventMapper.selectList(new LambdaQueryWrapper<SlaEvent>()
             .eq(SlaEvent::getTenantId, TEST_TENANT)
             .eq(SlaEvent::getExceptionId, exId)
@@ -314,11 +334,10 @@ class CsEscalationIT extends IntegrationBase {
         assertThat(events.get(1).getCurrentLevel()).isEqualTo("L2");
         assertThat(events.get(1).getPayload()).contains("\"toLevel\"", "L3");
 
-        // 第四次扫: handler = cs_manager_1 → 层级判定 = L3 (走 SlaLevelResolver#resolveLevel) → config HIGH/L3 的
-        // escalate_to_level = null → 不再升级 (下面 hasSize(2) 是在"确实是 L3 不升级"
-        // 这个前提下成立的, 而不是碰巧被 UNIQUE KEY 挡下来).
-        updateExceptionHandler(exId, "cs_manager_1");
-        escalationService.scan();
+        // ---- 第三次扫: handler = it_manager ⇒ 按角色还原成 L3 ⇒ config HIGH/L3 的
+        //      escalate_to_level = null ⇒ 不再升级（下面 hasSize(2) 是在「确实到 L3 不升级」
+        //      这个前提下成立的, 而不是碰巧被 UNIQUE KEY 挡下来）----
+        scanAsScheduler();
         events = slaEventMapper.selectList(new LambdaQueryWrapper<SlaEvent>()
             .eq(SlaEvent::getTenantId, TEST_TENANT)
             .eq(SlaEvent::getExceptionId, exId)
@@ -335,36 +354,156 @@ class CsEscalationIT extends IntegrationBase {
             LocalDateTime.now().minusDays(7));
         createdExceptionIds.add(exId);
 
-        // 连扫 3 次, 只有 1 条 ESCALATED 行 + 只有 1 条 outbox 事件
-        escalationService.scan();
-        escalationService.scan();
-        escalationService.scan();
+        // 连扫 3 次: 同一层只会写 1 条 ESCALATED + 1 条 outbox;
+        // 后台 listener 若已把 handler 写回, 链会自己升到下一层 ⇒ 总行数可能是 1 或 2。
+        scanAsScheduler();
+        scanAsScheduler();
+        scanAsScheduler();
 
         List<SlaEvent> events = slaEventMapper.selectList(new LambdaQueryWrapper<SlaEvent>()
             .eq(SlaEvent::getTenantId, TEST_TENANT)
             .eq(SlaEvent::getExceptionId, exId)
             .eq(SlaEvent::getEventType, "ESCALATED"));
-        assertThat(events).hasSize(1);
+        assertThat(events).isNotEmpty();
+        // 幂等的真正含义: 同一个 (exception_id, event_type, current_level) 永远只有一行
+        // (UNIQUE KEY uk_exception_event_target 的职责) ⇒ 3 次扫描不会在同一层上重复写。
+        // ⚠ 不能断言「一共只有 1 行」—— 链会自己往上走 (L1 → L2)，走没走到取决于
+        //   后台 listener 有没有赶在第 2 次扫之前把 handler 写回去 ⇒ 行数不确定。
+        assertThat(events.stream().map(SlaEvent::getCurrentLevel).distinct().count())
+            .as("同一个 current_level 不应出现两行")
+            .isEqualTo(events.size());
 
-        // 重要: outbox 也只应该有 1 行 —— 因为 OutboxDispatcher 不按 eventId 去重,
-        // 多写一行就会多派发一次。
-        //
-        // 4.9 起这行断言**可以**读成「listener 只会被调用一次」——
-        // DefaultEventBus.publish 不再直发, 事件的**唯一**投递路径是 OutboxDispatcher,
-        // 而认领是排他的 (条件 UPDATE 的 rowsAffected 判据) ⇒ 正常路径下同一行只会被消费一次
-        // (投递语义是 at-least-once: 进程崩在「认领成功」与「记账完成」之间时, 回收器
-        //  会把行退回 PENDING 重投 ⇒ 理论上仍可能二次消费)。
-        // (4.9 之前 EventBus 直发 + Dispatcher 再发 ⇒ 同一行被消费两次,
-        //  那是 4.7 登记的产品级缺陷, 4.9 已修。)
+        // outbox 与 ESCALATED 一一对应: 每次「真升级」发一条, 同一层重复扫不发
+        // (两者在同一个事务里写 ⇒ 原子)。
         List<EventOutbox> outboxes = outboxMapper.selectList(new LambdaQueryWrapper<EventOutbox>()
             .eq(EventOutbox::getEventType, "exception.escalated")
             .eq(EventOutbox::getAggregateId, String.valueOf(exId)));
-        assertThat(outboxes).hasSize(1);
+        assertThat(outboxes)
+            .as("outbox 行数应等于 ESCALATED 行数 (每次升级发一条, 重复扫不发)")
+            .hasSameSizeAs(events);
+    }
+
+    @Test
+    @DisplayName("provisioner: 空租户 → 从 tenant 0 的模板复制一份, 且重复调用幂等")
+    void provisioner_copiesDefaultsFromTemplateTenant() {
+        long freshTenant = 100_998L;
+
+        // ⚠ 调用时上下文是 TEST_TENANT (100999) —— 这正是「上下文被二次注入」的陷阱场景:
+        //   若补齐器不关掉租户拦截器, 「这个租户有没有配置」会变成
+        //   tenant_id=100998 AND tenant_id=100999 ⇒ 永远零行 ⇒ 每轮都重复复制 ⇒ 撞 UNIQUE 键。
+        //   连调两次 ⇒ 第二次必须一行都不新增 (幂等)。
+        slaDefaultsProvisioner.ensureDefaults(freshTenant);
+        slaDefaultsProvisioner.ensureDefaults(freshTenant);
+
+        // 断言时上下文必须是 freshTenant, 否则 MP 注入 tenant_id=0 ⇒ 读到 0 行
+        TenantContext.set(freshTenant);
+        List<SlaConfig> configs = slaConfigMapper.selectList(new LambdaQueryWrapper<SlaConfig>()
+            .eq(SlaConfig::getTenantId, freshTenant));
+        assertThat(configs)
+            .as("tenant 0 有 9 条 SLA 配置模板 (3 severity × 3 level); 调两次仍应是 9 条 (幂等)")
+            .hasSize(9);
+        assertThat(configs).allSatisfy(c -> assertThat(c.getTenantId()).isEqualTo(freshTenant));
+
+        List<BusinessCalendar> calendar = businessCalendarMapper.selectList(
+            new LambdaQueryWrapper<BusinessCalendar>()
+                .eq(BusinessCalendar::getTenantId, freshTenant));
+        assertThat(calendar)
+            .as("tenant 0 有 5 条工作日历模板 (周一至周五 09:00-18:00); 调两次仍应是 5 条 (幂等)")
+            .hasSize(5);
+
+        // 清理: 别把测试租户的行留给后面的用例
+        // ⚠ 上下文必须设成 freshTenant —— 否则 MP 注入 tenant_id=TEST_TENANT
+        //   ⇒ WHERE 变成 tenant_id=100998 AND tenant_id=100999 ⇒ 删不掉 (静默无效)
+        TenantContext.set(freshTenant);
+        slaConfigMapper.delete(new LambdaQueryWrapper<SlaConfig>()
+            .eq(SlaConfig::getTenantId, freshTenant));
+        businessCalendarMapper.delete(new LambdaQueryWrapper<BusinessCalendar>()
+            .eq(BusinessCalendar::getTenantId, freshTenant));
+        TenantContext.set(TEST_TENANT);
     }
 
     // ================================================================
     // helpers
     // ================================================================
+
+    /**
+     * 建两个真实的 cs 用户（主管 + 经理）并授予对应角色.
+     *
+     * <p>用 JDBC 直插而不是走 {@code POST /users}: 用户创建流程本身已有
+     * {@code UserController} 的覆盖, 本轮要验的是「角色 ⇒ 层级」的映射.
+     *
+     * <p>⚠ {@code sys_user.id} / {@code sys_role.id} / {@code sys_user_role.id} 都不是自增 ⇒ 必须自己给 id;
+     * ⚠ {@code sys_user_role} 没有 {@code deleted} 列 ⇒ 别写它;
+     * ⚠ {@code sys_user.username} 租户内唯一 ⇒ {@code INSERT IGNORE} 撞键就跳过（幂等）。
+     */
+    private void createCsUsersForTenant() {
+        jdbcTemplate.update(
+            "INSERT IGNORE INTO sys_role (id, tenant_id, code, name, status, created_at, updated_at, deleted, version) "
+                + "VALUES (?, ?, ?, ?, 1, NOW(), NOW(), 0, 0)",
+            CS_SUPERVISOR_ROLE_ID, TEST_TENANT, "cs_supervisor", "客服主管");
+        jdbcTemplate.update(
+            "INSERT IGNORE INTO sys_role (id, tenant_id, code, name, status, created_at, updated_at, deleted, version) "
+                + "VALUES (?, ?, ?, ?, 1, NOW(), NOW(), 0, 0)",
+            CS_MANAGER_ROLE_ID, TEST_TENANT, "cs_manager", "客服经理");
+
+        jdbcTemplate.update(
+            "INSERT IGNORE INTO sys_user (id, tenant_id, username, password_hash, status, created_at, updated_at, deleted, version) "
+                + "VALUES (?, ?, ?, ?, 1, NOW(), NOW(), 0, 0)",
+            CS_SUPERVISOR_USER_ID, TEST_TENANT, CS_SUPERVISOR_USERNAME, "{noop}it-test-only");
+        jdbcTemplate.update(
+            "INSERT IGNORE INTO sys_user (id, tenant_id, username, password_hash, status, created_at, updated_at, deleted, version) "
+                + "VALUES (?, ?, ?, ?, 1, NOW(), NOW(), 0, 0)",
+            CS_MANAGER_USER_ID, TEST_TENANT, CS_MANAGER_USERNAME, "{noop}it-test-only");
+
+        jdbcTemplate.update(
+            "INSERT IGNORE INTO sys_user_role (id, user_id, role_id, tenant_id, created_at) VALUES (?, ?, ?, ?, NOW())",
+            CS_SUPERVISOR_USER_ROLE_ID, CS_SUPERVISOR_USER_ID, CS_SUPERVISOR_ROLE_ID, TEST_TENANT);
+        jdbcTemplate.update(
+            "INSERT IGNORE INTO sys_user_role (id, user_id, role_id, tenant_id, created_at) VALUES (?, ?, ?, ?, NOW())",
+            CS_MANAGER_USER_ROLE_ID, CS_MANAGER_USER_ID, CS_MANAGER_ROLE_ID, TEST_TENANT);
+    }
+
+    /**
+     * 以「调度线程」的形态扫描: <b>扫描期间</b> TenantContext 是空的 ⇒ 扫描器必须自己设上下文.
+     *
+     * <p>4.11 之前这个 IT 一直带着 TEST_TENANT 的上下文调用 scan() ⇒ 调度线程上
+     * 「上下文为空 ⇒ MP 注入 tenant_id=0」这个真 bug 根本没被触到 ⇒ IT 绿而生产不绿。
+     *
+     * <p>⚠ 扫完必须<b>恢复</b>上下文: {@link #readHandler} 走
+     * {@code dispatchExceptionMapper.selectById} ⇒ 租户拦截器会注入 {@code tenant_id = <上下文>}
+     * ⇒ 上下文为空时回读恒为 null ⇒ 后面所有断言会假失败。
+     */
+    private void scanAsScheduler() {
+        TenantContext.clear();
+        try {
+            escalationService.scan();
+        } finally {
+            TenantContext.set(TEST_TENANT);
+        }
+    }
+
+    /**
+     * 等 handler 被后台 listener 写成目标值（<b>只读等待, 不写</b>）.
+     *
+     * <p>写入方是 {@code ExceptionEscalatedEventListener}（跑在 dispatcher 的 outboxExecutor 线程上）
+     * ⇒ 必须等, 不能假设扫完就写好了。
+     */
+    private void awaitHandlerEquals(long id, String expected) {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(HANDLER_STABLE_TIMEOUT_MS);
+        String last = "<未读>";
+        while (System.nanoTime() < deadline) {
+            awaitOutboxDispatched(id);
+            last = readHandler(id);
+            if (expected.equals(last)) {
+                return;
+            }
+            sleep(HANDLER_POLL_INTERVAL_MS);
+        }
+        fail(String.format(
+            "exception %d 的 handler 期望 %s, 实际 %s (%d ms 内没等到)"
+                + ". (listener 在 dispatcher 的 outboxExecutor 线程上写, 轮询周期默认 2000ms)",
+            id, expected, last, HANDLER_STABLE_TIMEOUT_MS));
+    }
 
     /**
      * 写入 4 条 SLA config (HIGH/MEDIUM/LOW × L1/L2/L3 等) + resolveMinutes
@@ -411,74 +550,6 @@ class CsEscalationIT extends IntegrationBase {
     }
 
     /**
-     * 把工单的 handler 改成目标值, 并且<b>确认它稳得住</b>才算成功.
-     *
-     * <p><b>为什么不能直接 {@code updateById}</b> (4.7 收尾修复时核实的事实):
-     * <ul>
-     *   <li>{@code ExceptionEscalatedEventListener} 在<b>同一个 JVM</b> 里真实地跑着
-     *       （4.9 起它不再自己带 {@code @Async}，而是由 dispatcher 在
-     *       {@code outboxExecutor} 线程 + 独立事务里<b>同步</b>调用）—— 它把 handler 改回
-     *       {@code SlaLevelResolver#pickUserForLevel} 选出的值 —— 该租户有真人时是
-     *       <b>真人用户名</b>，没有真人时才兜底 {@code system_{tenantId}_{level}};</li>
-     *   <li>它用的是 {@code updateById} (乐观锁 {@code WHERE id=? AND version=?}).
-     *       测试若也用 {@code updateById} 改同一行, 两边撞车时 MyBatis-Plus 对
-     *       「0 行更新」<b>不报错</b> ⇒ 测试那次写被静默丢弃, handler 仍是
-     *       {@code system_100999_L2} ⇒ 4.11 起层级判定把它读成 <b>L2</b>
-     *       （与目标值 {@code cs_supervisor_42} 同层）⇒ 第三次 scan 的结果<b>不受</b>这条竞态影响
-     *       ⇒ <b>4.11 之前</b>这里会间歇性失败（那时它被读成 L1 ⇒ 升不到 L3 ⇒
-     *       {@code hasSize(2)} 不成立; 整包 bootstrap IT 里复现过, 单独跑本类不容易
-     *       撞上 —— 竞态窗口只有几毫秒, 而 OutboxDispatcher 的轮询周期是 2s）。
-     *       （这一段的用例重构属于 4.11 Task 8 的范围, 本轮只订正注释）</li>
-     *   <li>4.7 登记的另一个既有缺陷 —— {@code DefaultEventBus.publish} 直发 +
-     *       {@code OutboxDispatcher} 再发 ⇒ 同一个事件被消费两次 ⇒ listener 写两遍
-     *       handler —— <b>4.9 已修</b>（publish 不再直发 ⇒ 投递路径唯一，
-     *       认领是排他的 ⇒ 正常路径下同一行只会被消费一次; 投递语义是 at-least-once
-     *       —— 进程崩在「认领成功」与「记账完成」之间时回收器会退回重投, 仍可能二次消费）.</li>
-     * </ul>
-     *
-     * <p>本方法的语义 = 「写进去 + 等它稳得住 + 回读断言」:
-     * <ol>
-     *   <li>先等这条异常对应的 {@code exception.escalated} outbox 行被 dispatcher
-     *       派发完 (status ∉ {PENDING, PROCESSING} —— PROCESSING = 已认领、正在消费)
-     *       — 派发完之后 dispatcher 不会再重发同一行,
-     *       也就不会有「更晚才落地的第二次写」;</li>
-     *   <li>用<b>不带乐观锁</b>的条件更新写 handler (entity=null ⇒
-     *       {@code OptimisticLockerInnerInterceptor} 直接 return, 不会拼 version 条件)
-     *       ⇒ 这次写一定会生效, 不会被并发写 version 静默掉;</li>
-     *   <li>在观察窗口内连续回读 — 只要 handler 不是目标值, 说明被异步写覆盖了 ⇒
-     *       重写一轮;</li>
-     *   <li>最后回读断言 — 不是目标值就 fail (fail-fast), 不让它变成后面某个
-     *       {@code hasSize} 断言的费解失败.</li>
-     * </ol>
-     *
-     * <p>总超时 {@value #HANDLER_STABLE_TIMEOUT_MS}ms 内一直稳不住 ⇒ 直接 fail,
-     * 错误信息里带上最后一次读到的值 (不静默通过, 也不无限等).
-     */
-    private void updateExceptionHandler(long id, String handler) {
-        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(HANDLER_STABLE_TIMEOUT_MS);
-        int attempts = 0;
-        String lastSeen = "<未读>";
-        while (System.nanoTime() < deadline) {
-            attempts++;
-            awaitOutboxDispatched(id);
-            blindSetHandler(id, handler);
-            lastSeen = waitUntilHandlerStable(id, handler);
-            if (handler.equals(lastSeen)) {
-                // 回读断言 (fail-fast): handler 不是我写的值就立刻失败
-                assertThat(readHandler(id))
-                    .as("handler 应稳定为 %s (exceptionId=%d, 第 %d 次尝试写入)", handler, id, attempts)
-                    .isEqualTo(handler);
-                return;
-            }
-            // 被异步写覆盖 → 下一轮重写
-        }
-        fail(String.format(
-            "无法把 exception %d 的 handler 稳定成 %s: %d ms 内尝试了 %d 次, 最后一次读到的值是 %s. "
-            + "(ExceptionEscalatedEventListener 跑在 outboxExecutor 线程上, 会把 handler 改回 system_{tenantId}_{level})",
-            id, handler, HANDLER_STABLE_TIMEOUT_MS, attempts, lastSeen));
-    }
-
-    /**
      * 等这条异常对应的 {@code exception.escalated} outbox 行被 dispatcher 派发完
      * (status ∉ {PENDING, PROCESSING} —— PROCESSING = 已认领、正在消费).
      * 派发完之后 dispatcher 不会重发同一行 ⇒ 不会有「更晚才
@@ -502,48 +573,10 @@ class CsEscalationIT extends IntegrationBase {
         }
     }
 
-    /**
-     * 不带乐观锁的盲写 — 一定会写到, 不会因为并发写 version 而静默 {@code Updates: 0}.
-     *
-     * <p>{@code update(null, wrapper)} 传的是 null entity ⇒ MyBatis-Plus 的
-     * {@code OptimisticLockerInnerInterceptor} 拿不到 version 值, 直接 return,
-     * 生成的 SQL 里没有 {@code AND version = ?} 条件.
-     */
-    private void blindSetHandler(long id, String handler) {
-        dispatchExceptionMapper.update(null,
-            Wrappers.<WmsDeliveryException>lambdaUpdate()
-                .set(WmsDeliveryException::getHandler, handler)
-                .eq(WmsDeliveryException::getId, id));
-    }
-
-    /**
-     * 在观察窗口内连续回读 handler.
-     *
-     * @return 窗口内最后一次读到的值 — 若中途读到不等于 target 的值, 立刻返回该值
-     *         (表示被异步写覆盖了, 调用方需要重写); 若整个窗口内始终等于 target,
-     *         返回的就是 target.
-     */
-    private String waitUntilHandlerStable(long id, String target) {
-        long windowStart = System.nanoTime();
-        String observed = null;
-        while (elapsedMillis(windowStart) < HANDLER_STABILITY_WINDOW_MS) {
-            sleep(HANDLER_POLL_INTERVAL_MS);
-            observed = readHandler(id);
-            if (!target.equals(observed)) {
-                return observed;
-            }
-        }
-        return observed;
-    }
-
     /** 回读 handler (行不存在时返回 null). */
     private String readHandler(long id) {
         WmsDeliveryException ex = dispatchExceptionMapper.selectById(id);
         return ex == null ? null : ex.getHandler();
-    }
-
-    private static long elapsedMillis(long startNanos) {
-        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
     }
 
     private static void sleep(long millis) {
