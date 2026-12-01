@@ -40,7 +40,8 @@ class OrderEntityColumnMappingTest {
         assertThat(columnsOf(Order.class)).containsExactlyInAnyOrder(
                 "id",
                 "tenant_id", "created_at", "updated_at", "deleted", "version",
-                "order_no", "business_type", "customer_id", "customer_contract_id",
+                // 4.13 / V46: 报价转委托来源
+                "order_no", "source_type", "source_id", "business_type", "customer_id", "customer_contract_id",
                 "sales_id", "operator_id", "trade_direction", "incoterms", "service_type",
                 "origin_port_id", "dest_port_id", "origin_address", "dest_address",
                 "pickup_warehouse_id", "delivery_warehouse_id",

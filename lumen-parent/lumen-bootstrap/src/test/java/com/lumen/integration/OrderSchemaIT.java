@@ -76,8 +76,11 @@ class OrderSchemaIT extends IntegrationBase {
                     + "11-180,13-181,"
                     + "14-182,14-183,14-184,14-185,14-186,"
                     + "15-172,15-173,15-174,15-175,15-176,15-177,"
+                    // 4.13 / V46 给 order_sales 与 order_supervisor 复用了原有角色
+                    + "15-187,15-188,15-190,15-191,15-192,15-193,15-194,15-195,15-196,15-199,15-200,"
                     + "16-172,16-179,"
-                    + "17-172,17-178,17-179";
+                    + "17-172,17-178,17-179,"
+                    + "17-188,17-189,17-195,17-197,17-198";
 
     /** V42 seed 的 15 条状态转换 (from>to@guard_expression), 按 sort_order 升序。 */
     private static final String EXPECTED_TRANSITIONS =
@@ -268,7 +271,7 @@ class OrderSchemaIT extends IntegrationBase {
     }
 
     @Test
-    @DisplayName("权限码 / 角色 / 绑定行集合与 V42 + V43 完全一致")
+    @DisplayName("权限码 / 角色 / 绑定行集合与 V42 + V43 + V46 完全一致")
     void rbacSeeded() {
         String perms = jdbc.queryForObject(
                 "SELECT GROUP_CONCAT(code ORDER BY id SEPARATOR ',') FROM sys_permission "

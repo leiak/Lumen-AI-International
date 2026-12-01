@@ -116,7 +116,14 @@ class PortalAuthServiceTest {
             "customer:freight_order:create",
             "customer:freight_order:confirm",
             "customer:freight_order:cancel",
-            "customer:freight_order:update");
+            "customer:freight_order:update",
+            // 4.13 — 询价与报价门户端 (V46 的 6 个权限)
+            "customer:inquiry:create",
+            "customer:inquiry:view",
+            "customer:quotation:view",
+            "customer:quotation:accept",
+            "customer:quotation:reject",
+            "customer:quotation:mark-view");
     }
 
     @Test
