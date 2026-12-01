@@ -1,0 +1,217 @@
+package com.lumen.quotation.service;
+
+import com.baomidou.mybatisplus.core.conditions.Wrapper;
+import com.lumen.extension.outbox.EventBus;
+import com.lumen.extension.state.StateMachineEngine;
+import com.lumen.finance.exception.FinanceErrorCode;
+import com.lumen.finance.exception.FinanceException;
+import com.lumen.finance.service.ExchangeRateService;
+import com.lumen.numbering.service.NumberGenerator;
+import com.lumen.quotation.QuotationErrorCode;
+import com.lumen.quotation.QuotationException;
+import com.lumen.quotation.dto.QuotationDtos;
+import com.lumen.quotation.entity.Inquiry;
+import com.lumen.quotation.entity.Quotation;
+import com.lumen.quotation.event.QuotationEvent;
+import com.lumen.quotation.mapper.BaseRateMapper;
+import com.lumen.quotation.mapper.InquiryMapper;
+import com.lumen.quotation.mapper.QuotationItemMapper;
+import com.lumen.quotation.mapper.QuotationMapper;
+import com.lumen.quotation.mapper.SurchargeMapper;
+import com.lumen.quotation.service.hook.DefaultAutoQuotePolicy;
+import com.lumen.quotation.service.impl.QuotationServiceImpl;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+@DisplayName("QuotationService")
+class QuotationServiceTest {
+
+    @Mock private QuotationMapper quotationMapper;
+    @Mock private QuotationItemMapper itemMapper;
+    @Mock private BaseRateMapper baseRateMapper;
+    @Mock private SurchargeMapper surchargeMapper;
+    @Mock private InquiryMapper inquiryMapper;
+    @Mock private NumberGenerator numberGenerator;
+    @Mock private StateMachineEngine stateMachineEngine;
+    @Mock private EventBus eventBus;
+    @Mock private ExchangeRateService exchangeRateService;
+
+    private QuotationService service;
+
+    @BeforeEach
+    void setUp() {
+        QuotePipeline pipeline = new QuotePipeline(List.of(), List.of(), new DefaultAutoQuotePolicy());
+        service = new QuotationServiceImpl(quotationMapper, itemMapper, baseRateMapper, surchargeMapper,
+            inquiryMapper, numberGenerator, pipeline, stateMachineEngine, eventBus,
+            exchangeRateService, new BigDecimal("0.08"));
+    }
+
+    @Test
+    @DisplayName("createDraft: 从询价复制快照，生成 QT 单号并落费用项")
+    void createDraft_fromInquiry_copiesSnapshot() {
+        when(inquiryMapper.selectById(7L)).thenReturn(inquiry());
+        when(baseRateMapper.selectList(any())).thenReturn(List.of());
+        when(surchargeMapper.selectList(any())).thenReturn(List.of());
+        when(numberGenerator.generate("QT")).thenReturn("QT-20261201-000001");
+        doAnswer(inv -> { ((Quotation) inv.getArgument(0)).setId(500L); return 1; })
+            .when(quotationMapper).insert(any(Quotation.class));
+
+        QuotationDtos.View view = service.createDraft(1L, 42L, new QuotationDtos.CreateDraftRequest(
+            7L, "测试报价", "USD", 7, BigDecimal.ZERO, List.of(
+                new QuotationDtos.FeeRuleRequest("OCEAN_FREIGHT", "海运费", "BASE", "TICKET",
+                    new BigDecimal("100"), new BigDecimal("80"), "USD", "PUBLIC",
+                    LocalDate.of(2026, 1, 1), null))));
+
+        ArgumentCaptor<Quotation> captor = ArgumentCaptor.forClass(Quotation.class);
+        verify(quotationMapper).insert(captor.capture());
+        Quotation row = captor.getValue();
+        assertThat(row.getQuotationNo()).isEqualTo("QT-20261201-000001");
+        assertThat(row.getInquiryId()).isEqualTo(7L);
+        assertThat(row.getCustomerId()).isEqualTo(9L);
+        assertThat(row.getOriginPort()).isEqualTo("SHA");
+        assertThat(row.getTotalAmount()).isEqualByComparingTo("100.00");
+        assertThat(row.getQuotationStatus()).isEqualTo("DRAFT");
+        ArgumentCaptor<com.lumen.quotation.entity.QuotationItem> item =
+            ArgumentCaptor.forClass(com.lumen.quotation.entity.QuotationItem.class);
+        verify(itemMapper).insert(item.capture());
+        assertThat(item.getValue().getQuotationId()).isEqualTo(500L);
+        assertThat(item.getValue().getAmount()).isEqualByComparingTo("100.00");
+        assertThat(view.quotationNo()).isEqualTo("QT-20261201-000001");
+    }
+
+    @Test
+    @DisplayName("submit: 毛利低于护栏 ⇒ PENDING_APPROVAL + quotation.submitted")
+    void submit_belowFloor_goesPendingApproval() {
+        when(quotationMapper.selectById(1L)).thenReturn(quotation("DRAFT", "0.0500"));
+        when(stateMachineEngine.allowedNext("QUOTATION", "DRAFT"))
+            .thenReturn(List.of("PENDING_APPROVAL", "APPROVED"));
+        when(quotationMapper.update(any(Quotation.class), any(Wrapper.class))).thenReturn(1);
+
+        QuotationDtos.View view = service.submit(1L, 1L);
+
+        assertThat(view.quotationStatus()).isEqualTo("PENDING_APPROVAL");
+        assertThat(view.approvalStatus()).isEqualTo("PENDING_APPROVAL");
+        ArgumentCaptor<com.lumen.extension.outbox.DomainEvent> event =
+            ArgumentCaptor.forClass(com.lumen.extension.outbox.DomainEvent.class);
+        verify(eventBus).publish(event.capture());
+        assertThat(event.getValue().eventType()).isEqualTo(QuotationEvent.SUBMITTED);
+    }
+
+    @Test
+    @DisplayName("approve: 非主管 ⇒ 403")
+    void approve_requiresSupervisor() {
+        assertThatThrownBy(() -> service.approve(1L, 1L, 42L, "order_sales"))
+            .isInstanceOf(QuotationException.class)
+            .extracting(e -> ((QuotationException) e).getErrorCode())
+            .isEqualTo(QuotationErrorCode.FORBIDDEN);
+        verify(quotationMapper, never()).selectById(any());
+    }
+
+    @Test
+    @DisplayName("send: 唯一锁价时点 —— 写 locked_fx_rate / lock_rate_date / valid_until")
+    void send_locksPriceAndFx() {
+        when(quotationMapper.selectById(1L)).thenReturn(quotation("APPROVED", "0.2000"));
+        when(exchangeRateService.getRate("USD", "CNY", LocalDate.of(2026, 12, 20)))
+            .thenReturn(new BigDecimal("7.200000"));
+        when(stateMachineEngine.allowedNext("QUOTATION", "APPROVED")).thenReturn(List.of("SENT"));
+        when(quotationMapper.update(any(Quotation.class), any(Wrapper.class))).thenReturn(1);
+
+        QuotationDtos.View view = service.send(1L, 1L);
+
+        ArgumentCaptor<Quotation> captor = ArgumentCaptor.forClass(Quotation.class);
+        verify(quotationMapper).update(captor.capture(), any(Wrapper.class));
+        Quotation row = captor.getValue();
+        assertThat(row.getLockedFxRate()).isEqualByComparingTo("7.200000");
+        assertThat(row.getLockRateDate()).isEqualTo(LocalDate.of(2026, 12, 20));
+        assertThat(row.getPriceLockedAt()).isNotNull();
+        assertThat(row.getValidUntil()).isBetween(LocalDateTime.now().plusDays(7).minusMinutes(1),
+                                                   LocalDateTime.now().plusDays(7).plusMinutes(1));
+        assertThat(view.quotationStatus()).isEqualTo("SENT");
+    }
+
+    @Test
+    @DisplayName("send: 同币种直接写 1，不查汇率表")
+    void send_sameCurrency_writesRateOne() {
+        Quotation row = quotation("APPROVED", "0.2000");
+        row.setFxTo("USD");
+        when(quotationMapper.selectById(1L)).thenReturn(row);
+        when(stateMachineEngine.allowedNext("QUOTATION", "APPROVED")).thenReturn(List.of("SENT"));
+        when(quotationMapper.update(any(Quotation.class), any(Wrapper.class))).thenReturn(1);
+
+        service.send(1L, 1L);
+
+        verify(exchangeRateService, never()).getRate(any(), any(), any());
+        ArgumentCaptor<Quotation> captor = ArgumentCaptor.forClass(Quotation.class);
+        verify(quotationMapper).update(captor.capture(), any(Wrapper.class));
+        assertThat(captor.getValue().getLockedFxRate()).isEqualByComparingTo("1");
+    }
+
+    @Test
+    @DisplayName("send: 缺汇率 ⇒ 422 且不发送")
+    void send_missingRate_rejected() {
+        when(quotationMapper.selectById(1L)).thenReturn(quotation("APPROVED", "0.2000"));
+        when(exchangeRateService.getRate(eq("USD"), eq("CNY"), any()))
+            .thenThrow(new FinanceException(FinanceErrorCode.RATE_UNAVAILABLE));
+
+        assertThatThrownBy(() -> service.send(1L, 1L))
+            .isInstanceOf(QuotationException.class)
+            .extracting(e -> ((QuotationException) e).getErrorCode())
+            .isEqualTo(QuotationErrorCode.FX_RATE_MISSING);
+        verify(quotationMapper, never()).update(any(Quotation.class), any(Wrapper.class));
+    }
+
+    private static Inquiry inquiry() {
+        Inquiry inq = new Inquiry();
+        inq.setId(7L);
+        inq.setTenantId(1L);
+        inq.setCustomerId(9L);
+        inq.setType("SEA");
+        inq.setOriginPort("SHA");
+        inq.setDestPort("LAX");
+        inq.setContainerType("40HC");
+        inq.setContainerQty(2);
+        inq.setTotalQty(BigDecimal.TEN);
+        inq.setTotalWeightKg(BigDecimal.valueOf(1000));
+        inq.setTotalVolumeCbm(BigDecimal.TEN);
+        inq.setEtd(LocalDate.of(2026, 12, 20));
+        return inq;
+    }
+
+    private static Quotation quotation(String status, String margin) {
+        Quotation q = new Quotation();
+        q.setId(1L);
+        q.setTenantId(1L);
+        q.setCustomerId(9L);
+        q.setInquiryId(7L);
+        q.setQuotationNo("QT-20261201-000001");
+        q.setQuotationStatus(status);
+        q.setApprovalStatus(status);
+        q.setGrossMarginPct(new BigDecimal(margin));
+        q.setCurrencyCode("USD");
+        q.setFxFrom("USD");
+        q.setFxTo("CNY");
+        q.setEtd(LocalDate.of(2026, 12, 20));
+        q.setValidDays(7);
+        return q;
+    }
+}

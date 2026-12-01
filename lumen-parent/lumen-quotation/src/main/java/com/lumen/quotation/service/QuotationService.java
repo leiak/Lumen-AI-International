@@ -1,0 +1,39 @@
+package com.lumen.quotation.service;
+
+import com.lumen.quotation.dto.QuotationDtos;
+
+import java.util.List;
+
+/** 报价单服务. */
+public interface QuotationService {
+
+    QuotationDtos.View createDraft(Long tenantId, Long salesId, QuotationDtos.CreateDraftRequest request);
+
+    QuotationDtos.View submit(Long tenantId, Long quotationId);
+
+    QuotationDtos.View approve(Long tenantId, Long quotationId, Long approverId, String role);
+
+    QuotationDtos.View rejectBySupervisor(Long tenantId, Long quotationId, Long approverId,
+                                          String role, QuotationDtos.RejectRequest request);
+
+    /** 唯一锁价时点：锁汇率、锁有效期、发事件. */
+    QuotationDtos.View send(Long tenantId, Long quotationId);
+
+    QuotationDtos.View withdraw(Long tenantId, Long quotationId);
+
+    QuotationDtos.View get(Long tenantId, Long quotationId);
+
+    List<QuotationDtos.View> list(Long tenantId, String status, Long customerId);
+
+    QuotationDtos.View markViewed(Long tenantId, Long quotationId, Long customerId);
+
+    QuotationDtos.View accept(Long tenantId, Long quotationId, Long customerId);
+
+    QuotationDtos.View rejectByCustomer(Long tenantId, Long quotationId, Long customerId, String reason);
+
+    /** SLA 扫描/过期采纳使用. */
+    void expire(Long tenantId, Long quotationId);
+
+    /** 转委托 listener 回填幂等键. */
+    void markConverted(Long tenantId, Long quotationId, Long orderId);
+}
