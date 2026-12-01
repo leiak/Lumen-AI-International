@@ -1,6 +1,7 @@
 package com.lumen.quotation.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.lumen.extension.outbox.EventBus;
 import com.lumen.extension.state.StateMachineEngine;
 import com.lumen.numbering.service.NumberGenerator;
@@ -9,6 +10,9 @@ import com.lumen.quotation.QuotationException;
 import com.lumen.quotation.dto.InquiryDtos;
 import com.lumen.quotation.entity.Inquiry;
 import com.lumen.quotation.entity.InquiryCargo;
+import com.lumen.quotation.event.InquiryAcceptedEvent;
+import com.lumen.quotation.event.InquiryAssignedEvent;
+import com.lumen.quotation.event.InquiryExpiredEvent;
 import com.lumen.quotation.mapper.InquiryCargoMapper;
 import com.lumen.quotation.mapper.InquiryMapper;
 import com.lumen.quotation.service.InquiryService;
@@ -140,46 +144,108 @@ public class InquiryServiceImpl implements InquiryService {
         return inquiryMapper.selectList(q).stream().map(this::toView).toList();
     }
 
-    // ---- 以下状态流转由 Task 3 按 RED→GREEN 补齐 ----
+    // ---- 状态流转: 合法性以 t_state_transition 为准，写操作一律 CAS ----
 
     @Override
     public void assign(Long tenantId, Long inquiryId, Long salesId) {
-        throw new UnsupportedOperationException("Task 3");
+        Inquiry row = require(tenantId, inquiryId);
+        LocalDateTime now = LocalDateTime.now();
+        long hours = Boolean.TRUE.equals(row.getUrgentFlag()) ? SLA_URGENT_HOURS : SLA_NORMAL_HOURS;
+        transition(row, PENDING_ASSIGN, ASSIGNED, r -> {
+            r.setAssignedSalesId(salesId);
+            r.setAssignedAt(now);
+            r.setSlaDueAt(now.plusHours(hours));
+        });
+        eventBus.publish(new InquiryAssignedEvent(tenantId, inquiryId, salesId, row.getSlaDueAt()));
     }
 
     @Override
     public void accept(Long tenantId, Long inquiryId) {
-        throw new UnsupportedOperationException("Task 3");
+        Inquiry row = require(tenantId, inquiryId);
+        Long salesId = row.getAssignedSalesId();
+        transition(row, ASSIGNED, QUOTING, r -> {});
+        eventBus.publish(new InquiryAcceptedEvent(tenantId, inquiryId, salesId));
     }
 
     @Override
-    public void forward(Long tenantId, Long inquiryId) {
-        throw new UnsupportedOperationException("Task 3");
+    public void forward(Long tenantId, Long inquiryId, String actorRole) {
+        if (!"order_supervisor".equals(actorRole)) {
+            throw new QuotationException(QuotationErrorCode.FORBIDDEN, "只有主管可转派询价");
+        }
+        Inquiry row = require(tenantId, inquiryId);
+        transition(row, ASSIGNED, PENDING_ASSIGN, r -> {
+            r.setAssignedSalesId(null);
+            r.setAssignedAt(null);
+        });
     }
 
     @Override
     public void withdraw(Long tenantId, Long inquiryId) {
-        throw new UnsupportedOperationException("Task 3");
+        Inquiry row = require(tenantId, inquiryId);
+        transition(row, PENDING_ASSIGN, WITHDRAWN, r -> {});
     }
 
     @Override
     public void markQuoted(Long tenantId, Long inquiryId, Long quotationId) {
-        throw new UnsupportedOperationException("Task 3");
+        Inquiry row = require(tenantId, inquiryId);
+        transition(row, QUOTING, QUOTED, r -> {
+            if (r.getRespondedAt() == null) r.setRespondedAt(LocalDateTime.now());
+        });
     }
 
     @Override
     public void acceptQuotation(Long tenantId, Long inquiryId, Long quotationId) {
-        throw new UnsupportedOperationException("Task 3");
+        Inquiry row = require(tenantId, inquiryId);
+        transition(row, QUOTED, ACCEPTED, r -> r.setAcceptedQuotationId(quotationId));
     }
 
     @Override
     public void reject(Long tenantId, Long inquiryId) {
-        throw new UnsupportedOperationException("Task 3");
+        Inquiry row = require(tenantId, inquiryId);
+        transition(row, QUOTED, REJECTED, r -> {});
     }
 
     @Override
     public void expire(Long tenantId, Long inquiryId) {
-        throw new UnsupportedOperationException("Task 3");
+        Inquiry row = require(tenantId, inquiryId);
+        String from = row.getInquiryStatus();
+        if (!QUOTING.equals(from) && !QUOTED.equals(from)) {
+            throw new QuotationException(QuotationErrorCode.STATE_TRANSITION_INVALID);
+        }
+        long overdue = 0L;
+        if (row.getSlaDueAt() != null) {
+            overdue = Math.max(0L, java.time.Duration.between(row.getSlaDueAt(), LocalDateTime.now()).toMinutes());
+        }
+        transition(row, from, EXPIRED, r -> {});
+        eventBus.publish(new InquiryExpiredEvent(tenantId, inquiryId, overdue));
+    }
+
+    private Inquiry require(Long tenantId, Long inquiryId) {
+        Inquiry row = inquiryMapper.selectById(inquiryId);
+        if (row == null || !Objects.equals(row.getTenantId(), tenantId)) {
+            throw new QuotationException(QuotationErrorCode.INQUIRY_NOT_FOUND);
+        }
+        return row;
+    }
+
+    private void transition(Inquiry row, String from, String to, java.util.function.Consumer<Inquiry> mutate) {
+        if (!from.equals(row.getInquiryStatus())) {
+            throw new QuotationException(QuotationErrorCode.STATE_TRANSITION_INVALID,
+                String.format("期望状态 %s，实际 %s", from, row.getInquiryStatus()));
+        }
+        if (!stateMachineEngine.allowedNext(SM_INQUIRY, from).contains(to)) {
+            throw new QuotationException(QuotationErrorCode.STATE_TRANSITION_INVALID,
+                String.format("状态机 %s 不允许 %s → %s", SM_INQUIRY, from, to));
+        }
+        mutate.accept(row);
+        row.setInquiryStatus(to);
+        var wrapper = new LambdaUpdateWrapper<Inquiry>()
+            .eq(Inquiry::getId, row.getId())
+            .eq(Inquiry::getInquiryStatus, from);
+        int updated = inquiryMapper.update(row, wrapper);
+        if (updated == 0) {
+            throw new QuotationException(QuotationErrorCode.STATE_TRANSITION_INVALID, "并发冲突，状态已被他人修改");
+        }
     }
 
     private InquiryDtos.View toView(Inquiry row) {

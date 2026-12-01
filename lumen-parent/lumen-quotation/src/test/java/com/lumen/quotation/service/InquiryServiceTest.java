@@ -1,11 +1,15 @@
 package com.lumen.quotation.service;
 
+import com.baomidou.mybatisplus.core.conditions.Wrapper;
+import com.lumen.extension.outbox.EventBus;
+import com.lumen.extension.state.StateMachineEngine;
 import com.lumen.numbering.service.NumberGenerator;
 import com.lumen.quotation.QuotationErrorCode;
 import com.lumen.quotation.QuotationException;
 import com.lumen.quotation.dto.InquiryDtos;
 import com.lumen.quotation.entity.Inquiry;
 import com.lumen.quotation.entity.InquiryCargo;
+import com.lumen.quotation.event.InquiryAssignedEvent;
 import com.lumen.quotation.mapper.InquiryCargoMapper;
 import com.lumen.quotation.mapper.InquiryMapper;
 import com.lumen.quotation.service.impl.InquiryServiceImpl;
@@ -26,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -37,6 +42,8 @@ class InquiryServiceTest {
     @Mock private InquiryMapper inquiryMapper;
     @Mock private InquiryCargoMapper cargoMapper;
     @Mock private NumberGenerator numberGenerator;
+    @Mock private StateMachineEngine stateMachineEngine;
+    @Mock private EventBus eventBus;
     @InjectMocks private InquiryServiceImpl service;
 
     @Test
@@ -108,6 +115,86 @@ class InquiryServiceTest {
             .isInstanceOf(QuotationException.class)
             .extracting(e -> ((QuotationException) e).getErrorCode())
             .isEqualTo(QuotationErrorCode.PARAM_INVALID);
+    }
+
+    // ---------------- Task 3: 状态流转 ----------------
+
+    @Test
+    @DisplayName("assign: 写销售 + SLA，转 ASSIGNED 并发 inquiry.assigned")
+    void assign_setsSalesAndSla() {
+        when(inquiryMapper.selectById(1L)).thenReturn(row("PENDING_ASSIGN"));
+        when(stateMachineEngine.allowedNext("INQUIRY", "PENDING_ASSIGN"))
+            .thenReturn(List.of("ASSIGNED", "WITHDRAWN"));
+        when(inquiryMapper.update(any(Inquiry.class), any(Wrapper.class))).thenReturn(1);
+
+        service.assign(1L, 1L, 42L);
+
+        ArgumentCaptor<Inquiry> captor = ArgumentCaptor.forClass(Inquiry.class);
+        verify(inquiryMapper).update(captor.capture(), any(Wrapper.class));
+        assertThat(captor.getValue().getInquiryStatus()).isEqualTo("ASSIGNED");
+        assertThat(captor.getValue().getAssignedSalesId()).isEqualTo(42L);
+        assertThat(captor.getValue().getSlaDueAt()).isNotNull();
+        ArgumentCaptor<com.lumen.extension.outbox.DomainEvent> ev =
+            ArgumentCaptor.forClass(com.lumen.extension.outbox.DomainEvent.class);
+        verify(eventBus).publish(ev.capture());
+        assertThat(ev.getValue()).isInstanceOf(InquiryAssignedEvent.class);
+        assertThat(ev.getValue().eventType()).isEqualTo("inquiry.assigned");
+    }
+
+    @Test
+    @DisplayName("accept: 非 ASSIGNED 态 ⇒ 409，不写库")
+    void accept_requiresAssigned() {
+        when(inquiryMapper.selectById(1L)).thenReturn(row("PENDING_ASSIGN"));
+
+        assertThatThrownBy(() -> service.accept(1L, 1L))
+            .isInstanceOf(QuotationException.class)
+            .extracting(e -> ((QuotationException) e).getErrorCode())
+            .isEqualTo(QuotationErrorCode.STATE_TRANSITION_INVALID);
+        verify(inquiryMapper, never()).update(any(Inquiry.class), any(Wrapper.class));
+    }
+
+    @Test
+    @DisplayName("forward: 非主管 ⇒ 403")
+    void forward_requiresSupervisor() {
+        assertThatThrownBy(() -> service.forward(1L, 1L, "order_sales"))
+            .isInstanceOf(QuotationException.class)
+            .extracting(e -> ((QuotationException) e).getErrorCode())
+            .isEqualTo(QuotationErrorCode.FORBIDDEN);
+        verify(inquiryMapper, never()).update(any(Inquiry.class), any(Wrapper.class));
+    }
+
+    @Test
+    @DisplayName("withdraw: QUOTED 态不允许撤回 ⇒ 409")
+    void withdraw_blockedWhenQuoted() {
+        when(inquiryMapper.selectById(1L)).thenReturn(row("QUOTED"));
+
+        assertThatThrownBy(() -> service.withdraw(1L, 1L))
+            .isInstanceOf(QuotationException.class)
+            .extracting(e -> ((QuotationException) e).getErrorCode())
+            .isEqualTo(QuotationErrorCode.STATE_TRANSITION_INVALID);
+    }
+
+    @Test
+    @DisplayName("CAS rowsAffected=0 ⇒ 409，不静默成功")
+    void illegalTransition_returns409() {
+        when(inquiryMapper.selectById(1L)).thenReturn(row("PENDING_ASSIGN"));
+        when(stateMachineEngine.allowedNext("INQUIRY", "PENDING_ASSIGN"))
+            .thenReturn(List.of("ASSIGNED"));
+        when(inquiryMapper.update(any(Inquiry.class), any(Wrapper.class))).thenReturn(0);
+
+        assertThatThrownBy(() -> service.assign(1L, 1L, 42L))
+            .isInstanceOf(QuotationException.class)
+            .extracting(e -> ((QuotationException) e).getErrorCode())
+            .isEqualTo(QuotationErrorCode.STATE_TRANSITION_INVALID);
+    }
+
+    private static Inquiry row(String status) {
+        Inquiry row = new Inquiry();
+        row.setId(1L);
+        row.setTenantId(1L);
+        row.setInquiryNo("INQ-20261201-000001");
+        row.setInquiryStatus(status);
+        return row;
     }
 
     private static InquiryDtos.CreateRequest request(List<InquiryDtos.CargoRequest> cargo) {

@@ -20,8 +20,8 @@ public interface InquiryService {
     /** 销售接受 → QUOTING. */
     void accept(Long tenantId, Long inquiryId);
 
-    /** 转派 → PENDING_ASSIGN. */
-    void forward(Long tenantId, Long inquiryId);
+    /** 转派 → PENDING_ASSIGN；只有主管可转派。 */
+    void forward(Long tenantId, Long inquiryId, String actorRole);
 
     /** 撤回 → WITHDRAWN. */
     void withdraw(Long tenantId, Long inquiryId);
