@@ -50,5 +50,21 @@ public record CreateOrderRequest(
         @Size(max = 3) String settlementCurrency,
         @Size(max = 1000) String remark,
         @Valid List<CargoRequest> cargo,
-        @Valid List<ServiceItemRequest> serviceItems
-) {}
+        @Valid List<ServiceItemRequest> serviceItems,
+        // 4.13: 报价转委托时写入来源；普通建单为 null
+        String sourceType,
+        Long sourceId
+) {
+    /** 兼容既有调用方：不传来源时按手工建单处理. */
+    public CreateOrderRequest(Long customerId, String businessType, String tradeDirection,
+            String incoterms, String serviceType, String originAddress, String destAddress,
+            LocalDate cargoReadyDate, LocalDate etd, LocalDate eta, Integer containerQty,
+            String containerTypeCode, String marksAndNos, String cargoDescription,
+            Boolean isOversized, String temperatureRange, String settlementCurrency,
+            String remark, List<CargoRequest> cargo, List<ServiceItemRequest> serviceItems) {
+        this(customerId, businessType, tradeDirection, incoterms, serviceType, originAddress,
+            destAddress, cargoReadyDate, etd, eta, containerQty, containerTypeCode, marksAndNos,
+            cargoDescription, isOversized, temperatureRange, settlementCurrency, remark,
+            cargo, serviceItems, null, null);
+    }
+}

@@ -463,6 +463,8 @@ public class OrderServiceImpl implements OrderService {
             throw new OrderException(OrderErrorCode.CUSTOMER_NOT_FOUND, "缺少客户身份");
         }
         order.setCustomerId(effectiveCustomerId);
+        order.setSourceType(request.sourceType());
+        order.setSourceId(request.sourceId());
         applyHeader(order, request);
         applyCreateDefaults(order, request);
         order.setOrderNo(numberGenerator.generate(OrderConstants.NUMBER_RULE_CODE));
@@ -840,7 +842,7 @@ public class OrderServiceImpl implements OrderService {
             row.setSupplierId(r.supplierId());
             row.setCostAmount(opt(r.costAmount(), SCALE_2, "cost_amount"));
             row.setIsMandatory(Boolean.TRUE.equals(r.isMandatory()) ? 1 : 0);
-            row.setSource(OrderConstants.SRC_MANUAL);
+            row.setSource(r.source() == null ? OrderConstants.SRC_MANUAL : r.source());
             row.setRemark(r.remark());
             serviceItemMapper.insert(row);
         }

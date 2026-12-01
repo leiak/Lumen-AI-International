@@ -44,6 +44,10 @@ import java.time.LocalDateTime;
 public class Order extends BaseEntity {
 
     private String orderNo;
+    /** 4.13: 来源类型 QUOTATION / 手工建单为 null. */
+    private String sourceType;
+    /** 4.13: 来源单据 id（报价单 id）. */
+    private Long sourceId;
     private String businessType;
     /** wms_customer.id —— 无 FK。 */
     private Long customerId;
