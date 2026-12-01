@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.lumen.cs.dto.EscalationDtos.SlaEventDto;
 import com.lumen.cs.entity.SlaEvent;
 import com.lumen.cs.mapper.SlaEventMapper;
+import com.lumen.cs.service.SlaEventLevels;
 import com.lumen.cs.service.SlaEventService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -81,6 +82,11 @@ public class SlaEventServiceImpl implements SlaEventService {
                 .orderByDesc(SlaEvent::getOccurredAt)
                 .last("LIMIT 1"));
         return row == null ? null : toDto(row);
+    }
+
+    @Override
+    public String getHighestLevel(Long tenantId, Long exceptionId) {
+        return SlaEventLevels.highestFromEvents(listByException(tenantId, exceptionId));
     }
 
     private SlaEventDto toDto(SlaEvent row) {

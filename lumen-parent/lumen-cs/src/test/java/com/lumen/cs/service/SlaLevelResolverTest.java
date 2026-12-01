@@ -93,6 +93,27 @@ class SlaLevelResolverTest {
         assertThat(resolver.pickUserForLevel(1L, "L3", null)).isEqualTo("system_1_L3");
     }
 
+    @Test
+    @DisplayName("resolveLevel: 普通客服 + 历史已达 L3 → L3（4.12 产品口径）")
+    void resolveLevel_plainHandler_withAchievedL3_returnsL3() {
+        assertThat(resolver.resolveLevel("客服Alice", List.of(), "L3")).isEqualTo("L3");
+    }
+
+    @Test
+    @DisplayName("resolveLevel: 主管 handler + 历史 L2 → 仍 L2（不抬高也不回落）")
+    void resolveLevel_supervisor_withAchievedL2_returnsL2() {
+        List<CsHandlerUser> handlers = List.of(handler(1L, "alice", "cs_supervisor"));
+        assertThat(resolver.resolveLevel("alice", handlers, "L2")).isEqualTo("L2");
+    }
+
+    @Test
+    @DisplayName("resolveLevel: 旧两参重载仍按 handler 判定（兼容 4.11）")
+    void resolveLevel_twoParam_overload_stillWorks() {
+        List<CsHandlerUser> handlers = List.of(handler(1L, "alice", "cs_supervisor"));
+        assertThat(resolver.resolveLevel("alice", handlers)).isEqualTo("L2");
+        assertThat(resolver.resolveLevel("客服Alice", handlers)).isEqualTo("L1");
+    }
+
     private static CsHandlerUser handler(Long userId, String username, String roleCode) {
         CsHandlerUser h = new CsHandlerUser();
         h.setUserId(userId);

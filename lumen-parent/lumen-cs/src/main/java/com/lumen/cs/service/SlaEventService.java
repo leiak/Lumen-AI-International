@@ -37,4 +37,13 @@ public interface SlaEventService {
 
     /** 获取该 exception 最新一次 L1_RESPONDED 事件; 没有则返回 {@code null}. */
     SlaEventDto getLatestResponse(Long tenantId, Long exceptionId);
+
+    /**
+     * 该工单 ESCALATED 历史里已达的最高层（Iteration 4.12）.
+     *
+     * <p>取所有未软删 ESCALATED 事件的 {@code currentLevel} 与 payload 里的 {@code toLevel}
+     * 的并集最大值；没有历史 / 数据全脏时返回 {@code L1}。
+     * <b>只读、不抛异常</b>（脏 payload 被忽略，不能阻断整轮扫描）。
+     */
+    String getHighestLevel(Long tenantId, Long exceptionId);
 }

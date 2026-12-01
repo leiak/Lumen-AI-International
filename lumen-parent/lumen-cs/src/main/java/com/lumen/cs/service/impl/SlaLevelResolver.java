@@ -14,7 +14,8 @@ import java.util.List;
  * <ol>
  *   <li>{@link #loadHandlers(long)} —— 一次 join 查询拿到该租户承担 cs_* 角色的用户（无 N+1），
  *       结果在一次扫描内复用；</li>
- *   <li>{@link #resolveLevel(String, List)} —— 字符串启发式 → 角色查询 → L1；</li>
+ *   <li>{@link #resolveLevel(String, List)} —— 字符串启发式 → 角色查询 → L1；
+ *       4.12 起三参重载再与历史已达最高层取大（见 {@link #resolveLevel(String, List, String)}）；</li>
  *   <li>{@link #pickUserForLevel(long, String, List)} —— 选该层的真实处理人，
  *       没有真人时兜底 {@code system_{tenantId}_{level}}（存量行为不变）。</li>
  * </ol>
@@ -50,6 +51,26 @@ public class SlaLevelResolver {
      * @param handlers 该租户的 cs 处理人；可为 {@code null} / 空（查不到角色时）
      */
     public String resolveLevel(String handlerUsername, List<CsHandlerUser> handlers) {
+        return resolveLevel(handlerUsername, handlers, SlaLevels.L1);
+    }
+
+    /**
+     * handler → 层级，再与该工单<b>历史已达最高层</b>取大（Iteration 4.12 产品口径）.
+     *
+     * <p>低阶客服接手已升级工单时，{@code handler} 会回落成普通用户名，
+     * 但历史最高层保证层级不回落 ⇒ 不会因为 {@code UNIQUE KEY} 抑制重复升级而把链卡死。
+     * 计时起点不受影响（不因换人重置）。
+     *
+     * @param achievedLevel 历史已达最高层（{@code SlaEventService#getHighestLevel} 或
+     *                      {@code SlaEventLevels#highestFromEvents} 的结果）；null 按 L1 处理
+     */
+    public String resolveLevel(String handlerUsername, List<CsHandlerUser> handlers,
+                               String achievedLevel) {
+        String handlerLevel = resolveFromHandler(handlerUsername, handlers);
+        return SlaLevels.highest(handlerLevel, achievedLevel);
+    }
+
+    private String resolveFromHandler(String handlerUsername, List<CsHandlerUser> handlers) {
         if (handlerUsername == null || handlerUsername.isBlank()) {
             return SlaLevels.L1;
         }

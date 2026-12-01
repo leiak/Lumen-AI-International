@@ -130,6 +130,26 @@ class SlaEventServiceTest {
         assertThat(result.occurredAt()).isEqualTo(LocalDateTime.of(2026, 10, 15, 11, 30));
     }
 
+    @Test
+    @DisplayName("getHighestLevel: 从 ESCALATED 历史的 toLevel 取到 L3")
+    void getHighestLevel_readsEscalatedHistory_andPicksToLevelL3() {
+        SlaEvent e1 = eventRow(1L, 1L, 100L, "ESCALATED", "L1", "HIGH",
+            LocalDateTime.of(2026, 12, 1, 9, 0), "{\"toLevel\":\"L2\"}");
+        SlaEvent e2 = eventRow(2L, 1L, 100L, "ESCALATED", "L2", "HIGH",
+            LocalDateTime.of(2026, 12, 1, 10, 0), "{\"toLevel\":\"L3\"}");
+        when(mapper.selectList(any())).thenReturn(List.of(e1, e2));
+
+        assertThat(service.getHighestLevel(1L, 100L)).isEqualTo("L3");
+    }
+
+    @Test
+    @DisplayName("getHighestLevel: 无事件 → L1")
+    void getHighestLevel_noEvents_returnsL1() {
+        when(mapper.selectList(any())).thenReturn(List.of());
+
+        assertThat(service.getHighestLevel(1L, 100L)).isEqualTo("L1");
+    }
+
     private static SlaEvent eventRow(long id, long tenantId, long exceptionId,
                                      String eventType, String level, String severity,
                                      LocalDateTime occurredAt, String payload) {
