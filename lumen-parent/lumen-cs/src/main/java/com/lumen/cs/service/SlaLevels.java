@@ -98,4 +98,42 @@ public final class SlaLevels {
         }
         return null;
     }
+
+    /**
+     * 两个层级取大（Iteration 4.12）—— 全仓唯一的层级取大实现.
+     *
+     * <p>{@code null} 与未知字符串一律按 {@link #L1} 处理；
+     * 比较顺序固定为 {@code L1 < L2 < L3}。
+     */
+    public static String highest(String a, String b) {
+        String left = isKnown(a) ? a : L1;
+        String right = isKnown(b) ? b : L1;
+        return rank(left) >= rank(right) ? left : right;
+    }
+
+    /** 可变参版本：空参数 / null 数组都返回 {@link #L1}. */
+    public static String highest(String... levels) {
+        String best = L1;
+        if (levels == null) {
+            return best;
+        }
+        for (String level : levels) {
+            best = highest(best, level);
+        }
+        return best;
+    }
+
+    private static int rank(String level) {
+        if (L3.equals(level)) {
+            return 3;
+        }
+        if (L2.equals(level)) {
+            return 2;
+        }
+        return 1;
+    }
+
+    private static boolean isKnown(String level) {
+        return L1.equals(level) || L2.equals(level) || L3.equals(level);
+    }
 }

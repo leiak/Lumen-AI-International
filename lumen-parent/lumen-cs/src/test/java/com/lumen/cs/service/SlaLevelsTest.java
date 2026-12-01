@@ -67,4 +67,32 @@ class SlaLevelsTest {
         assertThat(SlaLevels.tierOfRole("cs_manager")).isEqualTo("L3");
         assertThat(SlaLevels.tierOfRole("customer_service")).isNull();
     }
+
+    @Test
+    @DisplayName("highest: L2 与 L3 取 L3")
+    void highest_L2_L3_isL3() {
+        assertThat(SlaLevels.highest("L2", "L3")).isEqualTo("L3");
+        assertThat(SlaLevels.highest("L3", "L2")).isEqualTo("L3");
+    }
+
+    @Test
+    @DisplayName("highest: null 按 L1 处理")
+    void highest_null_treatedAsL1() {
+        assertThat(SlaLevels.highest((String) null, null)).isEqualTo("L1");
+        assertThat(SlaLevels.highest(null, "L2")).isEqualTo("L2");
+    }
+
+    @Test
+    @DisplayName("highest: 未知层级按 L1 处理")
+    void highest_unknown_treatedAsL1() {
+        assertThat(SlaLevels.highest("L9", "L2")).isEqualTo("L2");
+        assertThat(SlaLevels.highest("L9", "L9")).isEqualTo("L1");
+    }
+
+    @Test
+    @DisplayName("highest: 可变参取最大")
+    void highest_varargs_picksMax() {
+        assertThat(SlaLevels.highest("L1", "L2", "L1", "L3", "L1")).isEqualTo("L3");
+        assertThat(SlaLevels.highest()).isEqualTo("L1");
+    }
 }
