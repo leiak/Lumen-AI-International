@@ -42,6 +42,12 @@
             <artifactId>lumen-order</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- 门户身份提取: PortalIdentity (customerId 只能从 JWT 取) -->
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-customer</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <dependency>
             <groupId>com.baomidou</groupId>
             <artifactId>mybatis-plus-spring-boot3-starter</artifactId>
