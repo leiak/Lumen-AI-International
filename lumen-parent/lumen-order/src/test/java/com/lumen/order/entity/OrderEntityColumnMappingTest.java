@@ -73,7 +73,7 @@ class OrderEntityColumnMappingTest {
     }
 
     @Test
-    @DisplayName("t_order_service_item 实体推导的列名与 V42 列清单快照一致")
+    @DisplayName("t_order_service_item 实体推导的列名与 V42 + V47 列清单快照一致")
     void orderServiceItemColumnsMatchV42() {
         assertThat(columnsOf(OrderServiceItem.class)).containsExactlyInAnyOrder(
                 "id",
@@ -82,7 +82,7 @@ class OrderEntityColumnMappingTest {
                 "fee_type", "fee_name", "fee_category", "calc_basis",
                 "qty", "unit_price", "amount", "currency_code",
                 "supplier_id", "cost_amount", "locked_amount",
-                "is_locked", "is_mandatory", "source", "remark");
+                "is_locked", "is_mandatory", "source", "source_quotation_item_id", "remark");
     }
 
     /**

@@ -38,13 +38,23 @@ public record ServiceItemRequest(
         Boolean isMandatory,
         @Size(max = 500) String remark,
         // 4.13: 报价转委托时标 QUOTATION；手工建单为 null
-        String source
+        String source,
+        // 4.13 遗留收口: 来源报价费用项 id
+        Long sourceQuotationItemId
 ) {
     /** 兼容既有调用方. */
     public ServiceItemRequest(String feeType, String feeName, String feeCategory, String calcBasis,
             Double qty, Double unitPrice, Double amount, String currencyCode, Long supplierId,
             Double costAmount, Boolean isMandatory, String remark) {
         this(feeType, feeName, feeCategory, calcBasis, qty, unitPrice, amount, currencyCode,
-            supplierId, costAmount, isMandatory, remark, null);
+            supplierId, costAmount, isMandatory, remark, null, null);
+    }
+
+    /** 兼容 4.13 首版（有 source、无 sourceQuotationItemId）的调用方. */
+    public ServiceItemRequest(String feeType, String feeName, String feeCategory, String calcBasis,
+            Double qty, Double unitPrice, Double amount, String currencyCode, Long supplierId,
+            Double costAmount, Boolean isMandatory, String remark, String source) {
+        this(feeType, feeName, feeCategory, calcBasis, qty, unitPrice, amount, currencyCode,
+            supplierId, costAmount, isMandatory, remark, source, null);
     }
 }

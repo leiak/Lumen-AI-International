@@ -59,4 +59,8 @@ public class Quotation extends BaseEntity {
     private LocalDateTime expiresAt;
     private LocalDateTime convertedAt;
     private Long convertedOrderId;
+    /** 4.13 遗留收口：send 时占用的授信额；撤回/过期释放，转委托固化. */
+    private BigDecimal creditHoldAmount;
+    /** 4.13 遗留收口：未锁定报价的试算汇率（send 后以 locked_fx_rate 为准）. */
+    private BigDecimal quoteFxRate;
 }

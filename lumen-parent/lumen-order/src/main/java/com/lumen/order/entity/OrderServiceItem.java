@@ -53,5 +53,7 @@ public class OrderServiceItem extends BaseEntity {
     private Integer isLocked;
     private Integer isMandatory;
     private String source;
+    /** 4.13 遗留收口：来源报价费用项 id. */
+    private Long sourceQuotationItemId;
     private String remark;
 }
