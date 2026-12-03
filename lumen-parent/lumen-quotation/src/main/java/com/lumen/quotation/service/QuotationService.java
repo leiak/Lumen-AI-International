@@ -42,4 +42,7 @@ public interface QuotationService {
 
     /** 转委托 listener 回填幂等键. */
     void markConverted(Long tenantId, Long quotationId, Long orderId);
+
+    /** 汇率变动时重算未锁定报价（已发送报价不动），返回重算条数. */
+    int recalculateByCurrency(String fromCurrency, String toCurrency);
 }

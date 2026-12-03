@@ -1,10 +1,12 @@
 package com.lumen.finance;
 
+import com.lumen.extension.outbox.EventBus;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration;
 import org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 
 /**
@@ -67,6 +69,12 @@ import org.springframework.context.annotation.ComponentScan;
 @ComponentScan(basePackages = {"com.lumen.finance", "com.lumen.common", "com.lumen.extension.state"})
 @MapperScan(basePackages = {"com.lumen.finance.mapper", "com.lumen.common.audit", "com.lumen.extension.state"})
 public class FinanceTestApplication {
+
+    /** 测试上下文没有开启 @EnableExtension；为汇率变动事件提供一个 no-op 发布器. */
+    @Bean
+    EventBus noopEventBus() {
+        return event -> { };
+    }
 
     public static void main(String[] args) {
         SpringApplication.run(FinanceTestApplication.class, args);

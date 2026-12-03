@@ -3,6 +3,7 @@ package com.lumen.quotation.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.lumen.extension.outbox.EventBus;
+import com.lumen.common.tenant.TenantContext;
 import com.lumen.extension.state.StateMachineEngine;
 import com.lumen.finance.exception.FinanceException;
 import com.lumen.finance.service.ExchangeRateService;
@@ -383,6 +384,66 @@ public class QuotationServiceImpl implements QuotationService {
                 throw new QuotationException(QuotationErrorCode.ALREADY_CONVERTED);
             }
         }
+    }
+
+    @Override
+    public int recalculateByCurrency(String fromCurrency, String toCurrency) {
+        if (fromCurrency == null || toCurrency == null || fromCurrency.equals(toCurrency)) return 0;
+        Long previous = TenantContext.get();
+        int changed = 0;
+        try {
+            for (Long tenantId : List.of(1L)) {
+                TenantContext.set(tenantId);
+                BigDecimal newRate;
+                try {
+                    newRate = exchangeRateService.getRate(fromCurrency, toCurrency, LocalDate.now());
+                } catch (FinanceException e) {
+                    log.warn("fx.rateChanged ignored: no rate for {}->{}", fromCurrency, toCurrency);
+                    continue;
+                }
+                if (newRate == null || newRate.signum() <= 0) continue;
+                List<Quotation> candidates = quotationMapper.selectList(new LambdaQueryWrapper<Quotation>()
+                    .eq(Quotation::getTenantId, tenantId)
+                    .eq(Quotation::getFxFrom, fromCurrency)
+                    .eq(Quotation::getFxTo, toCurrency)
+                    .in(Quotation::getQuotationStatus, DRAFT, PENDING_APPROVAL,
+                        APPROVAL_REJECTED, APPROVED));
+                for (Quotation row : candidates) {
+                    String status = row.getQuotationStatus();
+                    if (!DRAFT.equals(status) && !PENDING_APPROVAL.equals(status)
+                        && !APPROVAL_REJECTED.equals(status) && !APPROVED.equals(status)) continue;
+                    BigDecimal old = row.getQuoteFxRate();
+                    BigDecimal factor = (old == null || old.signum() <= 0)
+                        ? newRate : newRate.divide(old, 12, java.math.RoundingMode.HALF_UP);
+                    rescaleAmounts(row, factor);
+                    row.setQuoteFxRate(newRate);
+                    int updated = quotationMapper.update(row, new LambdaUpdateWrapper<Quotation>()
+                        .eq(Quotation::getId, row.getId())
+                        .eq(Quotation::getQuotationStatus, status));
+                    if (updated > 0) changed++;
+                }
+            }
+        } finally {
+            TenantContext.clear();
+            if (previous != null) TenantContext.set(previous);
+        }
+        return changed;
+    }
+
+    private static void rescaleAmounts(Quotation row, BigDecimal factor) {
+        row.setSubtotalAmount(money(nz(row.getSubtotalAmount()).multiply(factor)));
+        row.setDiscountAmount(money(nz(row.getDiscountAmount()).multiply(factor)));
+        row.setTotalAmount(money(nz(row.getTotalAmount()).multiply(factor)));
+        row.setCostTotal(money(nz(row.getCostTotal()).multiply(factor)));
+        row.setGrossProfit(money(nz(row.getGrossProfit()).multiply(factor)));
+    }
+
+    private static BigDecimal money(BigDecimal value) {
+        return value.setScale(2, java.math.RoundingMode.HALF_UP);
+    }
+
+    private static BigDecimal nz(BigDecimal value) {
+        return value == null ? BigDecimal.ZERO : value;
     }
 
     // ---------------- internal ----------------

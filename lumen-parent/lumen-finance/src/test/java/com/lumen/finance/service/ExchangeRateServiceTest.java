@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.lumen.finance.entity.BillingExchangeRate;
 import com.lumen.finance.exception.FinanceErrorCode;
 import com.lumen.finance.exception.FinanceException;
+import com.lumen.extension.outbox.EventBus;
 import com.lumen.finance.mapper.BillingExchangeRateMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,13 +34,15 @@ import static org.mockito.Mockito.when;
 class ExchangeRateServiceTest {
 
     private BillingExchangeRateMapper mockMapper;
+    private EventBus mockEventBus;
     private ExchangeRateService service;
     private LocalDate today;
 
     @BeforeEach
     void setUp() {
         mockMapper = mock(BillingExchangeRateMapper.class);
-        service = new ExchangeRateService(mockMapper);
+        mockEventBus = mock(EventBus.class);
+        service = new ExchangeRateService(mockMapper, mockEventBus);
         today = LocalDate.of(2026, 1, 15);
     }
 
@@ -64,6 +67,16 @@ class ExchangeRateServiceTest {
             () -> service.getRate("USD", "CNY", today));
         assertEquals(FinanceErrorCode.RATE_UNAVAILABLE, ex.getErrorCode());
         assertTrue(ex.getMessage().contains("汇率数据不可用") || ex.getMessage().contains("No exchange rate found"));
+    }
+
+    @Test
+    void saveManual_publishesFxRateChanged() {
+        service.saveManual("USD", "CNY", new BigDecimal("7.5"), today, 1L);
+
+        org.mockito.ArgumentCaptor<com.lumen.extension.outbox.DomainEvent> captor =
+            org.mockito.ArgumentCaptor.forClass(com.lumen.extension.outbox.DomainEvent.class);
+        verify(mockEventBus).publish(captor.capture());
+        assertEquals("fx.rateChanged", captor.getValue().eventType());
     }
 
     @Test

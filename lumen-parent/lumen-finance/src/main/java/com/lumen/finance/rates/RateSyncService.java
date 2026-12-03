@@ -1,11 +1,14 @@
 package com.lumen.finance.rates;
 
+import com.lumen.extension.outbox.EventBus;
 import com.lumen.finance.entity.BillingExchangeRate;
+import com.lumen.finance.event.FxRateChangedEvent;
 import com.lumen.finance.mapper.BillingExchangeRateMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -31,6 +34,7 @@ public class RateSyncService {
 
     private final RateProvider rateProvider;
     private final BillingExchangeRateMapper exchangeRateMapper;
+    private final EventBus eventBus;
 
     /**
      * 每日 00:30 拉取 USD→CNY 汇率.
@@ -38,6 +42,7 @@ public class RateSyncService {
      * <p>失败时只 log error（<b>没有告警, 也没有任何监控机制</b>）, 不阻塞其他 cron.
      */
     @Scheduled(cron = "0 30 0 * * ?")
+    @Transactional
     public void syncDaily() {
         try {
             RateProvider.RateQuote quote = rateProvider.fetch("USD", "CNY", LocalDate.now());
@@ -55,6 +60,7 @@ public class RateSyncService {
      * @return 拉取到的报价 (rate + rateDate + source)
      * @throws com.lumen.finance.exception.FinanceException 当远端拉取失败时抛出 (FinanceErrorCode.RATE_SYNC_FAILED)
      */
+    @Transactional
     public RateProvider.RateQuote manualSync() {
         RateProvider.RateQuote quote = rateProvider.fetch("USD", "CNY", LocalDate.now());
         save(quote, "EXCHANGERATE_HOST");
@@ -65,6 +71,7 @@ public class RateSyncService {
      * 将报价写入 {@code t_exchange_rate}. 公开以便测试验证构造字段, 也便于后续扩展
      * 多币种对时复用 (e.g. EUR→CNY).
      */
+    @Transactional
     public void save(RateProvider.RateQuote quote, String source) {
         BillingExchangeRate record = BillingExchangeRate.builder()
             .fromCurrency("USD")
@@ -75,5 +82,6 @@ public class RateSyncService {
             .createdAt(LocalDateTime.now())
             .build();
         exchangeRateMapper.insert(record);
+        eventBus.publish(new FxRateChangedEvent(0L, "USD", "CNY", quote.rate(), quote.rateDate()));
     }
 }

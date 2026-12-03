@@ -3,6 +3,7 @@ package com.lumen.finance.rates;
 import com.lumen.finance.entity.BillingExchangeRate;
 import com.lumen.finance.exception.FinanceErrorCode;
 import com.lumen.finance.exception.FinanceException;
+import com.lumen.extension.outbox.EventBus;
 import com.lumen.finance.mapper.BillingExchangeRateMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -37,6 +38,7 @@ class RateSyncServiceTest {
 
     private RateProvider mockProvider;
     private BillingExchangeRateMapper mockMapper;
+    private EventBus mockEventBus;
     private RateSyncService service;
     private LocalDate today;
 
@@ -44,7 +46,8 @@ class RateSyncServiceTest {
     void setUp() {
         mockProvider = mock(RateProvider.class);
         mockMapper = mock(BillingExchangeRateMapper.class);
-        service = new RateSyncService(mockProvider, mockMapper);
+        mockEventBus = mock(EventBus.class);
+        service = new RateSyncService(mockProvider, mockMapper, mockEventBus);
         today = LocalDate.of(2026, 1, 15);
     }
 

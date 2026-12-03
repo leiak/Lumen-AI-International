@@ -2,11 +2,14 @@ package com.lumen.finance.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.lumen.finance.entity.BillingExchangeRate;
+import com.lumen.extension.outbox.EventBus;
+import com.lumen.finance.event.FxRateChangedEvent;
 import com.lumen.finance.exception.FinanceErrorCode;
 import com.lumen.finance.exception.FinanceException;
 import com.lumen.finance.mapper.BillingExchangeRateMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -35,6 +38,7 @@ import java.util.Optional;
 public class ExchangeRateService {
 
     private final BillingExchangeRateMapper exchangeRateMapper;
+    private final EventBus eventBus;
 
     /**
      * 取 {@code asOf} 或之前最近一条汇率 (any source), 按 rateDate desc 排序后取 1 条.
@@ -100,6 +104,7 @@ public class ExchangeRateService {
      * @param rateDate 汇率日期
      * @param operatorId 操作员 ID (留痕, 后续可写入 audit log)
      */
+    @Transactional
     public void saveManual(String from, String to, BigDecimal rate, LocalDate rateDate, Long operatorId) {
         BillingExchangeRate record = BillingExchangeRate.builder()
             .fromCurrency(from)
@@ -110,5 +115,7 @@ public class ExchangeRateService {
             .createdAt(LocalDateTime.now())
             .build();
         exchangeRateMapper.insert(record);
+        // 4.13-L4: 未锁定报价按新汇率重算（已发送/锁价报价由订阅方按状态过滤）
+        eventBus.publish(new FxRateChangedEvent(0L, from, to, rate, rateDate));
     }
 }
