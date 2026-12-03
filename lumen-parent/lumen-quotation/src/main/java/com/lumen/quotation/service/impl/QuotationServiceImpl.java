@@ -21,6 +21,7 @@ import com.lumen.quotation.mapper.InquiryMapper;
 import com.lumen.quotation.mapper.QuotationItemMapper;
 import com.lumen.quotation.mapper.QuotationMapper;
 import com.lumen.quotation.mapper.SurchargeMapper;
+import com.lumen.quotation.service.CustomerCreditService;
 import com.lumen.quotation.service.FeeRule;
 import com.lumen.quotation.service.QuotationExpiryWriter;
 import com.lumen.quotation.service.QuotationService;
@@ -71,6 +72,7 @@ public class QuotationServiceImpl implements QuotationService {
     private final StateMachineEngine stateMachineEngine;
     private final EventBus eventBus;
     private final ExchangeRateService exchangeRateService;
+    private final CustomerCreditService creditService;
     private final QuotationExpiryWriter expiryWriter;
     private final BigDecimal marginFloor;
 
@@ -84,6 +86,7 @@ public class QuotationServiceImpl implements QuotationService {
                                 StateMachineEngine stateMachineEngine,
                                 EventBus eventBus,
                                 ExchangeRateService exchangeRateService,
+                                CustomerCreditService creditService,
                                 QuotationExpiryWriter expiryWriter,
                                 @Value("${quotation.gross_margin_floor:0.08}") BigDecimal marginFloor) {
         this.quotationMapper = quotationMapper;
@@ -96,6 +99,7 @@ public class QuotationServiceImpl implements QuotationService {
         this.stateMachineEngine = stateMachineEngine;
         this.eventBus = eventBus;
         this.exchangeRateService = exchangeRateService;
+        this.creditService = creditService;
         this.expiryWriter = expiryWriter;
         this.marginFloor = marginFloor;
     }
@@ -251,6 +255,12 @@ public class QuotationServiceImpl implements QuotationService {
                 throw new QuotationException(QuotationErrorCode.FX_RATE_MISSING);
             }
         }
+        // 授信初评：与状态更新同事务，send 失败时占用自动回滚
+        boolean creditHeld = creditService.isEnabled() && row.getCustomerId() != null;
+        BigDecimal holdAmount = row.getTotalAmount() == null ? BigDecimal.ZERO : row.getTotalAmount();
+        if (creditHeld) {
+            creditService.hold(tenantId, row.getCustomerId(), holdAmount);
+        }
         LocalDateTime now = LocalDateTime.now();
         transition(row, APPROVED, SENT, r -> {
             r.setLockedFxRate(rate);
@@ -258,6 +268,7 @@ public class QuotationServiceImpl implements QuotationService {
             r.setPriceLockedAt(now);
             r.setValidUntil(now.plusDays(r.getValidDays() == null ? 7 : r.getValidDays()));
             r.setSentAt(now);
+            r.setCreditHoldAmount(creditHeld ? holdAmount : BigDecimal.ZERO);
         });
         publish(row, QuotationEvent.ISSUED, null);
         return toView(row);
@@ -272,6 +283,7 @@ public class QuotationServiceImpl implements QuotationService {
             throw new QuotationException(QuotationErrorCode.STATE_TRANSITION_INVALID);
         }
         transition(row, from, WITHDRAWN, r -> {});
+        releaseHold(row);
         publish(row, QuotationEvent.WITHDRAWN, null);
         return toView(row);
     }
@@ -334,6 +346,7 @@ public class QuotationServiceImpl implements QuotationService {
             throw new QuotationException(QuotationErrorCode.STATE_TRANSITION_INVALID);
         }
         transition(row, from, REJECTED, r -> r.setRejectedAt(LocalDateTime.now()));
+        releaseHold(row);
         publish(row, QuotationEvent.REJECTED, reason);
         return toView(row);
     }
@@ -347,6 +360,7 @@ public class QuotationServiceImpl implements QuotationService {
             throw new QuotationException(QuotationErrorCode.STATE_TRANSITION_INVALID);
         }
         transition(row, from, EXPIRED, r -> r.setExpiresAt(LocalDateTime.now()));
+        releaseHold(row);
         publish(row, QuotationEvent.EXPIRED, "SLA 扫描");
     }
 
@@ -412,6 +426,13 @@ public class QuotationServiceImpl implements QuotationService {
             .eq(Quotation::getQuotationStatus, from);
         if (quotationMapper.update(row, wrapper) == 0) {
             throw new QuotationException(QuotationErrorCode.STATE_TRANSITION_INVALID, "并发冲突");
+        }
+    }
+
+    private void releaseHold(Quotation row) {
+        if (row.getCreditHoldAmount() != null && row.getCreditHoldAmount().signum() > 0
+            && row.getCustomerId() != null) {
+            creditService.release(row.getTenantId(), row.getCustomerId(), row.getCreditHoldAmount());
         }
     }
 

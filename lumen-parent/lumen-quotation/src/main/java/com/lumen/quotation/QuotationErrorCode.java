@@ -18,7 +18,9 @@ public enum QuotationErrorCode implements ErrorCode {
     EMPTY_ITEMS(24010, "报价费用项为空", 422),
     QUOTATION_ZERO_PRICE(24011, "报价售价为 0", 422),
     RATE_NOT_FOUND(24012, "未匹配到有效运价", 422),
-    APPROVAL_REQUIRED(24013, "报价需要主管审批", 422);
+    APPROVAL_REQUIRED(24013, "报价需要主管审批", 422),
+    CREDIT_NOT_CONFIGURED(24014, "客户授信额度未配置", 422),
+    CREDIT_INSUFFICIENT(24015, "客户授信额度不足", 422);
 
     private final int code;
     private final String message;

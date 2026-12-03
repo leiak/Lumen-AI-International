@@ -15,7 +15,7 @@ import com.lumen.quotation.event.QuotationEvent;
 import com.lumen.quotation.mapper.InquiryCargoMapper;
 import com.lumen.quotation.mapper.QuotationItemMapper;
 import com.lumen.quotation.mapper.QuotationMapper;
-import com.lumen.quotation.service.QuotationService;
+import com.lumen.quotation.service.QuotationConversionFinalizer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
@@ -41,7 +41,7 @@ public class QuotationAcceptedListener {
     private final QuotationItemMapper itemMapper;
     private final InquiryCargoMapper cargoMapper;
     private final OrderService orderService;
-    private final QuotationService quotationService;
+    private final QuotationConversionFinalizer finalizer;
 
     @EventListener
     public void onAccepted(QuotationEvent.Accepted event) {
@@ -75,7 +75,7 @@ public class QuotationAcceptedListener {
 
             OrderView order = orderService.create(request);
             try {
-                quotationService.markConverted(event.getTenantId(), q.getId(), order.id());
+                finalizer.finalize(event.getTenantId(), q.getId(), order.id());
             } catch (DuplicateKeyException dup) {
                 Long existing = quotationMapper.selectById(q.getId()).getConvertedOrderId();
                 if (!Objects.equals(existing, order.id())) {

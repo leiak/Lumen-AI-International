@@ -30,6 +30,7 @@ public class QuotationExpiryWriter {
     private final QuotationMapper quotationMapper;
     private final StateMachineEngine stateMachineEngine;
     private final EventBus eventBus;
+    private final CustomerCreditService creditService;
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void expire(Long tenantId, Long quotationId) {
@@ -51,6 +52,10 @@ public class QuotationExpiryWriter {
             .eq(Quotation::getQuotationStatus, from));
         if (updated == 0) {
             throw new QuotationException(QuotationErrorCode.STATE_TRANSITION_INVALID, "并发冲突");
+        }
+        if (row.getCreditHoldAmount() != null && row.getCreditHoldAmount().signum() > 0
+            && row.getCustomerId() != null) {
+            creditService.release(tenantId, row.getCustomerId(), row.getCreditHoldAmount());
         }
         eventBus.publish(QuotationEvent.of(QuotationEvent.EXPIRED, tenantId, quotationId,
             row.getInquiryId(), row.getCustomerId(), "过期采纳"));

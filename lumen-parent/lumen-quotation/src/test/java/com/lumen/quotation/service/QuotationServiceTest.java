@@ -55,6 +55,7 @@ class QuotationServiceTest {
     @Mock private StateMachineEngine stateMachineEngine;
     @Mock private EventBus eventBus;
     @Mock private ExchangeRateService exchangeRateService;
+    @Mock private CustomerCreditService creditService;
     @Mock private QuotationExpiryWriter expiryWriter;
 
     private QuotationService service;
@@ -64,7 +65,7 @@ class QuotationServiceTest {
         QuotePipeline pipeline = new QuotePipeline(List.of(), List.of(), new DefaultAutoQuotePolicy());
         service = new QuotationServiceImpl(quotationMapper, itemMapper, baseRateMapper, surchargeMapper,
             inquiryMapper, numberGenerator, pipeline, stateMachineEngine, eventBus,
-            exchangeRateService, expiryWriter, new BigDecimal("0.08"));
+            exchangeRateService, creditService, expiryWriter, new BigDecimal("0.08"));
     }
 
     @Test
@@ -181,6 +182,56 @@ class QuotationServiceTest {
         verify(quotationMapper, never()).update(any(Quotation.class), any(Wrapper.class));
     }
 
+    @Test
+    @DisplayName("send: 授信开启时先占用额度，再锁价发送")
+    void send_creditEnabled_holds() {
+        Quotation q = quotation("APPROVED", "0.2000");
+        q.setFxTo("USD");
+        when(quotationMapper.selectById(1L)).thenReturn(q);
+        when(creditService.isEnabled()).thenReturn(true);
+        when(stateMachineEngine.allowedNext("QUOTATION", "APPROVED")).thenReturn(List.of("SENT"));
+        when(quotationMapper.update(any(Quotation.class), any(Wrapper.class))).thenReturn(1);
+
+        service.send(1L, 1L);
+
+        verify(creditService).hold(1L, 9L, new BigDecimal("100"));
+        ArgumentCaptor<Quotation> captor = ArgumentCaptor.forClass(Quotation.class);
+        verify(quotationMapper).update(captor.capture(), any(Wrapper.class));
+        assertThat(captor.getValue().getCreditHoldAmount()).isEqualByComparingTo("100");
+    }
+
+    @Test
+    @DisplayName("send: 额度不足 ⇒ 422，不发送")
+    void send_creditInsufficient_rejected() {
+        Quotation q = quotation("APPROVED", "0.2000");
+        q.setFxTo("USD");
+        when(quotationMapper.selectById(1L)).thenReturn(q);
+        when(creditService.isEnabled()).thenReturn(true);
+        org.mockito.Mockito.doThrow(new QuotationException(
+            QuotationErrorCode.CREDIT_INSUFFICIENT)).when(creditService)
+            .hold(1L, 9L, new BigDecimal("100"));
+
+        assertThatThrownBy(() -> service.send(1L, 1L))
+            .isInstanceOf(QuotationException.class)
+            .extracting(e -> ((QuotationException) e).getErrorCode())
+            .isEqualTo(QuotationErrorCode.CREDIT_INSUFFICIENT);
+        verify(quotationMapper, never()).update(any(Quotation.class), any(Wrapper.class));
+    }
+
+    @Test
+    @DisplayName("withdraw: 释放 send 时占用的授信额")
+    void withdraw_releasesHold() {
+        Quotation q = quotation("SENT", "0.2000");
+        q.setCreditHoldAmount(new BigDecimal("100"));
+        when(quotationMapper.selectById(1L)).thenReturn(q);
+        when(stateMachineEngine.allowedNext("QUOTATION", "SENT")).thenReturn(List.of("WITHDRAWN"));
+        when(quotationMapper.update(any(Quotation.class), any(Wrapper.class))).thenReturn(1);
+
+        service.withdraw(1L, 1L);
+
+        verify(creditService).release(1L, 9L, new BigDecimal("100"));
+    }
+
     private static Inquiry inquiry() {
         Inquiry inq = new Inquiry();
         inq.setId(7L);
@@ -208,6 +259,7 @@ class QuotationServiceTest {
         q.setQuotationStatus(status);
         q.setApprovalStatus(status);
         q.setGrossMarginPct(new BigDecimal(margin));
+        q.setTotalAmount(new BigDecimal("100"));
         q.setCurrencyCode("USD");
         q.setFxFrom("USD");
         q.setFxTo("CNY");
