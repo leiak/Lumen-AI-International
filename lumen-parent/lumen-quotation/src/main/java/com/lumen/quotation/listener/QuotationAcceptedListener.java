@@ -8,9 +8,11 @@ import com.lumen.order.dto.CreateOrderRequest;
 import com.lumen.order.dto.ServiceItemRequest;
 import com.lumen.order.dto.OrderView;
 import com.lumen.order.service.OrderService;
+import com.lumen.quotation.entity.InquiryCargo;
 import com.lumen.quotation.entity.Quotation;
 import com.lumen.quotation.entity.QuotationItem;
 import com.lumen.quotation.event.QuotationEvent;
+import com.lumen.quotation.mapper.InquiryCargoMapper;
 import com.lumen.quotation.mapper.QuotationItemMapper;
 import com.lumen.quotation.mapper.QuotationMapper;
 import com.lumen.quotation.service.QuotationService;
@@ -37,6 +39,7 @@ import java.util.Objects;
 public class QuotationAcceptedListener {
     private final QuotationMapper quotationMapper;
     private final QuotationItemMapper itemMapper;
+    private final InquiryCargoMapper cargoMapper;
     private final OrderService orderService;
     private final QuotationService quotationService;
 
@@ -67,7 +70,7 @@ public class QuotationAcceptedListener {
                 port(q.getOriginPort()), port(q.getDestPort()), null, q.getEtd(), q.getEta(),
                 q.getContainerQty(), q.getContainerType(), null, null, false, null,
                 q.getCurrencyCode(), "由报价 " + q.getQuotationNo() + " 转委托",
-                syntheticCargo(q.getCurrencyCode()), toServiceItems(items),
+                toCargo(event.getTenantId(), q.getInquiryId(), q.getCurrencyCode()), toServiceItems(items),
                 OrderConstants.SRC_QUOTATION, q.getId());
 
             OrderView order = orderService.create(request);
@@ -103,6 +106,25 @@ public class QuotationAcceptedListener {
         return value;
     }
 
+    /**
+     * 4.13 遗留收口：复制询价原始货物，不再合成占位行。
+     * 询价没有货物明细（手工报价）时才回退一行占位，保证订单服务「至少一行货物」的前置条件。
+     */
+    private List<CargoRequest> toCargo(Long tenantId, Long inquiryId, String currency) {
+        if (inquiryId == null) return syntheticCargo(currency);
+        List<InquiryCargo> rows = cargoMapper.selectList(new LambdaQueryWrapper<InquiryCargo>()
+            .eq(InquiryCargo::getTenantId, tenantId)
+            .eq(InquiryCargo::getInquiryId, inquiryId)
+            .orderByAsc(InquiryCargo::getId));
+        if (rows.isEmpty()) return syntheticCargo(currency);
+        return rows.stream().map(c -> new CargoRequest(
+            c.getCargoNameCn(), c.getCargoNameEn(), c.getHsCode(), c.getPkgType(),
+            dbl(c.getQty()), c.getUnit(), dbl(c.getWeightKg()), null, dbl(c.getVolumeCbm()),
+            dbl(c.getLengthCm()), dbl(c.getWidthCm()), dbl(c.getHeightCm()),
+            Boolean.TRUE.equals(c.getStackable()), dbl(c.getCargoValue()), c.getCurrencyCode(),
+            null, null, false, null, null, c.getRemark())).toList();
+    }
+
     private static List<CargoRequest> syntheticCargo(String currency) {
         return List.of(new CargoRequest("报价货物", "Quotation cargo", null, null,
             1.0, null, null, null, null, null, null, null,
@@ -115,7 +137,7 @@ public class QuotationAcceptedListener {
             allowedCategory(i.getFeeCategory()), allowedBasis(i.getCalcBasis()),
             dbl(i.getQty()), dbl(i.getUnitPrice()), dbl(i.getAmount()), i.getCurrencyCode(),
             i.getSupplierId(), dbl(i.getCostAmount()), i.getMandatory(), i.getRemark(),
-            OrderConstants.SRC_QUOTATION)).toList();
+            OrderConstants.SRC_QUOTATION, i.getId())).toList();
     }
 
     private static String allowedFeeType(String v) {

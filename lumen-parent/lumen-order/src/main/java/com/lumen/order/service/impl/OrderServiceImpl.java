@@ -843,6 +843,7 @@ public class OrderServiceImpl implements OrderService {
             row.setCostAmount(opt(r.costAmount(), SCALE_2, "cost_amount"));
             row.setIsMandatory(Boolean.TRUE.equals(r.isMandatory()) ? 1 : 0);
             row.setSource(r.source() == null ? OrderConstants.SRC_MANUAL : r.source());
+            row.setSourceQuotationItemId(r.sourceQuotationItemId());
             row.setRemark(r.remark());
             serviceItemMapper.insert(row);
         }
