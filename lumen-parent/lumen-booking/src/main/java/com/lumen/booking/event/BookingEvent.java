@@ -30,6 +30,10 @@ public abstract class BookingEvent extends DomainEvent {
     public static final String BL_RELEASED = "bl.released";
     public static final String BL_TELEX_RELEASE = "bl.telex_release";
     public static final String BL_VOIDED = "bl.voided";
+    public static final String SI_SUBMITTED = "si.submitted";
+    public static final String SI_CONFIRMED = "si.confirmed";
+    public static final String SI_REJECTED = "si.rejected";
+    public static final String SI_COMPLETED = "si.completed";
 
     private final Long tenantId;
     private final Long bookingId;
@@ -61,6 +65,10 @@ public abstract class BookingEvent extends DomainEvent {
             case BL_RELEASED -> new BlReleased(tenantId, bookingId, orderId, reason);
             case BL_TELEX_RELEASE -> new BlTelexRelease(tenantId, bookingId, orderId, reason);
             case BL_VOIDED -> new BlVoided(tenantId, bookingId, orderId, reason);
+            case SI_SUBMITTED -> new SiSubmitted(tenantId, bookingId, orderId, reason);
+            case SI_CONFIRMED -> new SiConfirmed(tenantId, bookingId, orderId, reason);
+            case SI_REJECTED -> new SiRejected(tenantId, bookingId, orderId, reason);
+            case SI_COMPLETED -> new SiCompleted(tenantId, bookingId, orderId, reason);
             default -> throw new BookingException(BookingErrorCode.PARAM_INVALID,
                     "Unknown booking event type: " + eventType);
         };
@@ -239,5 +247,49 @@ public abstract class BookingEvent extends DomainEvent {
             super(tenantId, bookingId, orderId, reason);
         }
         @Override public String eventType() { return BL_VOIDED; }
+    }
+
+    public static class SiSubmitted extends Common {
+        @JsonCreator
+        public SiSubmitted(@JsonProperty("tenantId") Long tenantId,
+                           @JsonProperty("bookingId") Long bookingId,
+                           @JsonProperty("orderId") Long orderId,
+                           @JsonProperty("reason") String reason) {
+            super(tenantId, bookingId, orderId, reason);
+        }
+        @Override public String eventType() { return SI_SUBMITTED; }
+    }
+
+    public static class SiConfirmed extends Common {
+        @JsonCreator
+        public SiConfirmed(@JsonProperty("tenantId") Long tenantId,
+                           @JsonProperty("bookingId") Long bookingId,
+                           @JsonProperty("orderId") Long orderId,
+                           @JsonProperty("reason") String reason) {
+            super(tenantId, bookingId, orderId, reason);
+        }
+        @Override public String eventType() { return SI_CONFIRMED; }
+    }
+
+    public static class SiRejected extends Common {
+        @JsonCreator
+        public SiRejected(@JsonProperty("tenantId") Long tenantId,
+                          @JsonProperty("bookingId") Long bookingId,
+                          @JsonProperty("orderId") Long orderId,
+                          @JsonProperty("reason") String reason) {
+            super(tenantId, bookingId, orderId, reason);
+        }
+        @Override public String eventType() { return SI_REJECTED; }
+    }
+
+    public static class SiCompleted extends Common {
+        @JsonCreator
+        public SiCompleted(@JsonProperty("tenantId") Long tenantId,
+                           @JsonProperty("bookingId") Long bookingId,
+                           @JsonProperty("orderId") Long orderId,
+                           @JsonProperty("reason") String reason) {
+            super(tenantId, bookingId, orderId, reason);
+        }
+        @Override public String eventType() { return SI_COMPLETED; }
     }
 }
