@@ -44,6 +44,10 @@ public abstract class BookingEvent extends DomainEvent {
     public static final String CONTAINER_DELIVERED = "container.delivered";
     public static final String CONTAINER_EXCEPTION = "container.exception";
     public static final String MILESTONE_REACHED = "milestone.reached";
+    public static final String CUTOFF_PASSED = "booking.cutoff_passed";
+    public static final String LOADED = "booking.loaded";
+    public static final String COMPLETED = "booking.completed";
+    public static final String IN_TRANSIT = "booking.in_transit";
 
     private final Long tenantId;
     private final Long bookingId;
@@ -89,6 +93,10 @@ public abstract class BookingEvent extends DomainEvent {
             case CONTAINER_DELIVERED -> new ContainerDelivered(tenantId, bookingId, orderId, reason);
             case CONTAINER_EXCEPTION -> new ContainerException(tenantId, bookingId, orderId, reason);
             case MILESTONE_REACHED -> new MilestoneReached(tenantId, bookingId, orderId, reason);
+            case CUTOFF_PASSED -> new CutoffPassed(tenantId, bookingId, orderId, reason);
+            case LOADED -> new Loaded(tenantId, bookingId, orderId, reason);
+            case COMPLETED -> new Completed(tenantId, bookingId, orderId, reason);
+            case IN_TRANSIT -> new InTransit(tenantId, bookingId, orderId, reason);
             default -> throw new BookingException(BookingErrorCode.PARAM_INVALID,
                     "Unknown booking event type: " + eventType);
         };
@@ -421,5 +429,49 @@ public abstract class BookingEvent extends DomainEvent {
             super(tenantId, bookingId, orderId, reason);
         }
         @Override public String eventType() { return MILESTONE_REACHED; }
+    }
+
+    public static class CutoffPassed extends Common {
+        @JsonCreator
+        public CutoffPassed(@JsonProperty("tenantId") Long tenantId,
+                            @JsonProperty("bookingId") Long bookingId,
+                            @JsonProperty("orderId") Long orderId,
+                            @JsonProperty("reason") String reason) {
+            super(tenantId, bookingId, orderId, reason);
+        }
+        @Override public String eventType() { return CUTOFF_PASSED; }
+    }
+
+    public static class Loaded extends Common {
+        @JsonCreator
+        public Loaded(@JsonProperty("tenantId") Long tenantId,
+                      @JsonProperty("bookingId") Long bookingId,
+                      @JsonProperty("orderId") Long orderId,
+                      @JsonProperty("reason") String reason) {
+            super(tenantId, bookingId, orderId, reason);
+        }
+        @Override public String eventType() { return LOADED; }
+    }
+
+    public static class Completed extends Common {
+        @JsonCreator
+        public Completed(@JsonProperty("tenantId") Long tenantId,
+                         @JsonProperty("bookingId") Long bookingId,
+                         @JsonProperty("orderId") Long orderId,
+                         @JsonProperty("reason") String reason) {
+            super(tenantId, bookingId, orderId, reason);
+        }
+        @Override public String eventType() { return COMPLETED; }
+    }
+
+    public static class InTransit extends Common {
+        @JsonCreator
+        public InTransit(@JsonProperty("tenantId") Long tenantId,
+                         @JsonProperty("bookingId") Long bookingId,
+                         @JsonProperty("orderId") Long orderId,
+                         @JsonProperty("reason") String reason) {
+            super(tenantId, bookingId, orderId, reason);
+        }
+        @Override public String eventType() { return IN_TRANSIT; }
     }
 }
