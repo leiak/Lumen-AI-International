@@ -18,7 +18,15 @@ public class BookingEventTypeRegistrar implements DomainEventTypeRegistrar {
                 Map.entry(BookingEvent.ALLOCATED, BookingEvent.Allocated.class),
                 Map.entry(BookingEvent.RETURNED, BookingEvent.Returned.class),
                 Map.entry(BookingEvent.AMENDED, BookingEvent.Amended.class),
-                Map.entry(BookingEvent.CANCELLED, BookingEvent.Cancelled.class)
+                Map.entry(BookingEvent.CANCELLED, BookingEvent.Cancelled.class),
+                Map.entry(BookingEvent.BL_PENDING_CONFIRM, BookingEvent.BlPendingConfirm.class),
+                Map.entry(BookingEvent.BL_CONFIRMED, BookingEvent.BlConfirmed.class),
+                Map.entry(BookingEvent.BL_RETURNED, BookingEvent.BlReturned.class),
+                Map.entry(BookingEvent.BL_AMENDED, BookingEvent.BlAmended.class),
+                Map.entry(BookingEvent.BL_ISSUED, BookingEvent.BlIssued.class),
+                Map.entry(BookingEvent.BL_RELEASED, BookingEvent.BlReleased.class),
+                Map.entry(BookingEvent.BL_TELEX_RELEASE, BookingEvent.BlTelexRelease.class),
+                Map.entry(BookingEvent.BL_VOIDED, BookingEvent.BlVoided.class)
         );
     }
 }

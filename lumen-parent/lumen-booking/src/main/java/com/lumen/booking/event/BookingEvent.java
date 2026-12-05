@@ -22,6 +22,14 @@ public abstract class BookingEvent extends DomainEvent {
     public static final String RETURNED = "booking.returned";
     public static final String AMENDED = "booking.amended";
     public static final String CANCELLED = "booking.cancelled";
+    public static final String BL_PENDING_CONFIRM = "bl.pending_confirm";
+    public static final String BL_CONFIRMED = "bl.confirmed";
+    public static final String BL_RETURNED = "bl.returned";
+    public static final String BL_AMENDED = "bl.amended";
+    public static final String BL_ISSUED = "bl.issued";
+    public static final String BL_RELEASED = "bl.released";
+    public static final String BL_TELEX_RELEASE = "bl.telex_release";
+    public static final String BL_VOIDED = "bl.voided";
 
     private final Long tenantId;
     private final Long bookingId;
@@ -45,6 +53,14 @@ public abstract class BookingEvent extends DomainEvent {
             case RETURNED -> new Returned(tenantId, bookingId, orderId, reason);
             case AMENDED -> new Amended(tenantId, bookingId, orderId, reason);
             case CANCELLED -> new Cancelled(tenantId, bookingId, orderId, reason);
+            case BL_PENDING_CONFIRM -> new BlPendingConfirm(tenantId, bookingId, orderId, reason);
+            case BL_CONFIRMED -> new BlConfirmed(tenantId, bookingId, orderId, reason);
+            case BL_RETURNED -> new BlReturned(tenantId, bookingId, orderId, reason);
+            case BL_AMENDED -> new BlAmended(tenantId, bookingId, orderId, reason);
+            case BL_ISSUED -> new BlIssued(tenantId, bookingId, orderId, reason);
+            case BL_RELEASED -> new BlReleased(tenantId, bookingId, orderId, reason);
+            case BL_TELEX_RELEASE -> new BlTelexRelease(tenantId, bookingId, orderId, reason);
+            case BL_VOIDED -> new BlVoided(tenantId, bookingId, orderId, reason);
             default -> throw new BookingException(BookingErrorCode.PARAM_INVALID,
                     "Unknown booking event type: " + eventType);
         };
@@ -135,5 +151,93 @@ public abstract class BookingEvent extends DomainEvent {
             super(tenantId, bookingId, orderId, reason);
         }
         @Override public String eventType() { return CANCELLED; }
+    }
+
+    public static class BlPendingConfirm extends Common {
+        @JsonCreator
+        public BlPendingConfirm(@JsonProperty("tenantId") Long tenantId,
+                                @JsonProperty("bookingId") Long bookingId,
+                                @JsonProperty("orderId") Long orderId,
+                                @JsonProperty("reason") String reason) {
+            super(tenantId, bookingId, orderId, reason);
+        }
+        @Override public String eventType() { return BL_PENDING_CONFIRM; }
+    }
+
+    public static class BlConfirmed extends Common {
+        @JsonCreator
+        public BlConfirmed(@JsonProperty("tenantId") Long tenantId,
+                           @JsonProperty("bookingId") Long bookingId,
+                           @JsonProperty("orderId") Long orderId,
+                           @JsonProperty("reason") String reason) {
+            super(tenantId, bookingId, orderId, reason);
+        }
+        @Override public String eventType() { return BL_CONFIRMED; }
+    }
+
+    public static class BlReturned extends Common {
+        @JsonCreator
+        public BlReturned(@JsonProperty("tenantId") Long tenantId,
+                          @JsonProperty("bookingId") Long bookingId,
+                          @JsonProperty("orderId") Long orderId,
+                          @JsonProperty("reason") String reason) {
+            super(tenantId, bookingId, orderId, reason);
+        }
+        @Override public String eventType() { return BL_RETURNED; }
+    }
+
+    public static class BlAmended extends Common {
+        @JsonCreator
+        public BlAmended(@JsonProperty("tenantId") Long tenantId,
+                         @JsonProperty("bookingId") Long bookingId,
+                         @JsonProperty("orderId") Long orderId,
+                         @JsonProperty("reason") String reason) {
+            super(tenantId, bookingId, orderId, reason);
+        }
+        @Override public String eventType() { return BL_AMENDED; }
+    }
+
+    public static class BlIssued extends Common {
+        @JsonCreator
+        public BlIssued(@JsonProperty("tenantId") Long tenantId,
+                        @JsonProperty("bookingId") Long bookingId,
+                        @JsonProperty("orderId") Long orderId,
+                        @JsonProperty("reason") String reason) {
+            super(tenantId, bookingId, orderId, reason);
+        }
+        @Override public String eventType() { return BL_ISSUED; }
+    }
+
+    public static class BlReleased extends Common {
+        @JsonCreator
+        public BlReleased(@JsonProperty("tenantId") Long tenantId,
+                          @JsonProperty("bookingId") Long bookingId,
+                          @JsonProperty("orderId") Long orderId,
+                          @JsonProperty("reason") String reason) {
+            super(tenantId, bookingId, orderId, reason);
+        }
+        @Override public String eventType() { return BL_RELEASED; }
+    }
+
+    public static class BlTelexRelease extends Common {
+        @JsonCreator
+        public BlTelexRelease(@JsonProperty("tenantId") Long tenantId,
+                              @JsonProperty("bookingId") Long bookingId,
+                              @JsonProperty("orderId") Long orderId,
+                              @JsonProperty("reason") String reason) {
+            super(tenantId, bookingId, orderId, reason);
+        }
+        @Override public String eventType() { return BL_TELEX_RELEASE; }
+    }
+
+    public static class BlVoided extends Common {
+        @JsonCreator
+        public BlVoided(@JsonProperty("tenantId") Long tenantId,
+                        @JsonProperty("bookingId") Long bookingId,
+                        @JsonProperty("orderId") Long orderId,
+                        @JsonProperty("reason") String reason) {
+            super(tenantId, bookingId, orderId, reason);
+        }
+        @Override public String eventType() { return BL_VOIDED; }
     }
 }
