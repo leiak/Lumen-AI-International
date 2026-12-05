@@ -56,6 +56,8 @@
         <module>lumen-order</module>
         <!-- 4.13: 询价与报价域（切片 D） -->
         <module>lumen-quotation</module>
+        <!-- 4.14: 订舱与操作域（切片 E） -->
+        <module>lumen-booking</module>
         <module>lumen-bootstrap</module>
     </modules>
 
