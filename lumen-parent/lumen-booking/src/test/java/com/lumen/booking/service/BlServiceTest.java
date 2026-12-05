@@ -15,6 +15,7 @@ import com.lumen.booking.service.impl.UnsupportedDocumentHook;
 import com.lumen.extension.outbox.EventBus;
 import com.lumen.extension.state.StateMachineEngine;
 import com.lumen.numbering.service.NumberGenerator;
+import com.lumen.order.service.OrderService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -41,13 +42,14 @@ class BlServiceTest {
     @Mock private NumberGenerator numberGenerator;
     @Mock private StateMachineEngine stateMachineEngine;
     @Mock private EventBus eventBus;
+    @Mock private OrderService orderService;
 
     private BlService service;
 
     @BeforeEach
     void setUp() {
         service = new BlServiceImpl(blMapper, blCargoMapper, bookingMapper, siMapper,
-                numberGenerator, stateMachineEngine, eventBus, new UnsupportedDocumentHook());
+                numberGenerator, stateMachineEngine, eventBus, new UnsupportedDocumentHook(), orderService);
         lenient().when(blMapper.update(any(), any())).thenReturn(1);
     }
 
