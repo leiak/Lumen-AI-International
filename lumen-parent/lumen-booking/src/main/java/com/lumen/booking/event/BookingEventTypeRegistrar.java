@@ -30,7 +30,17 @@ public class BookingEventTypeRegistrar implements DomainEventTypeRegistrar {
                 Map.entry(BookingEvent.SI_SUBMITTED, BookingEvent.SiSubmitted.class),
                 Map.entry(BookingEvent.SI_CONFIRMED, BookingEvent.SiConfirmed.class),
                 Map.entry(BookingEvent.SI_REJECTED, BookingEvent.SiRejected.class),
-                Map.entry(BookingEvent.SI_COMPLETED, BookingEvent.SiCompleted.class)
+                Map.entry(BookingEvent.SI_COMPLETED, BookingEvent.SiCompleted.class),
+                Map.entry(BookingEvent.CONTAINER_PICKED, BookingEvent.ContainerPicked.class),
+                Map.entry(BookingEvent.CONTAINER_STUFFED, BookingEvent.ContainerStuffed.class),
+                Map.entry(BookingEvent.CONTAINER_GATED_IN, BookingEvent.ContainerGatedIn.class),
+                Map.entry(BookingEvent.CONTAINER_LOADED, BookingEvent.ContainerLoaded.class),
+                Map.entry(BookingEvent.CONTAINER_DEPARTED, BookingEvent.ContainerDeparted.class),
+                Map.entry(BookingEvent.CONTAINER_ARRIVED, BookingEvent.ContainerArrived.class),
+                Map.entry(BookingEvent.CONTAINER_DELIVERED_OUT, BookingEvent.ContainerDeliveredOut.class),
+                Map.entry(BookingEvent.CONTAINER_DELIVERED, BookingEvent.ContainerDelivered.class),
+                Map.entry(BookingEvent.CONTAINER_EXCEPTION, BookingEvent.ContainerException.class),
+                Map.entry(BookingEvent.MILESTONE_REACHED, BookingEvent.MilestoneReached.class)
         );
     }
 }

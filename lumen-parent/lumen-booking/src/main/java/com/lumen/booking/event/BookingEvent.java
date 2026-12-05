@@ -34,6 +34,16 @@ public abstract class BookingEvent extends DomainEvent {
     public static final String SI_CONFIRMED = "si.confirmed";
     public static final String SI_REJECTED = "si.rejected";
     public static final String SI_COMPLETED = "si.completed";
+    public static final String CONTAINER_PICKED = "container.picked";
+    public static final String CONTAINER_STUFFED = "container.stuffed";
+    public static final String CONTAINER_GATED_IN = "container.gated_in";
+    public static final String CONTAINER_LOADED = "container.loaded";
+    public static final String CONTAINER_DEPARTED = "container.departed";
+    public static final String CONTAINER_ARRIVED = "container.arrived";
+    public static final String CONTAINER_DELIVERED_OUT = "container.delivered_out";
+    public static final String CONTAINER_DELIVERED = "container.delivered";
+    public static final String CONTAINER_EXCEPTION = "container.exception";
+    public static final String MILESTONE_REACHED = "milestone.reached";
 
     private final Long tenantId;
     private final Long bookingId;
@@ -69,6 +79,16 @@ public abstract class BookingEvent extends DomainEvent {
             case SI_CONFIRMED -> new SiConfirmed(tenantId, bookingId, orderId, reason);
             case SI_REJECTED -> new SiRejected(tenantId, bookingId, orderId, reason);
             case SI_COMPLETED -> new SiCompleted(tenantId, bookingId, orderId, reason);
+            case CONTAINER_PICKED -> new ContainerPicked(tenantId, bookingId, orderId, reason);
+            case CONTAINER_STUFFED -> new ContainerStuffed(tenantId, bookingId, orderId, reason);
+            case CONTAINER_GATED_IN -> new ContainerGatedIn(tenantId, bookingId, orderId, reason);
+            case CONTAINER_LOADED -> new ContainerLoaded(tenantId, bookingId, orderId, reason);
+            case CONTAINER_DEPARTED -> new ContainerDeparted(tenantId, bookingId, orderId, reason);
+            case CONTAINER_ARRIVED -> new ContainerArrived(tenantId, bookingId, orderId, reason);
+            case CONTAINER_DELIVERED_OUT -> new ContainerDeliveredOut(tenantId, bookingId, orderId, reason);
+            case CONTAINER_DELIVERED -> new ContainerDelivered(tenantId, bookingId, orderId, reason);
+            case CONTAINER_EXCEPTION -> new ContainerException(tenantId, bookingId, orderId, reason);
+            case MILESTONE_REACHED -> new MilestoneReached(tenantId, bookingId, orderId, reason);
             default -> throw new BookingException(BookingErrorCode.PARAM_INVALID,
                     "Unknown booking event type: " + eventType);
         };
@@ -291,5 +311,115 @@ public abstract class BookingEvent extends DomainEvent {
             super(tenantId, bookingId, orderId, reason);
         }
         @Override public String eventType() { return SI_COMPLETED; }
+    }
+
+    public static class ContainerPicked extends Common {
+        @JsonCreator
+        public ContainerPicked(@JsonProperty("tenantId") Long tenantId,
+                               @JsonProperty("bookingId") Long bookingId,
+                               @JsonProperty("orderId") Long orderId,
+                               @JsonProperty("reason") String reason) {
+            super(tenantId, bookingId, orderId, reason);
+        }
+        @Override public String eventType() { return CONTAINER_PICKED; }
+    }
+
+    public static class ContainerStuffed extends Common {
+        @JsonCreator
+        public ContainerStuffed(@JsonProperty("tenantId") Long tenantId,
+                                @JsonProperty("bookingId") Long bookingId,
+                                @JsonProperty("orderId") Long orderId,
+                                @JsonProperty("reason") String reason) {
+            super(tenantId, bookingId, orderId, reason);
+        }
+        @Override public String eventType() { return CONTAINER_STUFFED; }
+    }
+
+    public static class ContainerGatedIn extends Common {
+        @JsonCreator
+        public ContainerGatedIn(@JsonProperty("tenantId") Long tenantId,
+                                @JsonProperty("bookingId") Long bookingId,
+                                @JsonProperty("orderId") Long orderId,
+                                @JsonProperty("reason") String reason) {
+            super(tenantId, bookingId, orderId, reason);
+        }
+        @Override public String eventType() { return CONTAINER_GATED_IN; }
+    }
+
+    public static class ContainerLoaded extends Common {
+        @JsonCreator
+        public ContainerLoaded(@JsonProperty("tenantId") Long tenantId,
+                               @JsonProperty("bookingId") Long bookingId,
+                               @JsonProperty("orderId") Long orderId,
+                               @JsonProperty("reason") String reason) {
+            super(tenantId, bookingId, orderId, reason);
+        }
+        @Override public String eventType() { return CONTAINER_LOADED; }
+    }
+
+    public static class ContainerDeparted extends Common {
+        @JsonCreator
+        public ContainerDeparted(@JsonProperty("tenantId") Long tenantId,
+                                 @JsonProperty("bookingId") Long bookingId,
+                                 @JsonProperty("orderId") Long orderId,
+                                 @JsonProperty("reason") String reason) {
+            super(tenantId, bookingId, orderId, reason);
+        }
+        @Override public String eventType() { return CONTAINER_DEPARTED; }
+    }
+
+    public static class ContainerArrived extends Common {
+        @JsonCreator
+        public ContainerArrived(@JsonProperty("tenantId") Long tenantId,
+                                @JsonProperty("bookingId") Long bookingId,
+                                @JsonProperty("orderId") Long orderId,
+                                @JsonProperty("reason") String reason) {
+            super(tenantId, bookingId, orderId, reason);
+        }
+        @Override public String eventType() { return CONTAINER_ARRIVED; }
+    }
+
+    public static class ContainerDeliveredOut extends Common {
+        @JsonCreator
+        public ContainerDeliveredOut(@JsonProperty("tenantId") Long tenantId,
+                                     @JsonProperty("bookingId") Long bookingId,
+                                     @JsonProperty("orderId") Long orderId,
+                                     @JsonProperty("reason") String reason) {
+            super(tenantId, bookingId, orderId, reason);
+        }
+        @Override public String eventType() { return CONTAINER_DELIVERED_OUT; }
+    }
+
+    public static class ContainerDelivered extends Common {
+        @JsonCreator
+        public ContainerDelivered(@JsonProperty("tenantId") Long tenantId,
+                                  @JsonProperty("bookingId") Long bookingId,
+                                  @JsonProperty("orderId") Long orderId,
+                                  @JsonProperty("reason") String reason) {
+            super(tenantId, bookingId, orderId, reason);
+        }
+        @Override public String eventType() { return CONTAINER_DELIVERED; }
+    }
+
+    public static class ContainerException extends Common {
+        @JsonCreator
+        public ContainerException(@JsonProperty("tenantId") Long tenantId,
+                                  @JsonProperty("bookingId") Long bookingId,
+                                  @JsonProperty("orderId") Long orderId,
+                                  @JsonProperty("reason") String reason) {
+            super(tenantId, bookingId, orderId, reason);
+        }
+        @Override public String eventType() { return CONTAINER_EXCEPTION; }
+    }
+
+    public static class MilestoneReached extends Common {
+        @JsonCreator
+        public MilestoneReached(@JsonProperty("tenantId") Long tenantId,
+                                @JsonProperty("bookingId") Long bookingId,
+                                @JsonProperty("orderId") Long orderId,
+                                @JsonProperty("reason") String reason) {
+            super(tenantId, bookingId, orderId, reason);
+        }
+        @Override public String eventType() { return MILESTONE_REACHED; }
     }
 }
