@@ -63,6 +63,12 @@ public class BookingServiceImpl implements BookingService {
     private final EventBus eventBus;
 
     @Override
+    public BookingDtos.View get(Long tenantId, Long bookingId) {
+        Booking row = require(tenantId, bookingId);
+        return toView(row, cargoOf(row));
+    }
+
+    @Override
     @Transactional
     public BookingDtos.View create(Long tenantId, BookingDtos.CreateRequest req) {
         if (tenantId == null || req == null || req.orderId() == null) {

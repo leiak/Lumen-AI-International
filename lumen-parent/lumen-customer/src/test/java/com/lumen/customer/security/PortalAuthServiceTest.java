@@ -123,7 +123,11 @@ class PortalAuthServiceTest {
             "customer:quotation:view",
             "customer:quotation:accept",
             "customer:quotation:reject",
-            "customer:quotation:mark-view");
+            "customer:quotation:mark-view",
+            // 4.14 — 订舱提单门户端 (V48 的 3 个权限)
+            "customer:bl:view",
+            "customer:bl:confirm",
+            "customer:bl:return");
     }
 
     @Test

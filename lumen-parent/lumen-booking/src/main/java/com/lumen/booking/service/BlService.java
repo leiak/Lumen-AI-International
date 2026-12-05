@@ -6,6 +6,11 @@ import java.time.LocalDate;
 
 /** 提单服务. */
 public interface BlService {
+    BlDtos.View get(Long tenantId, Long blId);
+
+    /** 客户视图：customerId 只从 JWT 取，跨客户一律 CUSTOMER_MISMATCH. */
+    BlDtos.View getOwned(Long tenantId, Long blId, Long customerId);
+
     BlDtos.View createDraft(Long tenantId, BlDtos.CreateRequest request);
     BlDtos.View submit(Long tenantId, Long blId);
     BlDtos.View confirm(Long tenantId, Long blId);

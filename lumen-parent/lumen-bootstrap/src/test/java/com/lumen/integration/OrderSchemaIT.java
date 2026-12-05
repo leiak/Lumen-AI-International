@@ -70,17 +70,26 @@ class OrderSchemaIT extends IntegrationBase {
     /** V42 seed 的 3 个新角色 code, 按 id 升序。 */
     private static final String EXPECTED_ROLE_CODES = "order_sales,order_operator,order_supervisor";
 
-    /** V42 + V43 seed 的 28 行 sys_role_permission, 按 (role_id, permission_id) 升序。 */
+    /** V42 + V43 + V46 + V48 seed 的 sys_role_permission, 按 (role_id, permission_id) 升序。 */
     private static final String EXPECTED_BINDINGS =
             "1-172,1-173,1-174,1-175,1-176,1-177,1-178,1-179,1-180,1-181,"
-                    + "11-180,13-181,"
+                    + "1-187,1-188,1-189,1-190,1-191,1-192,1-193,1-194,1-195,1-196,1-197,1-198,"
+                    + "1-199,1-200,1-201,1-202,1-203,1-204,1-205,1-206,"
+                    + "1-207,1-208,1-209,1-210,1-211,1-212,1-213,1-214,1-215,1-216,"
+                    + "1-217,1-218,1-219,1-220,1-221,1-222,1-223,1-224,1-225,1-226,"
+                    + "1-227,1-228,1-229,1-230,1-231,1-232,1-233,1-234,1-235,1-236,1-237,1-238,"
+                    + "11-180,11-218,11-224,13-181,"
                     + "14-182,14-183,14-184,14-185,14-186,"
+                    + "14-201,14-202,14-203,14-204,14-205,14-206,14-236,14-237,14-238,"
                     + "15-172,15-173,15-174,15-175,15-176,15-177,"
-                    // 4.13 / V46 给 order_sales 与 order_supervisor 复用了原有角色
                     + "15-187,15-188,15-190,15-191,15-192,15-193,15-194,15-195,15-196,15-199,15-200,"
                     + "16-172,16-179,"
+                    + "16-207,16-208,16-209,16-210,16-211,16-212,16-213,16-216,"
+                    + "16-217,16-218,16-219,16-222,16-223,16-225,16-227,16-228,16-229,"
+                    + "16-232,16-233,16-234,16-235,"
                     + "17-172,17-178,17-179,"
-                    + "17-188,17-189,17-195,17-197,17-198";
+                    + "17-188,17-189,17-195,17-197,17-198,"
+                    + "17-208,17-214,17-215,17-218,17-222,17-226,17-228,17-233";
 
     /** V42 seed 的 15 条状态转换 (from>to@guard_expression), 按 sort_order 升序。 */
     private static final String EXPECTED_TRANSITIONS =
@@ -286,18 +295,16 @@ class OrderSchemaIT extends IntegrationBase {
                 String.class);
         assertThat(roles).as("3 个新角色的 code 集合").isEqualTo(EXPECTED_ROLE_CODES);
 
-        // 28 行绑定: 覆盖「谁碰了本轮新权限 (172..186)」+「谁碰了本轮新角色 (15/16/17)」两个方向 ——
+        // 覆盖「谁碰了 V42..V48 新权限 (172..238)」+「谁碰了新角色 (15/16/17)」两个方向 ——
         // 只查其中一边会漏掉「新角色绑到旧权限」这种越权。
         //
-        // ⚠️ permission_id 的上界必须跟着 V43 走 (186)。上界停在 185 时, V43 里那行
-        //    INSERT INTO sys_role_permission (role 14 → permission 186) 整段删掉,
-        //    这道断言照样绿 —— 门户角色的编辑权限可以凭空消失而测试毫无反应。
+        // ⚠️ permission_id 的上界必须跟着最新迁移走 (V48 → 238)。上界停在 186 时, V48 的权限绑定会整段失守。
         String bindings = jdbc.queryForObject(
                 "SELECT GROUP_CONCAT(CONCAT(role_id, '-', permission_id) ORDER BY role_id, permission_id SEPARATOR ',') "
                         + "FROM sys_role_permission "
-                        + "WHERE permission_id BETWEEN 172 AND 186 OR role_id IN (15, 16, 17)",
+                        + "WHERE permission_id BETWEEN 172 AND 238 OR role_id IN (15, 16, 17)",
                 String.class);
-        assertThat(bindings).as("28 行 sys_role_permission 的 (role_id, permission_id) 集合")
+        assertThat(bindings).as("V42+V43+V46+V48 的 sys_role_permission (role_id, permission_id) 集合")
                 .isEqualTo(EXPECTED_BINDINGS);
 
         // SUPER_ADMIN 必须显式绑到 10 个 order:* 权限 —— 不绑 admin 登录后拿不到 order:*

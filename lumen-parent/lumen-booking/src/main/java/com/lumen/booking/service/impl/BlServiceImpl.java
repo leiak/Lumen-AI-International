@@ -20,6 +20,8 @@ import com.lumen.extension.outbox.EventBus;
 import com.lumen.extension.state.StateMachineEngine;
 import com.lumen.extension.state.StateMachineException;
 import com.lumen.numbering.service.NumberGenerator;
+import com.lumen.order.dto.OrderDetailView;
+import com.lumen.order.service.OrderService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -54,6 +56,25 @@ public class BlServiceImpl implements BlService {
     private final StateMachineEngine stateMachineEngine;
     private final EventBus eventBus;
     private final DocumentHook documentHook;
+    private final OrderService orderService;
+
+    @Override
+    public BlDtos.View get(Long tenantId, Long blId) {
+        BillOfLading bl = require(tenantId, blId);
+        return toView(bl, cargoOf(bl));
+    }
+
+    @Override
+    public BlDtos.View getOwned(Long tenantId, Long blId, Long customerId) {
+        BillOfLading bl = require(tenantId, blId);
+        BlDtos.View view = toView(bl, cargoOf(bl));
+        OrderDetailView order = orderService.get(view.orderId());
+        if (order == null || customerId == null
+                || !customerId.equals(order.customerId())) {
+            throw new BookingException(BookingErrorCode.CUSTOMER_MISMATCH);
+        }
+        return view;
+    }
 
     @Override
     @Transactional

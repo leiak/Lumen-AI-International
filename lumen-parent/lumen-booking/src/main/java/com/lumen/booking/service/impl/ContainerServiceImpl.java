@@ -49,6 +49,11 @@ public class ContainerServiceImpl implements ContainerService {
     private final EventBus eventBus;
 
     @Override
+    public ContainerDtos.View get(Long tenantId, Long containerId) {
+        return toView(require(tenantId, containerId));
+    }
+
+    @Override
     @Transactional
     public ContainerDtos.View create(Long tenantId, ContainerDtos.CreateRequest req) {
         if (tenantId == null || req == null || req.bookingId() == null

@@ -42,6 +42,11 @@ public class SiServiceImpl implements SiService {
     private final EventBus eventBus;
 
     @Override
+    public SiDtos.View get(Long tenantId, Long siId) {
+        return toView(require(tenantId, siId));
+    }
+
+    @Override
     @Transactional
     public SiDtos.View createDraft(Long tenantId, SiDtos.CreateRequest req) {
         if (tenantId == null || req == null || req.bookingId() == null) {

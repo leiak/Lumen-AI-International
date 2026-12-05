@@ -5,6 +5,9 @@ import com.lumen.booking.dto.BookingDtos;
 /** 订舱服务. */
 public interface BookingService {
 
+    /** 按 id 查询订舱单. */
+    BookingDtos.View get(Long tenantId, Long bookingId);
+
     /** 创建订舱单：校验委托单状态 + EP-3 + 幂等键 + 明细落库. */
     BookingDtos.View create(Long tenantId, BookingDtos.CreateRequest request);
 
