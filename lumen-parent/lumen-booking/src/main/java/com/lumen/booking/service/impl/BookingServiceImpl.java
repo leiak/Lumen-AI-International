@@ -1,14 +1,23 @@
 package com.lumen.booking.service.impl;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.lumen.booking.BookingErrorCode;
 import com.lumen.booking.BookingException;
 import com.lumen.booking.dto.BookingDtos;
+import com.lumen.booking.dto.BookingGatewayDtos.BookingAck;
+import com.lumen.booking.dto.BookingGatewayDtos.BookingRequest;
 import com.lumen.booking.entity.Booking;
 import com.lumen.booking.entity.BookingCargo;
+import com.lumen.booking.event.BookingEvent;
 import com.lumen.booking.mapper.BookingCargoMapper;
 import com.lumen.booking.mapper.BookingMapper;
+import com.lumen.booking.service.BookingChannelGateway;
 import com.lumen.booking.service.BookingPreCheckHook;
 import com.lumen.booking.service.BookingService;
+import com.lumen.extension.outbox.EventBus;
+import com.lumen.extension.state.StateMachineEngine;
+import com.lumen.extension.state.StateMachineException;
 import com.lumen.numbering.service.NumberGenerator;
 import com.lumen.order.OrderConstants;
 import com.lumen.order.dto.OrderDetailView;
@@ -23,6 +32,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /** 订舱服务实现. 状态常量与 V48 的 BOOKING seed 逐字一致. */
 @Slf4j
@@ -30,7 +40,15 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class BookingServiceImpl implements BookingService {
 
+    public static final String SM_BOOKING = "BOOKING";
     public static final String PENDING = "PENDING";
+    public static final String APPLYING = "APPLYING";
+    public static final String BOOKED = "BOOKED";
+    public static final String CONFIRMED = "CONFIRMED";
+    public static final String ALLOCATED = "ALLOCATED";
+    public static final String RETURNED = "RETURNED";
+    public static final String AMENDED = "AMENDED";
+    public static final String CANCELLED = "CANCELLED";
 
     private static final List<String> BOOKABLE_ORDER_STATES =
             List.of(OrderConstants.STATUS_CONFIRMED, OrderConstants.STATUS_IN_OPERATION);
@@ -40,6 +58,9 @@ public class BookingServiceImpl implements BookingService {
     private final NumberGenerator numberGenerator;
     private final OrderService orderService;
     private final BookingPreCheckHook preCheckHook;
+    private final BookingChannelGateway gateway;
+    private final StateMachineEngine stateMachineEngine;
+    private final EventBus eventBus;
 
     @Override
     @Transactional
@@ -128,7 +149,163 @@ public class BookingServiceImpl implements BookingService {
                         c.getIsDangerous(), c.getUnNo())).toList());
     }
 
+    @Override
+    @Transactional
+    public BookingDtos.View submit(Long tenantId, Long bookingId) {
+        Booking row = require(tenantId, bookingId);
+        if (APPLYING.equals(row.getBookingStatus()) && nzInt(row.getGatewayAttempts()) > 0) {
+            return toView(row, cargoOf(row));
+        }
+        if (PENDING.equals(row.getBookingStatus())) {
+            transition(row, PENDING, APPLYING, r -> {});
+        } else if (!APPLYING.equals(row.getBookingStatus())) {
+            throw new BookingException(BookingErrorCode.STATE_TRANSITION_INVALID);
+        }
+
+        BookingRequest request = new BookingRequest(row.getTenantId(), row.getId(), row.getOrderId(),
+                row.getRequestId(), row.getBookingChannel(), row.getCarrierId(), row.getEtd(),
+                cargoOf(row).size());
+        BookingAck ack;
+        try {
+            ack = gateway.submit(request);
+        } catch (BookingException e) {
+            transition(row, APPLYING, PENDING, r -> r.setLastGatewayError(e.getMessage()));
+            throw e;
+        }
+        if (ack == null || !ack.accepted()) {
+            String error = ack == null ? "EMPTY_ACK" : ack.errorCode();
+            transition(row, APPLYING, PENDING, r -> r.setLastGatewayError(error));
+            throw new BookingException(BookingErrorCode.GATEWAY_REJECTED);
+        }
+
+        Booking update = new Booking();
+        update.setGatewayAttempts(nzInt(row.getGatewayAttempts()) + 1);
+        update.setBookingConfirmNo(ack.confirmNo());
+        bookingMapper.update(update, new LambdaUpdateWrapper<Booking>()
+                .eq(Booking::getTenantId, tenantId).eq(Booking::getId, bookingId)
+                .eq(Booking::getBookingStatus, APPLYING));
+        row.setGatewayAttempts(nzInt(row.getGatewayAttempts()) + 1);
+        row.setBookingConfirmNo(ack.confirmNo());
+        publish(row, BookingEvent.SUBMITTED, "外发订舱");
+        return toView(row, cargoOf(row));
+    }
+
+    @Override
+    @Transactional
+    public BookingDtos.View acknowledge(Long tenantId, Long bookingId, String confirmNo) {
+        if (confirmNo == null || confirmNo.isBlank()) {
+            throw new BookingException(BookingErrorCode.PARAM_INVALID, "承运人确认号不能为空");
+        }
+        Booking row = require(tenantId, bookingId);
+        transition(row, APPLYING, BOOKED, r -> r.setBookingConfirmNo(confirmNo));
+        publish(row, BookingEvent.ACKNOWLEDGED, confirmNo);
+        return toView(row, cargoOf(row));
+    }
+
+    @Override
+    @Transactional
+    public BookingDtos.View confirm(Long tenantId, Long bookingId) {
+        Booking row = require(tenantId, bookingId);
+        if (row.getBookingConfirmNo() == null || row.getBookingConfirmNo().isBlank()) {
+            throw new BookingException(BookingErrorCode.PARAM_INVALID, "缺少承运人确认号");
+        }
+        transition(row, BOOKED, CONFIRMED, r -> {});
+        publish(row, BookingEvent.CONFIRMED, row.getBookingConfirmNo());
+        return toView(row, cargoOf(row));
+    }
+
+    @Override
+    @Transactional
+    public BookingDtos.View allocate(Long tenantId, Long bookingId, String allocatedSpace) {
+        Booking row = require(tenantId, bookingId);
+        transition(row, CONFIRMED, ALLOCATED, r -> r.setAllocatedSpace(allocatedSpace));
+        publish(row, BookingEvent.ALLOCATED, allocatedSpace);
+        return toView(row, cargoOf(row));
+    }
+
+    @Override
+    @Transactional
+    public BookingDtos.View returned(Long tenantId, Long bookingId, String reason) {
+        Booking row = require(tenantId, bookingId);
+        transition(row, row.getBookingStatus(), RETURNED, r -> {});
+        publish(row, BookingEvent.RETURNED, reason);
+        return toView(row, cargoOf(row));
+    }
+
+    @Override
+    @Transactional
+    public BookingDtos.View amend(Long tenantId, Long bookingId, String reason) {
+        Booking row = require(tenantId, bookingId);
+        transition(row, row.getBookingStatus(), AMENDED, r -> {});
+        publish(row, BookingEvent.AMENDED, reason);
+        return toView(row, cargoOf(row));
+    }
+
+    @Override
+    @Transactional
+    public BookingDtos.View cancel(Long tenantId, Long bookingId, String reason) {
+        Booking row = require(tenantId, bookingId);
+        transition(row, row.getBookingStatus(), CANCELLED, r -> {});
+        publish(row, BookingEvent.CANCELLED, reason);
+        return toView(row, cargoOf(row));
+    }
+
+    private Booking require(Long tenantId, Long bookingId) {
+        Booking row = bookingMapper.selectOne(new LambdaQueryWrapper<Booking>()
+                .eq(Booking::getTenantId, tenantId).eq(Booking::getId, bookingId));
+        if (row == null) {
+            throw new BookingException(BookingErrorCode.NOT_FOUND, "订舱单不存在");
+        }
+        return row;
+    }
+
+    /** 合法性以 V48 的 BOOKING 状态机为准；写库用状态 CAS，0 行 ⇒ 409. */
+    private void transition(Booking row, String from, String to, Consumer<Booking> mutator) {
+        try {
+            stateMachineEngine.assertTransition(SM_BOOKING, from, to);
+        } catch (StateMachineException e) {
+            throw new BookingException(BookingErrorCode.STATE_TRANSITION_INVALID);
+        }
+        Booking update = new Booking();
+        update.setBookingStatus(to);
+        mutator.accept(update);
+        int affected = bookingMapper.update(update, new LambdaUpdateWrapper<Booking>()
+                .eq(Booking::getTenantId, row.getTenantId())
+                .eq(Booking::getId, row.getId())
+                .eq(Booking::getBookingStatus, from));
+        if (affected == 0) {
+            throw new BookingException(BookingErrorCode.STATE_TRANSITION_INVALID);
+        }
+        row.setBookingStatus(to);
+        mutator.accept(row);
+    }
+
+    private void publish(Booking row, String eventType, String reason) {
+        eventBus.publish(BookingEvent.of(eventType, row.getTenantId(), row.getId(),
+                row.getOrderId(), reason));
+    }
+
+    private List<BookingCargo> cargoOf(Booking row) {
+        return cargoMapper.selectList(new LambdaQueryWrapper<BookingCargo>()
+                .eq(BookingCargo::getTenantId, row.getTenantId())
+                .eq(BookingCargo::getBookingId, row.getId()));
+    }
+
+    private static BookingDtos.View toView(Booking row, List<BookingCargo> cargo) {
+        return new BookingDtos.View(row.getId(), row.getBookingNo(), row.getOrderId(),
+                row.getCarrierId(), row.getBookingStatus(), row.getBookingChannel(),
+                row.getBookingConfirmNo(), row.getRequestId(), row.getEtd(), row.getEta(),
+                row.getRemark(), cargo.stream().map(c -> new BookingDtos.CargoView(
+                        c.getId(), c.getContainerNo(), c.getContainerTypeCode(), c.getQty(),
+                        c.getWeightKg(), c.getVolumeCbm(), c.getCargoDesc(),
+                        c.getIsDangerous(), c.getUnNo())).toList());
+    }
+
     private static BigDecimal nz(BigDecimal v) {
         return v == null ? BigDecimal.ZERO : v;
+    }
+
+    private static int nzInt(Integer v) {
+        return v == null ? 0 : v;
     }
 }
