@@ -89,10 +89,11 @@ public class ExceptionServiceImpl implements ExceptionService {
     @Transactional
     public TrackingDtos.ExceptionView assign(Long tenantId, Long id, Long assignee) {
         ExceptionEvent row = require(tenantId, id);
-        transition(row, row.getStatus(), PROCESSING);
+        String from = row.getStatus();
+        transition(row, from, PROCESSING);
         row.setAssignee(assignee);
         row.setFirstRespondedAt(LocalDateTime.now());
-        update(row, "assignee", "first_responded_at");
+        update(row, from);
         publish(row, com.lumen.tracking.event.TrackingEvent.EXCEPTION_ASSIGNED, "assigned");
         return toView(row);
     }
@@ -108,7 +109,7 @@ public class ExceptionServiceImpl implements ExceptionService {
         String from = row.getStatus();
         transition(row, from, ESCALATED);
         row.setEscalatedLevel((row.getEscalatedLevel() == null ? 0 : row.getEscalatedLevel()) + 1);
-        update(row, "escalated_level");
+        update(row, from);
         publish(row, com.lumen.tracking.event.TrackingEvent.EXCEPTION_ESCALATED, reason);
         return toView(row);
     }
@@ -121,9 +122,10 @@ public class ExceptionServiceImpl implements ExceptionService {
             throw new TrackingException(TrackingErrorCode.STATE_TRANSITION_INVALID,
                     "只有 PROCESSING/ESCALATED 可转工单");
         }
-        transition(row, row.getStatus(), TICKETED);
+        String from = row.getStatus();
+        transition(row, from, TICKETED);
         row.setSolution(ticketNo);
-        update(row, "solution");
+        update(row, from);
         publish(row, com.lumen.tracking.event.TrackingEvent.EXCEPTION_TICKETED, ticketNo);
         return toView(row);
     }
@@ -136,10 +138,11 @@ public class ExceptionServiceImpl implements ExceptionService {
             throw new TrackingException(TrackingErrorCode.STATE_TRANSITION_INVALID,
                     "只有 PROCESSING/ESCALATED 可解决");
         }
-        transition(row, row.getStatus(), RESOLVED);
+        String from = row.getStatus();
+        transition(row, from, RESOLVED);
         row.setSolution(solution);
         row.setResolvedAt(LocalDateTime.now());
-        update(row, "solution", "resolved_at");
+        update(row, from);
         publish(row, com.lumen.tracking.event.TrackingEvent.EXCEPTION_RESOLVED, solution);
         return toView(row);
     }
@@ -153,7 +156,7 @@ public class ExceptionServiceImpl implements ExceptionService {
         }
         transition(row, RESOLVED, CLOSED);
         row.setClosedAt(LocalDateTime.now());
-        update(row, "closed_at");
+        update(row, "RESOLVED");
         publish(row, com.lumen.tracking.event.TrackingEvent.EXCEPTION_CLOSED, "closed");
         return toView(row);
     }
@@ -168,7 +171,7 @@ public class ExceptionServiceImpl implements ExceptionService {
         transition(row, CLOSED, REOPENED);
         row.setReopenedAt(LocalDateTime.now());
         row.setEscalatedLevel(0);
-        update(row, "reopened_at", "escalated_level");
+        update(row, "CLOSED");
         publish(row, com.lumen.tracking.event.TrackingEvent.EXCEPTION_REOPENED, reason);
         return toView(row);
     }
@@ -210,14 +213,11 @@ public class ExceptionServiceImpl implements ExceptionService {
         row.setStatus(to);
     }
 
-    private void update(ExceptionEvent row, String... extraColumns) {
+    private void update(ExceptionEvent row, String from) {
         LambdaUpdateWrapper<ExceptionEvent> wrapper = new LambdaUpdateWrapper<ExceptionEvent>()
                 .eq(ExceptionEvent::getId, row.getId())
-                .eq(ExceptionEvent::getStatus, row.getStatus())
+                .eq(ExceptionEvent::getStatus, from)
                 .set(ExceptionEvent::getStatus, row.getStatus());
-        for (String ignored : extraColumns) {
-            // 字段写入统一按实体全量 set，保持简单；wrapper 只承担 id + 状态 CAS。
-        }
         wrapper.set(ExceptionEvent::getAssignee, row.getAssignee())
                 .set(ExceptionEvent::getFirstRespondedAt, row.getFirstRespondedAt())
                 .set(ExceptionEvent::getEscalatedLevel, row.getEscalatedLevel())

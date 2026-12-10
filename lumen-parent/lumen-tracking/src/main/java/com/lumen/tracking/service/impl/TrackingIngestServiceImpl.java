@@ -84,6 +84,12 @@ public class TrackingIngestServiceImpl implements TrackingIngestService {
         boolean duplicate = hasRecentDuplicate(tenantId, businessKey, req.eventTime());
         row.setEventType(standard);
         row.setNormalizedAt(LocalDateTime.now());
+        requireUpdated(mapper.update(null, new LambdaUpdateWrapper<TrackingEvent>()
+                .eq(TrackingEvent::getId, row.getId())
+                .eq(TrackingEvent::getPipelineStatus, RAW)
+                .set(TrackingEvent::getPipelineStatus, NORMALIZED)
+                .set(TrackingEvent::getEventType, row.getEventType())
+                .set(TrackingEvent::getNormalizedAt, row.getNormalizedAt())));
 
         if (standard == null || standard.isBlank() || duplicate) {
             String reason = standard == null || standard.isBlank()
