@@ -10,6 +10,7 @@ import com.lumen.tracking.TrackingException;
 import com.lumen.tracking.dto.TrackingDtos;
 import com.lumen.tracking.entity.TrackingEvent;
 import com.lumen.tracking.mapper.TrackingEventMapper;
+import com.lumen.tracking.service.ExceptionService;
 import com.lumen.tracking.service.MilestoneService;
 import com.lumen.tracking.service.NormalizationHook;
 import com.lumen.tracking.service.TrackingIngestService;
@@ -41,6 +42,7 @@ public class TrackingIngestServiceImpl implements TrackingIngestService {
     private final StateMachineEngine stateMachineEngine;
     private final EventBus eventBus;
     private final MilestoneService milestoneService;
+    private final ExceptionService exceptionService;
 
     @Override
     @Transactional
@@ -114,6 +116,7 @@ public class TrackingIngestServiceImpl implements TrackingIngestService {
         publish(row, com.lumen.tracking.event.TrackingEvent.NORMALIZED, standard);
         publish(row, com.lumen.tracking.event.TrackingEvent.PUBLISHED, standard);
         milestoneService.onPublished(tenantId, row);
+        exceptionService.createFromEvent(tenantId, row, standard);
         return toView(row);
     }
 

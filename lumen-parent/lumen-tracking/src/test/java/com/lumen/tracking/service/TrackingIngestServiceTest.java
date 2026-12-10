@@ -45,6 +45,7 @@ class TrackingIngestServiceTest {
     @Mock private StateMachineEngine stateMachineEngine;
     @Mock private EventBus eventBus;
     @Mock private MilestoneService milestoneService;
+    @Mock private ExceptionService exceptionService;
 
     private TrackingIngestService service;
 
@@ -56,7 +57,7 @@ class TrackingIngestServiceTest {
         TableInfoHelper.initTableInfo(assistant, TrackingEvent.class);
 
         service = new TrackingIngestServiceImpl(mapper, numberGenerator, hook,
-                stateMachineEngine, eventBus, milestoneService);
+                stateMachineEngine, eventBus, milestoneService, exceptionService);
         when(numberGenerator.generate("TRK")).thenReturn("TRK-20261210-000001");
         doAnswer(inv -> {
             TrackingEvent e = inv.getArgument(0);
