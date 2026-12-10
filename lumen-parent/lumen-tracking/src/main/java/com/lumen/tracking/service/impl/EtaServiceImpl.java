@@ -123,6 +123,14 @@ public class EtaServiceImpl implements EtaService {
     }
 
     @Override
+    public TrackingDtos.EtaView get(Long tenantId, Long etaId) {
+        Eta row = mapper.selectOne(new LambdaQueryWrapper<Eta>()
+                .eq(Eta::getTenantId, tenantId).eq(Eta::getId, etaId));
+        if (row == null) throw new TrackingException(TrackingErrorCode.NOT_FOUND);
+        return toView(row);
+    }
+
+    @Override
     @Transactional
     public int scanStale() {
         LocalDateTime deadline = LocalDateTime.now().minusHours(STALE_HOURS);
