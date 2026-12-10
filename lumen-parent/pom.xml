@@ -58,6 +58,8 @@
         <module>lumen-quotation</module>
         <!-- 4.14: 订舱与操作域（切片 E） -->
         <module>lumen-booking</module>
+        <!-- 4.15: 跟踪与异常域（切片 F） -->
+        <module>lumen-tracking</module>
         <module>lumen-bootstrap</module>
     </modules>
 
