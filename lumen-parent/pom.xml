@@ -60,6 +60,8 @@
         <module>lumen-booking</module>
         <!-- 4.15: 跟踪与异常域（切片 F） -->
         <module>lumen-tracking</module>
+        <!-- 4.16: 报关与关务域（切片 G） -->
+        <module>lumen-customs</module>
         <module>lumen-bootstrap</module>
     </modules>
 

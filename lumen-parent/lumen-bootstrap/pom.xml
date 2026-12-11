@@ -82,6 +82,12 @@
             <artifactId>lumen-tracking</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- 4.16: 报关与关务域. 显式声明, 保证 V50 迁移与 CustomsController 在 classpath 上 -->
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-customs</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
