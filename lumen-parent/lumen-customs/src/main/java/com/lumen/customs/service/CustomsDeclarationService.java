@@ -1,0 +1,32 @@
+package com.lumen.customs.service;
+
+import com.lumen.customs.dto.CustomsDtos;
+
+import java.util.List;
+
+/** 报关单生命周期服务. */
+public interface CustomsDeclarationService {
+    CustomsDtos.View create(Long tenantId, CustomsDtos.CreateRequest request);
+
+    CustomsDtos.View get(Long tenantId, Long declarationId);
+
+    CustomsDtos.View preSubmit(Long tenantId, Long declarationId);
+
+    CustomsDtos.View submit(Long tenantId, Long declarationId);
+
+    CustomsDtos.View inspect(Long tenantId, Long declarationId, String result);
+
+    CustomsDtos.View release(Long tenantId, Long declarationId);
+
+    CustomsDtos.View reject(Long tenantId, Long declarationId, String reason);
+
+    CustomsDtos.View close(Long tenantId, Long declarationId);
+
+    CustomsDtos.View cancel(Long tenantId, Long declarationId, String reason);
+
+    CustomsDtos.View voided(Long tenantId, Long declarationId, String reason);
+
+    CustomsDtos.View returnToDraft(Long tenantId, Long declarationId, String reason);
+
+    List<CustomsDtos.View> listByOrder(Long tenantId, Long orderId);
+}
