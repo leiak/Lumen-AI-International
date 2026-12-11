@@ -101,7 +101,9 @@ public class PortalAuthService {
         // 4.14 — 订舱提单门户端 (V48 seed 到 sys_permission id 236..238, 并绑 role 14)
         "customer:bl:view",
         "customer:bl:confirm",
-        "customer:bl:return"
+        "customer:bl:return",
+        // 4.16 — 报关关务门户端 (V50 seed 到 sys_permission id 264, 并绑 role 14)
+        "customer:customs:view"
     );
 
     @Autowired SysUserMapper userMapper;
