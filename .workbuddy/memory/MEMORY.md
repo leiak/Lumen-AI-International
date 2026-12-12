@@ -1,0 +1,22 @@
+# 项目长期记忆：Lumen 国际物流
+
+## Git 推送约定（2026-12-12 用户明确）
+
+- **任务完成即推送**：每个迭代/任务做完（开发 + 全量回归 + 执行记录 + 本地提交）后直接 `git push origin main`，不再询问用户是否推送。
+- 推送后核验 `HEAD == origin/main`、`ahead=0`、工作区干净。
+- 只在用户当次明确要求「先别推」时才跳过。
+- 当前开发模式：直接在 `main` 分支开发（不切 feature 分支），全程 superpowers TDD 流程。
+
+## 迭代节奏与基线
+
+- 每片新业务固定套路：spec + plan → T1 模块骨架/新迁移（先 RED 缺表）→ 事件注册 → 服务/状态机 → 控制器/门户 → 端到端 outbox IT → 全量回归执行记录。
+- V1–V50 冻结，新增迁移按序号递增（4.14=V48, 4.15=V49, 4.16=V50, 4.17=V51）。
+- 错误码分段：报价 24xxx(实际以仓库为准)、订舱 25001+、跟踪 26001+、报关 27001+、段 28001+。
+- outbox 事件键全局唯一，逐键一个嵌套事件子类并注册；已占用 `milestone.reached`/`exception.escalated`，新域用自己前缀。
+- RBAC 快照在 `OrderSchemaIT.EXPECTED_BINDINGS`，每片新权限须用真实库 `GROUP_CONCAT` 重算并同步 `group_concat_max_len`。
+
+## 测试环境
+
+- Docker 不可用；IT 走本地 MySQL/Redis 复用模式：`-Dlumen.test.reuse-containers=true -Dlumen.test.mysql.port=3306`。
+- 固定排除：Docker 依赖测试（`BillingRuleMapperTest`/`MasterDataIT`/`WmsInventoryServiceTest`）与本地时区冲突的 `OutboxDeliverySemanticsIT#claim_refreshesUpdatedAt_withDbClock`。
+- Maven 本地仓：`-Dmaven.repo.local=D:/repository`。
