@@ -1,0 +1,136 @@
+package com.lumen.handling.controller;
+
+import com.lumen.common.api.R;
+import com.lumen.common.tenant.TenantContext;
+import com.lumen.handling.HandlingErrorCode;
+import com.lumen.handling.HandlingException;
+import com.lumen.handling.dto.HandlingDtos;
+import com.lumen.handling.service.DirectLoadPolicy;
+import com.lumen.handling.service.HandlingOrderService;
+import com.lumen.handling.service.HandlingResourceService;
+import com.lumen.handling.service.TransitHubService;
+import com.lumen.handling.service.TransshipmentService;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.Map;
+
+/** 管理端装卸/换装转运接口. */
+@RestController
+@RequestMapping("/api/v1/handling")
+@RequiredArgsConstructor
+public class HandlingController {
+    private final TransshipmentService transshipmentService;
+    private final HandlingOrderService orderService;
+    private final HandlingResourceService resourceService;
+    private final TransitHubService hubService;
+    private final DirectLoadPolicy directLoadPolicy;
+
+    @PostMapping("/tasks")
+    @PreAuthorize("hasAuthority('handling:create')")
+    public R<HandlingDtos.TaskView> createTask(@Valid @RequestBody HandlingDtos.CreateTaskRequest body) {
+        return R.ok(transshipmentService.create(tenant(), body));
+    }
+
+    @GetMapping("/tasks/{id}")
+    @PreAuthorize("hasAuthority('handling:view')")
+    public R<HandlingDtos.TaskView> getTask(@PathVariable Long id) {
+        return R.ok(transshipmentService.get(tenant(), id));
+    }
+
+    @GetMapping("/tasks/orders/{orderId}")
+    @PreAuthorize("hasAuthority('handling:view')")
+    public R<List<HandlingDtos.TaskView>> tasksByOrder(@PathVariable Long orderId) {
+        return R.ok(transshipmentService.listByOrder(tenant(), orderId));
+    }
+
+    @PostMapping("/tasks/{id}/advance")
+    @PreAuthorize("hasAuthority('handling:advance')")
+    public R<HandlingDtos.TaskView> advance(@PathVariable Long id,
+                                            @RequestBody HandlingDtos.AdvanceRequest body) {
+        return R.ok(transshipmentService.advance(tenant(), id, body));
+    }
+
+    @GetMapping("/tasks/{id}/strategy")
+    @PreAuthorize("hasAuthority('handling:view')")
+    public R<HandlingDtos.LoadStrategyView> strategy(@PathVariable Long id) {
+        HandlingDtos.TaskView task = transshipmentService.get(tenant(), id);
+        HandlingDtos.HubView hub = task.transitHubId() == null ? null : hubService.get(tenant(), task.transitHubId());
+        return R.ok(directLoadPolicy.decide(task, hub));
+    }
+
+    @PostMapping("/orders")
+    @PreAuthorize("hasAuthority('handling:order')")
+    public R<HandlingDtos.OrderView> createOrder(@Valid @RequestBody HandlingDtos.CreateOrderRequest body) {
+        return R.ok(orderService.create(tenant(), body));
+    }
+
+    @PostMapping("/orders/{id}/start")
+    @PreAuthorize("hasAuthority('handling:order')")
+    public R<HandlingDtos.OrderView> startOrder(@PathVariable Long id) {
+        return R.ok(orderService.start(tenant(), id));
+    }
+
+    @PostMapping("/orders/{id}/complete")
+    @PreAuthorize("hasAuthority('handling:order')")
+    public R<HandlingDtos.OrderView> completeOrder(@PathVariable Long id) {
+        return R.ok(orderService.complete(tenant(), id));
+    }
+
+    @PostMapping("/orders/{id}/exception")
+    @PreAuthorize("hasAuthority('handling:order')")
+    public R<HandlingDtos.OrderView> exceptionOrder(@PathVariable Long id,
+                                                    @RequestBody(required = false) Map<String, Object> body) {
+        return R.ok(orderService.exception(tenant(), id, str(body, "reason")));
+    }
+
+    @PostMapping("/resources/occupy")
+    @PreAuthorize("hasAuthority('handling:resource')")
+    public R<HandlingDtos.ResourceView> occupy(@Valid @RequestBody HandlingDtos.OccupyRequest body) {
+        return R.ok(resourceService.occupy(tenant(), body));
+    }
+
+    @PostMapping("/resources/{id}/release")
+    @PreAuthorize("hasAuthority('handling:resource')")
+    public R<HandlingDtos.ResourceView> release(@PathVariable Long id,
+                                                @RequestBody(required = false) Map<String, Object> body) {
+        return R.ok(resourceService.release(tenant(), id, str(body, "requestId")));
+    }
+
+    @GetMapping("/resources/available")
+    @PreAuthorize("hasAuthority('handling:resource')")
+    public R<List<HandlingDtos.ResourceView>> availableResources(@org.springframework.web.bind.annotation.RequestParam(required = false) Long hubId) {
+        return R.ok(resourceService.availableByHub(tenant(), hubId));
+    }
+
+    @GetMapping("/hubs")
+    @PreAuthorize("hasAuthority('handling:view')")
+    public R<List<HandlingDtos.HubView>> hubs() {
+        return R.ok(hubService.list(tenant()));
+    }
+
+    @GetMapping("/hubs/available")
+    @PreAuthorize("hasAuthority('handling:view')")
+    public R<List<HandlingDtos.HubView>> availableHubs() {
+        return R.ok(hubService.available(tenant()));
+    }
+
+    private static Long tenant() {
+        Long t = TenantContext.get();
+        if (t == null) throw new HandlingException(HandlingErrorCode.PARAM_INVALID, "缺少租户上下文");
+        return t;
+    }
+
+    private static String str(Map<String, Object> body, String key) {
+        if (body == null || body.get(key) == null) return null;
+        return String.valueOf(body.get(key));
+    }
+}

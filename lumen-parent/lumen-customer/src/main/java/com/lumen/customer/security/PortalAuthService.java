@@ -105,7 +105,9 @@ public class PortalAuthService {
         // 4.16 — 报关关务门户端 (V50 seed 到 sys_permission id 264, 并绑 role 14)
         "customer:customs:view",
         // 4.17 — 多式联运段门户端 (V51 seed 到 sys_permission id 270, 并绑 role 14)
-        "customer:segment:view"
+        "customer:segment:view",
+        // 4.18 — 装卸换装转运门户端 (V52 seed 到 sys_permission id 276, 并绑 role 14)
+        "customer:handling:view"
     );
 
     @Autowired SysUserMapper userMapper;
