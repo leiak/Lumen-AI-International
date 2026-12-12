@@ -66,6 +66,8 @@
         <module>lumen-segment</module>
         <!-- 4.18: 装卸 / 换装转运域 -->
         <module>lumen-handling</module>
+        <!-- 4.19: 逆向物流域 -->
+        <module>lumen-reverse</module>
         <module>lumen-bootstrap</module>
     </modules>
 
