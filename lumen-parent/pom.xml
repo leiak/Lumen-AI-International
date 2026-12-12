@@ -64,6 +64,8 @@
         <module>lumen-customs</module>
         <!-- 4.17: 多式联运段域 -->
         <module>lumen-segment</module>
+        <!-- 4.18: 装卸 / 换装转运域 -->
+        <module>lumen-handling</module>
         <module>lumen-bootstrap</module>
     </modules>
 
