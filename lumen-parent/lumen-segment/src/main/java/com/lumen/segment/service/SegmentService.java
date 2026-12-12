@@ -1,0 +1,24 @@
+package com.lumen.segment.service;
+
+import com.lumen.segment.dto.SegmentDtos;
+
+import java.util.List;
+
+/** 多式联运段服务. */
+public interface SegmentService {
+    /** 创建段：校验委托单存在、模式枚举、段序号唯一、request_id 幂等. */
+    SegmentDtos.View create(Long tenantId, SegmentDtos.CreateRequest req);
+
+    /** 推进段状态（状态 CAS + 事件）. */
+    SegmentDtos.View advance(Long tenantId, Long segmentId, SegmentDtos.AdvanceRequest req);
+
+    /** 取消段（从 PENDING/其他允许态）. */
+    SegmentDtos.View cancel(Long tenantId, Long segmentId, String reason);
+
+    SegmentDtos.View get(Long tenantId, Long segmentId);
+
+    List<SegmentDtos.View> listByOrder(Long tenantId, Long orderId);
+
+    /** 客户只读视图，customerId 只从 JWT 取. */
+    List<SegmentDtos.View> listOwned(Long tenantId, Long orderId, Long customerId);
+}
