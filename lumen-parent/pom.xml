@@ -62,6 +62,8 @@
         <module>lumen-tracking</module>
         <!-- 4.16: 报关与关务域（切片 G） -->
         <module>lumen-customs</module>
+        <!-- 4.17: 多式联运段域 -->
+        <module>lumen-segment</module>
         <module>lumen-bootstrap</module>
     </modules>
 
