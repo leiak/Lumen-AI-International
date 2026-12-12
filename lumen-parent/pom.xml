@@ -68,6 +68,8 @@
         <module>lumen-handling</module>
         <!-- 4.19: 逆向物流域 -->
         <module>lumen-reverse</module>
+        <!-- 4.20: 采购供应域 -->
+        <module>lumen-procurement</module>
         <module>lumen-bootstrap</module>
     </modules>
 
