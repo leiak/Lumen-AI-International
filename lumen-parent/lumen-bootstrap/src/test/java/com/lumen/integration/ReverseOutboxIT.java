@@ -101,7 +101,7 @@ class ReverseOutboxIT extends IntegrationBase {
                 "REQ-RV-RESTOCK-" + SUFFIX)).isEqualTo("CLOSED");
         assertThat(anyStatus("SELECT return_order_status FROM t_return_order WHERE request_ref = "
                 + "(SELECT id FROM t_return_request WHERE request_id=?)",
-                "REQ-RV-RESTOCK-" + SUFFIX)).isEqualTo("RESTOCKED");
+                "REQ-RV-RESTOCK-" + SUFFIX)).isEqualTo("CLOSED");
     }
 
     /** 一条完整正向流程，result 决定处置分支事件. */
@@ -122,6 +122,7 @@ class ReverseOutboxIT extends IntegrationBase {
         requestService.markProcessed(TENANT, request.id());
         closureService.refund(TENANT, request.id(), BigDecimal.valueOf(5));
         assertThat(closureService.close(TENANT, request.id()).requestStatus()).isEqualTo("CLOSED");
+        assertThat(orderService.close(TENANT, order.id()).returnOrderStatus()).isEqualTo("CLOSED");
     }
 
     private ReverseDtos.RequestView request(String tag, String returnType) {

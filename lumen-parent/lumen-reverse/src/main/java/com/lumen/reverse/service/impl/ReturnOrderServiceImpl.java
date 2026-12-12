@@ -197,6 +197,23 @@ public class ReturnOrderServiceImpl implements ReturnOrderService {
     }
 
     @Override
+    @Transactional
+    public ReverseDtos.OrderView close(Long tenantId, Long orderId) {
+        ReturnOrder row = require(tenantId, orderId);
+        String from = row.getReturnOrderStatus();
+        stateMachineEngine.assertTransition(SM, from, "CLOSED");
+        row.setReturnOrderStatus("CLOSED");
+        int updated = mapper.update(row, new LambdaUpdateWrapper<ReturnOrder>()
+                .eq(ReturnOrder::getId, orderId)
+                .eq(ReturnOrder::getTenantId, tenantId)
+                .eq(ReturnOrder::getReturnOrderStatus, from));
+        if (updated == 0) throw new ReverseException(ReverseErrorCode.STATE_TRANSITION_INVALID, "并发冲突");
+        eventBus.publish(ReverseEvent.of(ReverseEvent.RV_CLOSED, tenantId, orderId,
+                requestOf(tenantId, orderId), "order closed"));
+        return toView(row, itemsOf(tenantId, orderId));
+    }
+
+    @Override
     public List<ReverseDtos.InspectionView> inspections(Long tenantId, Long orderId) {
         require(tenantId, orderId);
         return inspectionMapper.selectList(new LambdaQueryWrapper<ReturnInspection>()

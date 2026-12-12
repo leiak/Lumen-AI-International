@@ -165,6 +165,22 @@ class ReturnOrderServiceTest {
     }
 
     @Test
+    @DisplayName("逆向单关单：RESTOCKED→CLOSED + rv.closed")
+    void closeOrder() {
+        when(mapper.selectOne(any())).thenReturn(order("RESTOCKED"));
+        when(mapper.update(any(), any(LambdaUpdateWrapper.class))).thenReturn(1);
+        when(itemMapper.selectList(any())).thenReturn(List.of());
+
+        ReverseDtos.OrderView view = service.close(1L, 7L);
+
+        assertThat(view.returnOrderStatus()).isEqualTo("CLOSED");
+        ArgumentCaptor<com.lumen.extension.outbox.DomainEvent> captor =
+                ArgumentCaptor.forClass(com.lumen.extension.outbox.DomainEvent.class);
+        verify(eventBus, times(1)).publish(captor.capture());
+        assertThat(captor.getValue().eventType()).isEqualTo(ReverseEvent.RV_CLOSED);
+    }
+
+    @Test
     @DisplayName("非法处置结论被拒")
     void invalidResultRejected() {
         assertThatThrownBy(() -> service.dispose(1L, 7L,

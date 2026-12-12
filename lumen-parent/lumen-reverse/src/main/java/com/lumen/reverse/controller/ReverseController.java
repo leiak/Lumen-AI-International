@@ -127,6 +127,12 @@ public class ReverseController {
         return R.ok(null);
     }
 
+    @PostMapping("/orders/{id}/close")
+    @PreAuthorize("hasAuthority('reverse:dispose')")
+    public R<ReverseDtos.OrderView> closeOrder(@PathVariable Long id) {
+        return R.ok(orderService.close(tenant(), id));
+    }
+
     @GetMapping("/orders/{id}")
     @PreAuthorize("hasAuthority('reverse:view')")
     public R<ReverseDtos.OrderView> getOrder(@PathVariable Long id) {

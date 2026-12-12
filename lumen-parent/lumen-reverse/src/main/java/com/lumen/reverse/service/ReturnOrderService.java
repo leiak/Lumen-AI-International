@@ -23,4 +23,7 @@ public interface ReturnOrderService {
 
     /** 质检处置记录 (按 id 升序). */
     List<ReverseDtos.InspectionView> inspections(Long tenantId, Long orderId);
+
+    /** 处置闭环后关单 RESTOCKED/REPAIRED/SCRAPPED→CLOSED（发 rv.closed）. */
+    ReverseDtos.OrderView close(Long tenantId, Long orderId);
 }
