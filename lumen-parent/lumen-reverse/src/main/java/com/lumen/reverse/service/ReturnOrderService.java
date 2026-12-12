@@ -20,4 +20,7 @@ public interface ReturnOrderService {
 
     ReverseDtos.OrderView get(Long tenantId, Long orderId);
     List<ReverseDtos.OrderView> listByRequest(Long tenantId, Long requestId);
+
+    /** 质检处置记录 (按 id 升序). */
+    List<ReverseDtos.InspectionView> inspections(Long tenantId, Long orderId);
 }

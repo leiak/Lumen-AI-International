@@ -143,6 +143,28 @@ class ReturnOrderServiceTest {
     }
 
     @Test
+    @DisplayName("质检记录查询：按租户+逆向单返回处置视图")
+    void inspections() {
+        ReturnInspection inspection = new ReturnInspection();
+        inspection.setId(9L);
+        inspection.setTenantId(1L);
+        inspection.setReturnOrderId(7L);
+        inspection.setInspectedBy(88L);
+        inspection.setResult("SELLABLE");
+        inspection.setDisposition("RESTOCK");
+        inspection.setRemark("ok");
+        when(mapper.selectOne(any())).thenReturn(order("RESTOCKED"));
+        when(inspectionMapper.selectList(any())).thenReturn(List.of(inspection));
+
+        List<ReverseDtos.InspectionView> views = service.inspections(1L, 7L);
+
+        assertThat(views).hasSize(1);
+        assertThat(views.get(0).inspectedBy()).isEqualTo(88L);
+        assertThat(views.get(0).result()).isEqualTo("SELLABLE");
+        assertThat(views.get(0).disposition()).isEqualTo("RESTOCK");
+    }
+
+    @Test
     @DisplayName("非法处置结论被拒")
     void invalidResultRejected() {
         assertThatThrownBy(() -> service.dispose(1L, 7L,

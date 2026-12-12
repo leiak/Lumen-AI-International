@@ -127,7 +127,9 @@ class PortalAuthServiceTest {
             // 4.14 — 订舱提单门户端 (V48 的 3 个权限)
             "customer:bl:view",
             "customer:bl:confirm",
-            "customer:bl:return", "customer:customs:view", "customer:segment:view", "customer:handling:view");
+            "customer:bl:return", "customer:customs:view", "customer:segment:view", "customer:handling:view",
+            // 4.19 — 逆向物流门户端 (V53 seed 到 sys_permission id 282, 并绑 role 14)
+            "customer:reverse:view");
     }
 
     @Test

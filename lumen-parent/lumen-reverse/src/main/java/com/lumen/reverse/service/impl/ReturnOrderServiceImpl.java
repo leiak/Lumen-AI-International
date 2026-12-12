@@ -196,6 +196,19 @@ public class ReturnOrderServiceImpl implements ReturnOrderService {
                 .stream().map(o -> toView(o, itemsOf(tenantId, o.getId()))).toList();
     }
 
+    @Override
+    public List<ReverseDtos.InspectionView> inspections(Long tenantId, Long orderId) {
+        require(tenantId, orderId);
+        return inspectionMapper.selectList(new LambdaQueryWrapper<ReturnInspection>()
+                        .eq(ReturnInspection::getTenantId, tenantId)
+                        .eq(ReturnInspection::getReturnOrderId, orderId)
+                        .orderByAsc(ReturnInspection::getId))
+                .stream()
+                .map(i -> new ReverseDtos.InspectionView(i.getId(), i.getReturnOrderId(),
+                        i.getInspectedBy(), i.getResult(), i.getDisposition(), i.getRemark()))
+                .toList();
+    }
+
     private ReturnOrder require(Long tenantId, Long orderId) {
         ReturnOrder row = mapper.selectOne(new LambdaQueryWrapper<ReturnOrder>()
                 .eq(ReturnOrder::getTenantId, tenantId)
