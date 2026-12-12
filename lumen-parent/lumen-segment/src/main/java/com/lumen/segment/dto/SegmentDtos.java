@@ -29,6 +29,7 @@ public final class SegmentDtos {
     ) {}
 
     public record HandoverRequest(
+            Long orderId,
             Long fromSegmentId,
             Long toSegmentId,
             String handoverType,
