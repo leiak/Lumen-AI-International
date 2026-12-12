@@ -1,0 +1,34 @@
+package com.lumen.procurement;
+
+import com.lumen.common.error.ErrorCode;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+
+/** 采购供应域错误码 (31001 起号，reverse 30014 上界之后). */
+@Getter
+@RequiredArgsConstructor
+public enum ProcurementErrorCode implements ErrorCode {
+    PARAM_INVALID(31001, "参数无效", 400),
+    SUPPLIER_NOT_FOUND(31002, "供应商不存在", 404),
+    SUPPLIER_INACTIVE(31003, "供应商已停用", 409),
+    DUPLICATE_SUPPLIER(31004, "供应商编码已存在", 409),
+    CONTRACT_NOT_FOUND(31005, "采购合同不存在", 404),
+    CONTRACT_INACTIVE(31006, "采购合同未生效", 409),
+    CONTRACT_SUPPLIER_MISMATCH(31007, "合同与供应商不匹配", 400),
+    CONTRACT_DATE_INVALID(31008, "合同有效期无效", 400),
+    REQUEST_NOT_FOUND(31009, "采购申请不存在", 404),
+    DUPLICATE_REQUEST(31010, "采购申请已存在", 409),
+    REQUEST_ITEM_INVALID(31011, "采购申请明细无效", 400),
+    REQUEST_STATE_INVALID(31012, "采购申请状态不允许该操作", 409),
+    BUDGET_EXCEEDED(31013, "采购金额超出预算", 409),
+    APPROVAL_REQUIRED(31014, "审批人不能为空", 400),
+    APPROVAL_REJECTED(31015, "审批未通过", 409),
+    ORDER_NOT_FOUND(31016, "采购订单不存在", 404),
+    ORDER_STATE_INVALID(31017, "采购订单状态不允许该操作", 409),
+    RECEIVE_QTY_EXCEEDED(31018, "收货数量超出订单数量", 400),
+    QUALITY_STATUS_INVALID(31019, "质量状态无效", 400);
+
+    private final int code;
+    private final String message;
+    private final int httpStatus;
+}
