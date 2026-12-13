@@ -1,0 +1,92 @@
+/**
+ * services/quotation/quotation.ts — HTTP surface lock (Iteration 4.22, T2).
+ *
+ * 报价有「状态轨 + 审批轨」双字段，但端点只按 quotationStatus 走，这里逐条钉住。
+ */
+
+import { describe, it, expect, vi } from 'vitest';
+
+vi.mock('@/services/request', () => {
+  const get = vi.fn();
+  const post = vi.fn();
+  const put = vi.fn();
+  const del = vi.fn();
+  const request = { get, post, put, delete: del };
+  return { request, default: request, ApiError: class extends Error {} };
+});
+
+import { request } from '@/services/request';
+import { quotationService } from '@/services/quotation/quotation';
+
+describe('quotationService', () => {
+  it('list() GETs /quotations with status + customerId', async () => {
+    vi.mocked(request.get).mockResolvedValueOnce([{ id: 1, quotationNo: 'QT-1' }]);
+
+    const rows = await quotationService.list('DRAFT', 7);
+
+    expect(request.get).toHaveBeenCalledWith('/quotations', {
+      params: { status: 'DRAFT', customerId: 7 },
+    });
+    expect(rows[0].quotationNo).toBe('QT-1');
+  });
+
+  it('get() GETs /quotations/{id}', async () => {
+    vi.mocked(request.get).mockResolvedValueOnce({ id: 3 });
+
+    await quotationService.get(3);
+
+    expect(request.get).toHaveBeenCalledWith('/quotations/3');
+  });
+
+  it('createDraft() POSTs the draft payload', async () => {
+    vi.mocked(request.post).mockResolvedValueOnce({ id: 9, quotationNo: 'QT-9' });
+    const body = { inquiryId: 5, title: '上海-洛杉矶 40HC', currencyCode: 'USD', validDays: 7 };
+
+    const created = await quotationService.createDraft(body);
+
+    expect(request.post).toHaveBeenCalledWith('/quotations', body);
+    expect(created.quotationNo).toBe('QT-9');
+  });
+
+  it('submit() POSTs to /{id}/submit', async () => {
+    vi.mocked(request.post).mockResolvedValueOnce({ id: 3, quotationStatus: 'PENDING_APPROVAL' });
+
+    const v = await quotationService.submit(3);
+
+    expect(request.post).toHaveBeenCalledWith('/quotations/3/submit');
+    expect(v.quotationStatus).toBe('PENDING_APPROVAL');
+  });
+
+  it('approve() POSTs to /{id}/approve', async () => {
+    vi.mocked(request.post).mockResolvedValueOnce({ id: 3 });
+
+    await quotationService.approve(3);
+
+    expect(request.post).toHaveBeenCalledWith('/quotations/3/approve');
+  });
+
+  it('reject() POSTs {reason} to /{id}/reject', async () => {
+    vi.mocked(request.post).mockResolvedValueOnce({ id: 3 });
+
+    await quotationService.reject(3, '毛利率过低');
+
+    expect(request.post).toHaveBeenCalledWith('/quotations/3/reject', { reason: '毛利率过低' });
+  });
+
+  it('send() POSTs to /{id}/send (锁价锁汇率)', async () => {
+    vi.mocked(request.post).mockResolvedValueOnce({ id: 3, priceLockedAt: '2026-12-13T10:00:00' });
+
+    const v = await quotationService.send(3);
+
+    expect(request.post).toHaveBeenCalledWith('/quotations/3/send');
+    expect(v.priceLockedAt).toBe('2026-12-13T10:00:00');
+  });
+
+  it('withdraw() POSTs to /{id}/withdraw', async () => {
+    vi.mocked(request.post).mockResolvedValueOnce({ id: 3 });
+
+    await quotationService.withdraw(3);
+
+    expect(request.post).toHaveBeenCalledWith('/quotations/3/withdraw');
+  });
+});
