@@ -51,9 +51,22 @@ class BookingServiceTest {
 
     @BeforeEach
     void setUp() {
+        // 4.22 的 list 用例要渲染 wrapper 的 SQL 片段，而 lambda 列名解析依赖 MP 表元数据；
+        // 纯 Mockito 测试没有 Mapper 注册，须显式初始化（同 BookingEntityColumnMappingTest 的口径）。
+        initTableInfo(Booking.class);
+        initTableInfo(BookingCargo.class);
         service = new BookingServiceImpl(bookingMapper, cargoMapper, numberGenerator,
                 orderService, new DefaultBookingPreCheckHook(), gateway, stateMachineEngine, eventBus);
         org.mockito.Mockito.lenient().when(bookingMapper.update(any(), any())).thenReturn(1);
+    }
+
+    private static void initTableInfo(Class<?> entity) {
+        com.baomidou.mybatisplus.core.MybatisConfiguration configuration =
+                new com.baomidou.mybatisplus.core.MybatisConfiguration();
+        org.apache.ibatis.builder.MapperBuilderAssistant assistant =
+                new org.apache.ibatis.builder.MapperBuilderAssistant(configuration, "");
+        assistant.setCurrentNamespace(entity.getName());
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(assistant, entity);
     }
 
     @Test
@@ -170,6 +183,64 @@ class BookingServiceTest {
         service.submit(1L, 100L);
 
         verify(gateway, times(0)).submit(any());
+    }
+
+    /**
+     * Iteration 4.22：订舱列表（此前只有 get 与动作方法，管理端列表页无数据源）。
+     * 只锁两件事 —— 行映射（含 4.22 新补的船名/港口/截关字段）与过滤条件确实进了 where。
+     */
+    @Test
+    void list_mapsRowsIncludingVesselPortAndCutoff() {
+        Booking row = booking("APPLYING");
+        row.setVesselName("EVER GIVEN");
+        row.setVoyageNo("001E");
+        row.setOriginPort("SHA");
+        row.setDestPort("LAX");
+        row.setCutOffAt(java.time.LocalDateTime.of(2026, 12, 20, 18, 0));
+        row.setContractNo("CT-1");
+        row.setAllocatedSpace("40HC x 2");
+        when(bookingMapper.selectList(any())).thenReturn(List.of(row));
+        when(cargoMapper.selectList(any())).thenReturn(List.of());
+
+        List<BookingDtos.View> views = service.list(1L, null, null);
+
+        assertThat(views).hasSize(1);
+        BookingDtos.View v = views.get(0);
+        assertThat(v.bookingNo()).isEqualTo("BK-20261205-000001");
+        assertThat(v.bookingStatus()).isEqualTo("APPLYING");
+        assertThat(v.vesselName()).isEqualTo("EVER GIVEN");
+        assertThat(v.voyageNo()).isEqualTo("001E");
+        assertThat(v.originPort()).isEqualTo("SHA");
+        assertThat(v.destPort()).isEqualTo("LAX");
+        assertThat(v.cutOffAt()).isEqualTo(java.time.LocalDateTime.of(2026, 12, 20, 18, 0));
+        assertThat(v.contractNo()).isEqualTo("CT-1");
+        assertThat(v.allocatedSpace()).isEqualTo("40HC x 2");
+    }
+
+    /** 不给过滤条件时不往 where 里塞 status / orderId（避免把空串当状态查）。 */
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void list_appliesStatusAndOrderIdFiltersOnlyWhenPresent() {
+        when(bookingMapper.selectList(any())).thenReturn(List.of());
+
+        service.list(1L, "APPLYING", 11L);
+
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.Wrapper<Booking>> cap =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.Wrapper.class);
+        verify(bookingMapper).selectList(cap.capture());
+        var wrapper = (com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Booking>) cap.getValue();
+        // MP 的 eq 把值包成 ISqlSegment 惰性求值，不先渲染 SQL 则 paramNameValuePairs 还是空的。
+        assertThat(wrapper.getSqlSegment()).contains("booking_status").contains("order_id");
+        assertThat(wrapper.getParamNameValuePairs().values()).contains(1L, "APPLYING", 11L);
+
+        // 空白状态不应进 where：再跑一次只给 tenantId。
+        org.mockito.Mockito.clearInvocations(bookingMapper);
+        when(bookingMapper.selectList(any())).thenReturn(List.of());
+        service.list(1L, "  ", null);
+        verify(bookingMapper).selectList(cap.capture());
+        var blank = (com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Booking>) cap.getValue();
+        assertThat(blank.getSqlSegment()).doesNotContain("booking_status").doesNotContain("order_id");
+        assertThat(blank.getParamNameValuePairs().values()).containsExactly(1L);
     }
 
     private static Booking booking(String status) {

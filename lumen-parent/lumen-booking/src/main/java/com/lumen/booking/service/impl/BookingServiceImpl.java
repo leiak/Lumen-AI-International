@@ -69,6 +69,25 @@ public class BookingServiceImpl implements BookingService {
     }
 
     @Override
+    public List<BookingDtos.View> list(Long tenantId, String status, Long orderId) {
+        if (tenantId == null) {
+            throw new BookingException(BookingErrorCode.PARAM_INVALID, "缺少租户上下文");
+        }
+        LambdaQueryWrapper<Booking> q = new LambdaQueryWrapper<Booking>()
+                .eq(Booking::getTenantId, tenantId);
+        if (status != null && !status.isBlank()) {
+            q.eq(Booking::getBookingStatus, status);
+        }
+        if (orderId != null) {
+            q.eq(Booking::getOrderId, orderId);
+        }
+        q.orderByDesc(Booking::getId);
+        return bookingMapper.selectList(q).stream()
+                .map(row -> toView(row, cargoOf(row)))
+                .toList();
+    }
+
+    @Override
     @Transactional
     public BookingDtos.View create(Long tenantId, BookingDtos.CreateRequest req) {
         if (tenantId == null || req == null || req.orderId() == null) {
@@ -149,6 +168,8 @@ public class BookingServiceImpl implements BookingService {
                 row.getId(), row.getBookingNo(), row.getOrderId(), row.getCarrierId(),
                 row.getBookingStatus(), row.getBookingChannel(), row.getBookingConfirmNo(),
                 row.getRequestId(), row.getEtd(), row.getEta(), row.getRemark(),
+                row.getVesselName(), row.getVoyageNo(), row.getOriginPort(), row.getDestPort(),
+                row.getCutOffAt(), row.getContractNo(), row.getAllocatedSpace(),
                 cargoRows.stream().map(c -> new BookingDtos.CargoView(
                         c.getId(), c.getContainerNo(), c.getContainerTypeCode(), c.getQty(),
                         c.getWeightKg(), c.getVolumeCbm(), c.getCargoDesc(),
@@ -301,7 +322,10 @@ public class BookingServiceImpl implements BookingService {
         return new BookingDtos.View(row.getId(), row.getBookingNo(), row.getOrderId(),
                 row.getCarrierId(), row.getBookingStatus(), row.getBookingChannel(),
                 row.getBookingConfirmNo(), row.getRequestId(), row.getEtd(), row.getEta(),
-                row.getRemark(), cargo.stream().map(c -> new BookingDtos.CargoView(
+                row.getRemark(), row.getVesselName(), row.getVoyageNo(),
+                row.getOriginPort(), row.getDestPort(), row.getCutOffAt(),
+                row.getContractNo(), row.getAllocatedSpace(),
+                cargo.stream().map(c -> new BookingDtos.CargoView(
                         c.getId(), c.getContainerNo(), c.getContainerTypeCode(), c.getQty(),
                         c.getWeightKg(), c.getVolumeCbm(), c.getCargoDesc(),
                         c.getIsDangerous(), c.getUnNo())).toList());

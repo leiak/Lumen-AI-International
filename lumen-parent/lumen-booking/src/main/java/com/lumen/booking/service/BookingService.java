@@ -8,6 +8,19 @@ public interface BookingService {
     /** 按 id 查询订舱单. */
     BookingDtos.View get(Long tenantId, Long bookingId);
 
+    /**
+     * 列表查询（Iteration 4.22 补口）.
+     *
+     * <p>此前只有 {@link #get} 与各动作方法，管理端列表页没有数据源。
+     * 与询价/报价的 {@code list(tenantId, status, customerId)} 同口径：租户隔离恒定，
+     * {@code status} / {@code orderId} 为可选过滤，按 id 倒序返回（后端无分页信封）。
+     *
+     * @param tenantId 租户（必填，隔离依据）
+     * @param status   订舱状态，空白视为不过滤
+     * @param orderId  来源委托单，{@code null} 视为不过滤
+     */
+    java.util.List<BookingDtos.View> list(Long tenantId, String status, Long orderId);
+
     /** 创建订舱单：校验委托单状态 + EP-3 + 幂等键 + 明细落库. */
     BookingDtos.View create(Long tenantId, BookingDtos.CreateRequest request);
 

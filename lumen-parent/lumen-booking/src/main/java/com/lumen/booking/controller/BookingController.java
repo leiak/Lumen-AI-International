@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
@@ -29,6 +30,14 @@ public class BookingController {
     @PreAuthorize("hasAuthority('booking:create')")
     public R<BookingDtos.View> create(@Valid @RequestBody BookingDtos.CreateRequest body) {
         return R.ok(service.create(tenant(), body));
+    }
+
+    @GetMapping
+    @PreAuthorize("hasAuthority('booking:view')")
+    public R<java.util.List<BookingDtos.View>> list(
+            @RequestParam(name = "status", required = false) String status,
+            @RequestParam(name = "orderId", required = false) Long orderId) {
+        return R.ok(service.list(tenant(), status, orderId));
     }
 
     @GetMapping("/{id}")
