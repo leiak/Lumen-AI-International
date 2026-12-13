@@ -28,7 +28,9 @@
 
 import { ProLayout } from '@ant-design/pro-components';
 import type { MenuDataItem } from '@ant-design/pro-components';
-import { CarOutlined, CustomerServiceOutlined, FileTextOutlined } from '@ant-design/icons';
+import {CarOutlined, CustomerServiceOutlined, FileTextOutlined,
+  ShoppingCartOutlined,
+} from '@ant-design/icons';
 import { useMemo } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 
@@ -113,6 +115,22 @@ export default function BasicLayout() {
             { path: '/dispatch/exceptions', name: t('menu.dispatch.exceptions'), perm: 'dispatch:exception:list' },
             // Iteration 4.1 PR5 — vehicle utilization dashboard
             { path: '/dispatch/dashboard', name: t('menu.dispatch.dashboard'),  perm: 'dispatch:dashboard:view' },
+          ],
+        },
+        // ---------------------------------------------------------------
+        // 采购供应 (Iteration 4.21) — 对应 4.20 后端 24 个端点
+        //   FE 路由前缀 /procurement/*; 后端 API 在 /api/v1/procurement/*
+        //   perm 与 V54 的 7 个 purchase:* 逐字一致。
+        // ---------------------------------------------------------------
+        {
+          path: '/procurement',
+          name: t('menu.procurement'),
+          icon: <ShoppingCartOutlined />,
+          children: [
+            { path: '/procurement/suppliers', name: t('menu.procurement.suppliers'), perm: 'purchase:view' },
+            { path: '/procurement/contracts', name: t('menu.procurement.contracts'), perm: 'purchase:view' },
+            { path: '/procurement/requests', name: t('menu.procurement.requests'), perm: 'purchase:view' },
+            { path: '/procurement/orders', name: t('menu.procurement.orders'), perm: 'purchase:view' },
           ],
         },
         // ---------------------------------------------------------------

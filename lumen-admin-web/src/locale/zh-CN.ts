@@ -48,6 +48,12 @@ export const zhCN = {
   'menu.finance.closing': '财务月结',
   'menu.finance.reconciliation': '对账差异',
   'menu.finance.reports': '财务报表',
+  // Iteration 4.21 — 采购供应域
+  'menu.procurement': '采购管理',
+  'menu.procurement.suppliers': '供应商',
+  'menu.procurement.contracts': '采购合同',
+  'menu.procurement.requests': '采购申请',
+  'menu.procurement.orders': '采购订单',
 
   // Common
   'common.search': '搜索',

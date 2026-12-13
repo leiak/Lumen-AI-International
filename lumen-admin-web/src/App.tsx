@@ -98,6 +98,13 @@ const FinancePaymentList = lazy(() => import('@/pages/Finance/Payments/List'));
 const FinanceClosingList = lazy(() => import('@/pages/Finance/Closing/List'));
 const FinanceReconciliationList = lazy(() => import('@/pages/Finance/Reconciliation/List'));
 const FinanceReportSummary = lazy(() => import('@/pages/Finance/Reports/Summary'));
+// 采购供应域 — Iteration 4.21（对应 4.20 后端的 24 个端点）。
+const ProcurementSupplierList = lazy(() => import('@/pages/Procurement/Supplier/List'));
+const ProcurementContractList = lazy(() => import('@/pages/Procurement/Contract/List'));
+const ProcurementRequestList = lazy(() => import('@/pages/Procurement/Request/List'));
+const ProcurementRequestDetail = lazy(() => import('@/pages/Procurement/Request/Detail'));
+const ProcurementOrderList = lazy(() => import('@/pages/Procurement/Order/List'));
+const ProcurementOrderDetail = lazy(() => import('@/pages/Procurement/Order/Detail'));
 const NotFound = lazy(() => import('@/pages/NotFound'));
 
 const pageFallback = <LoadingSkeleton type="page" />;
@@ -348,6 +355,31 @@ function App() {
                     <Route
                       path="/finance/reports"
                       element={<Suspense fallback={pageFallback}><FinanceReportSummary /></Suspense>}
+                    />
+                    {/* 采购供应域 — Iteration 4.21 */}
+                    <Route
+                      path="/procurement/suppliers"
+                      element={<Suspense fallback={pageFallback}><ProcurementSupplierList /></Suspense>}
+                    />
+                    <Route
+                      path="/procurement/contracts"
+                      element={<Suspense fallback={pageFallback}><ProcurementContractList /></Suspense>}
+                    />
+                    <Route
+                      path="/procurement/requests"
+                      element={<Suspense fallback={pageFallback}><ProcurementRequestList /></Suspense>}
+                    />
+                    <Route
+                      path="/procurement/requests/:id"
+                      element={<Suspense fallback={pageFallback}><ProcurementRequestDetail /></Suspense>}
+                    />
+                    <Route
+                      path="/procurement/orders"
+                      element={<Suspense fallback={pageFallback}><ProcurementOrderList /></Suspense>}
+                    />
+                    <Route
+                      path="/procurement/orders/:id"
+                      element={<Suspense fallback={pageFallback}><ProcurementOrderDetail /></Suspense>}
                     />
                   </Route>
 
