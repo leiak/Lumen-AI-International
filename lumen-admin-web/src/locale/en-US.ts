@@ -54,6 +54,12 @@ export const enUS: Record<ZhKey, string> = {
   'menu.procurement.contracts': 'Contracts',
   'menu.procurement.requests': 'Purchase Requests',
   'menu.procurement.orders': 'Purchase Orders',
+  // Iteration 4.22 — quotation & booking domains
+  'menu.quotation': 'Quotation',
+  'menu.quotation.inquiries': 'Inquiries',
+  'menu.quotation.quotations': 'Quotations',
+  'menu.booking': 'Booking',
+  'menu.booking.bookings': 'Bookings',
 
   'common.search': 'Search',
   'common.add': 'Add',

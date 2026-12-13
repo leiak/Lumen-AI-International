@@ -28,7 +28,7 @@
 
 import { ProLayout } from '@ant-design/pro-components';
 import type { MenuDataItem } from '@ant-design/pro-components';
-import {CarOutlined, CustomerServiceOutlined, FileTextOutlined,
+import {CarOutlined, ContainerOutlined, CustomerServiceOutlined, FileTextOutlined,
   ShoppingCartOutlined,
 } from '@ant-design/icons';
 import { useMemo } from 'react';
@@ -131,6 +131,29 @@ export default function BasicLayout() {
             { path: '/procurement/contracts', name: t('menu.procurement.contracts'), perm: 'purchase:view' },
             { path: '/procurement/requests', name: t('menu.procurement.requests'), perm: 'purchase:view' },
             { path: '/procurement/orders', name: t('menu.procurement.orders'), perm: 'purchase:view' },
+          ],
+        },
+        // ---------------------------------------------------------------
+        // 报价管理 / 订舱管理 (Iteration 4.22) — 对应 4.13 询价报价与 4.14 订舱
+        //   FE 路由前缀 /quotation/* 与 /booking/*;
+        //   后端 API 在 /api/v1/inquiries、/api/v1/quotations、/api/v1/bookings。
+        //   perm 与 V46 / V48 seed 的 inquiry:* / quotation:* / booking:* 逐字一致。
+        // ---------------------------------------------------------------
+        {
+          path: '/quotation',
+          name: t('menu.quotation'),
+          icon: <FileTextOutlined />,
+          children: [
+            { path: '/quotation/inquiries', name: t('menu.quotation.inquiries'), perm: 'inquiry:view' },
+            { path: '/quotation/quotations', name: t('menu.quotation.quotations'), perm: 'quotation:view' },
+          ],
+        },
+        {
+          path: '/booking',
+          name: t('menu.booking'),
+          icon: <ContainerOutlined />,
+          children: [
+            { path: '/booking/bookings', name: t('menu.booking.bookings'), perm: 'booking:view' },
           ],
         },
         // ---------------------------------------------------------------

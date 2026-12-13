@@ -54,6 +54,12 @@ export const zhCN = {
   'menu.procurement.contracts': '采购合同',
   'menu.procurement.requests': '采购申请',
   'menu.procurement.orders': '采购订单',
+  // Iteration 4.22 — 报价与订舱域
+  'menu.quotation': '报价管理',
+  'menu.quotation.inquiries': '询价单',
+  'menu.quotation.quotations': '报价单',
+  'menu.booking': '订舱管理',
+  'menu.booking.bookings': '订舱单',
 
   // Common
   'common.search': '搜索',

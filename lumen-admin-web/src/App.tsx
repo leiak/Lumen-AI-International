@@ -105,6 +105,14 @@ const ProcurementRequestList = lazy(() => import('@/pages/Procurement/Request/Li
 const ProcurementRequestDetail = lazy(() => import('@/pages/Procurement/Request/Detail'));
 const ProcurementOrderList = lazy(() => import('@/pages/Procurement/Order/List'));
 const ProcurementOrderDetail = lazy(() => import('@/pages/Procurement/Order/Detail'));
+// 报价域 — Iteration 4.22（对应 4.13 后端的询价 8 端点 + 报价 8 端点）。
+const QuotationInquiryList = lazy(() => import('@/pages/Quotation/Inquiry/List'));
+const QuotationInquiryDetail = lazy(() => import('@/pages/Quotation/Inquiry/Detail'));
+const QuotationQuotationList = lazy(() => import('@/pages/Quotation/Quotation/List'));
+const QuotationQuotationDetail = lazy(() => import('@/pages/Quotation/Quotation/Detail'));
+// 订舱域 — Iteration 4.22（对应 4.14 后端的订舱主单）。
+const BookingList = lazy(() => import('@/pages/Booking/List'));
+const BookingDetail = lazy(() => import('@/pages/Booking/Detail'));
 const NotFound = lazy(() => import('@/pages/NotFound'));
 
 const pageFallback = <LoadingSkeleton type="page" />;
@@ -380,6 +388,32 @@ function App() {
                     <Route
                       path="/procurement/orders/:id"
                       element={<Suspense fallback={pageFallback}><ProcurementOrderDetail /></Suspense>}
+                    />
+                    {/* 报价域 — Iteration 4.22（询价 + 报价，对应 4.13 后端） */}
+                    <Route
+                      path="/quotation/inquiries"
+                      element={<Suspense fallback={pageFallback}><QuotationInquiryList /></Suspense>}
+                    />
+                    <Route
+                      path="/quotation/inquiries/:id"
+                      element={<Suspense fallback={pageFallback}><QuotationInquiryDetail /></Suspense>}
+                    />
+                    <Route
+                      path="/quotation/quotations"
+                      element={<Suspense fallback={pageFallback}><QuotationQuotationList /></Suspense>}
+                    />
+                    <Route
+                      path="/quotation/quotations/:id"
+                      element={<Suspense fallback={pageFallback}><QuotationQuotationDetail /></Suspense>}
+                    />
+                    {/* 订舱域 — Iteration 4.22（对应 4.14 后端） */}
+                    <Route
+                      path="/booking/bookings"
+                      element={<Suspense fallback={pageFallback}><BookingList /></Suspense>}
+                    />
+                    <Route
+                      path="/booking/bookings/:id"
+                      element={<Suspense fallback={pageFallback}><BookingDetail /></Suspense>}
                     />
                   </Route>
 
