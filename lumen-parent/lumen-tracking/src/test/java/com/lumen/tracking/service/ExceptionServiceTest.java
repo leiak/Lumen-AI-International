@@ -157,6 +157,64 @@ class ExceptionServiceTest {
         return captor.getValue().eventType();
     }
 
+    @Test
+    @DisplayName("list：按状态 + 等级过滤，id 倒序")
+    void listFiltersByStatusAndSeverity() {
+        ExceptionEvent high = exception("ESCALATED", 2);
+        high.setSeverity("HIGH");
+        ExceptionEvent low = exception("PENDING", 0);
+        when(mapper.selectList(any())).thenReturn(List.of(high, low));
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<ExceptionEvent>> cap =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper.class);
+        List<TrackingDtos.ExceptionView> views = service.list(1L, "ESCALATED", "HIGH");
+        verify(mapper).selectList(cap.capture());
+
+        var wrapper = cap.getValue();
+        String sql = wrapper.getSqlSegment();
+        assertThat(wrapper.getParamNameValuePairs().values()).contains(1L, "ESCALATED", "HIGH");
+        assertThat(sql.toUpperCase()).contains("ORDER BY", "DESC");
+        assertThat(views).hasSize(2);
+        assertThat(views.get(0).escalatedLevel()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("list：空白过滤参数不进 where")
+    void listIgnoresBlankFilters() {
+        when(mapper.selectList(any())).thenReturn(List.of());
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<ExceptionEvent>> cap =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper.class);
+        service.list(1L, "  ", null);
+        verify(mapper).selectList(cap.capture());
+
+        var wrapper = cap.getValue();
+        wrapper.getSqlSegment();
+        assertThat(wrapper.getParamNameValuePairs().values()).containsExactly(1L);
+    }
+
+    @Test
+    @DisplayName("get：详情视图带描述/负责方/根因/方案/指派人")
+    void getExposesHandlingFields() {
+        ExceptionEvent row = exception("PROCESSING", 0);
+        row.setDescription("上海港压港两天");
+        row.setResponsibleParty("CARRIER");
+        row.setRootCause("船期调整");
+        row.setSolution("改配加班船");
+        row.setAssignee(88L);
+        when(mapper.selectOne(any())).thenReturn(row);
+
+        TrackingDtos.ExceptionView view = service.get(1L, 400L);
+
+        assertThat(view.description()).isEqualTo("上海港压港两天");
+        assertThat(view.responsibleParty()).isEqualTo("CARRIER");
+        assertThat(view.rootCause()).isEqualTo("船期调整");
+        assertThat(view.solution()).isEqualTo("改配加班船");
+        assertThat(view.assignee()).isEqualTo(88L);
+    }
+
     private static TrackingEvent trackingEvent(String status) {
         TrackingEvent row = new TrackingEvent();
         row.setId(100L);

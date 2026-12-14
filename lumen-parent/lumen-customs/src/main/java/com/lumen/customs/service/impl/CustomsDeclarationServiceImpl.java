@@ -321,6 +321,17 @@ public class CustomsDeclarationServiceImpl implements CustomsDeclarationService 
                 .stream().map(this::toView).toList();
     }
 
+    @Override
+    public List<CustomsDtos.View> list(Long tenantId, String status, Long orderId) {
+        String st = status == null || status.isBlank() ? null : status.trim();
+        return declarationMapper.selectList(new LambdaQueryWrapper<CustomsDeclaration>()
+                        .eq(CustomsDeclaration::getTenantId, tenantId)
+                        .eq(st != null, CustomsDeclaration::getDeclarationStatus, st)
+                        .eq(orderId != null, CustomsDeclaration::getOrderId, orderId)
+                        .orderByDesc(CustomsDeclaration::getId))
+                .stream().map(this::toView).toList();
+    }
+
     private int updateStatus(CustomsDeclaration row, String from) {
         return declarationMapper.update(null, new LambdaUpdateWrapper<CustomsDeclaration>()
                 .eq(CustomsDeclaration::getId, row.getId())

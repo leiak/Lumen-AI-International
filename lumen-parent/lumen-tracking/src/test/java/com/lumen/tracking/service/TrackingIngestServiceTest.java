@@ -145,6 +145,49 @@ class TrackingIngestServiceTest {
         assertThat(view.pipelineStatus()).isEqualTo("PUBLISHED");
     }
 
+    @Test
+    @DisplayName("list：按委托单 + 管道状态过滤，id 倒序")
+    void listFiltersByOrderAndPipelineStatus() {
+        TrackingEvent a = row("PUBLISHED", "SHIPPED");
+        a.setId(101L);
+        TrackingEvent b = row("DISCARDED", null);
+        b.setId(102L);
+        b.setDiscardedReason("DUPLICATE_WITHIN_TOLERANCE");
+        when(mapper.selectList(any())).thenReturn(List.of(b, a));
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<TrackingEvent>> cap =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper.class);
+        List<TrackingDtos.EventView> views = service.list(1L, 7L, "PUBLISHED");
+        verify(mapper).selectList(cap.capture());
+
+        var wrapper = cap.getValue();
+        // eq 的实参惰性写入 paramNameValuePairs，必须先渲染一次 SQL 片段。
+        String sql = wrapper.getSqlSegment();
+        assertThat(wrapper.getParamNameValuePairs().values()).contains(1L, 7L, "PUBLISHED");
+        assertThat(sql.toUpperCase()).contains("ORDER BY", "DESC");
+
+        assertThat(views).hasSize(2);
+        assertThat(views.get(0).id()).isEqualTo(102L);
+        assertThat(views.get(1).pipelineStatus()).isEqualTo("PUBLISHED");
+    }
+
+    @Test
+    @DisplayName("list：空白过滤参数不进 where")
+    void listIgnoresBlankFilters() {
+        when(mapper.selectList(any())).thenReturn(List.of());
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<TrackingEvent>> cap =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper.class);
+        service.list(1L, null, "   ");
+        verify(mapper).selectList(cap.capture());
+
+        var wrapper = cap.getValue();
+        wrapper.getSqlSegment();
+        assertThat(wrapper.getParamNameValuePairs().values()).containsExactly(1L);
+    }
+
     private static TrackingDtos.IngestRequest request(String requestId, String rawType) {
         return new TrackingDtos.IngestRequest(requestId, "EDI", "SRC-1", 7L, 8L,
                 "MSKU1234567", rawType, LocalDateTime.of(2026, 12, 10, 10, 0),

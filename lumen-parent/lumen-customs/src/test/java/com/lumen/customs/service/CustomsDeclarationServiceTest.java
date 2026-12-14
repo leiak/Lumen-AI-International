@@ -199,6 +199,47 @@ class CustomsDeclarationServiceTest {
                         LocalDate.of(2026, 12, 1), 1L)));
     }
 
+    @Test
+    @DisplayName("list：按状态 + 委托单过滤，id 倒序")
+    void listFiltersByStatusAndOrder() {
+        CustomsDeclaration declared = declaration("DECLARED");
+        declared.setId(101L);
+        CustomsDeclaration draft = declaration("DRAFT");
+        draft.setId(102L);
+        when(declarationMapper.selectList(any())).thenReturn(List.of(draft, declared));
+        when(itemMapper.selectList(any())).thenReturn(List.of(item()));
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<CustomsDeclaration>> cap =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper.class);
+        List<CustomsDtos.View> views = service.list(1L, "DECLARED", 7L);
+        verify(declarationMapper).selectList(cap.capture());
+
+        var wrapper = cap.getValue();
+        String sql = wrapper.getSqlSegment();
+        assertThat(wrapper.getParamNameValuePairs().values()).contains(1L, "DECLARED", 7L);
+        assertThat(sql.toUpperCase()).contains("ORDER BY", "DESC");
+        assertThat(views).hasSize(2);
+        assertThat(views.get(0).id()).isEqualTo(102L);
+        assertThat(views.get(0).items()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("list：空白过滤参数不进 where")
+    void listIgnoresBlankFilters() {
+        when(declarationMapper.selectList(any())).thenReturn(List.of());
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<CustomsDeclaration>> cap =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper.class);
+        service.list(1L, "  ", null);
+        verify(declarationMapper).selectList(cap.capture());
+
+        var wrapper = cap.getValue();
+        wrapper.getSqlSegment();
+        assertThat(wrapper.getParamNameValuePairs().values()).containsExactly(1L);
+    }
+
     private static CustomsDeclaration declaration(String status) {
         CustomsDeclaration row = new CustomsDeclaration();
         row.setId(100L);

@@ -12,4 +12,10 @@ public interface TrackingIngestService {
     TrackingDtos.EventView get(Long tenantId, Long eventId);
 
     List<TrackingDtos.EventView> timeline(Long tenantId, Long orderId);
+
+    /**
+     * 管理端事件列表（Iteration 4.23）：按委托单与管道状态过滤，id 倒序。
+     * 空白过滤参数忽略；入站仍走 {@link #ingest}，列表只读。
+     */
+    List<TrackingDtos.EventView> list(Long tenantId, Long orderId, String pipelineStatus);
 }

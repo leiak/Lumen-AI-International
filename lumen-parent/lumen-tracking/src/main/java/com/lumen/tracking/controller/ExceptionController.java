@@ -11,8 +11,10 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.Map;
 
 /** 管理端异常事件接口. */
@@ -26,6 +28,13 @@ public class ExceptionController {
     @PreAuthorize("hasAuthority('exception:assign')")
     public R<TrackingDtos.ExceptionView> create(@Valid @RequestBody TrackingDtos.ExceptionCreateRequest body) {
         return R.ok(service.create(TrackingController.tenant(), body));
+    }
+
+    @GetMapping
+    @PreAuthorize("hasAuthority('exception:view')")
+    public R<List<TrackingDtos.ExceptionView>> list(@RequestParam(required = false) String status,
+                                                    @RequestParam(required = false) String severity) {
+        return R.ok(service.list(TrackingController.tenant(), status, severity));
     }
 
     @GetMapping("/{id}")

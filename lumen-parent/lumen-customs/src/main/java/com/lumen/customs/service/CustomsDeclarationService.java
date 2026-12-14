@@ -29,4 +29,7 @@ public interface CustomsDeclarationService {
     CustomsDtos.View returnToDraft(Long tenantId, Long declarationId, String reason);
 
     List<CustomsDtos.View> listByOrder(Long tenantId, Long orderId);
+
+    /** 管理端报关单列表（Iteration 4.23）：按状态与委托单过滤，id 倒序；空白参数忽略. */
+    List<CustomsDtos.View> list(Long tenantId, String status, Long orderId);
 }

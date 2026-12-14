@@ -88,6 +88,13 @@ public final class TrackingDtos {
             LocalDateTime firstRespondedAt,
             LocalDateTime slaResolveAt,
             LocalDateTime resolvedAt,
-            LocalDateTime closedAt
+            LocalDateTime closedAt,
+            // Iteration 4.23 追加：详情页需要展示处理内容（纯追加，不动既有字段顺序）
+            String description,
+            String responsibleParty,
+            String rootCause,
+            String solution,
+            Long assignee,
+            LocalDateTime reopenedAt
     ) {}
 }

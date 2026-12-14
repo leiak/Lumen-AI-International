@@ -141,6 +141,17 @@ public class TrackingIngestServiceImpl implements TrackingIngestService {
                 .stream().map(TrackingIngestServiceImpl::toView).toList();
     }
 
+    @Override
+    public List<TrackingDtos.EventView> list(Long tenantId, Long orderId, String pipelineStatus) {
+        String status = pipelineStatus == null || pipelineStatus.isBlank() ? null : pipelineStatus.trim();
+        return mapper.selectList(new LambdaQueryWrapper<TrackingEvent>()
+                        .eq(TrackingEvent::getTenantId, tenantId)
+                        .eq(orderId != null, TrackingEvent::getOrderId, orderId)
+                        .eq(status != null, TrackingEvent::getPipelineStatus, status)
+                        .orderByDesc(TrackingEvent::getId))
+                .stream().map(TrackingIngestServiceImpl::toView).toList();
+    }
+
     private boolean hasRecentDuplicate(Long tenantId, String businessKey, LocalDateTime eventTime) {
         List<TrackingEvent> rows = mapper.selectList(new LambdaQueryWrapper<TrackingEvent>()
                 .eq(TrackingEvent::getTenantId, tenantId)

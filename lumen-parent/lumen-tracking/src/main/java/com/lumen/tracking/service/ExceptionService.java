@@ -23,4 +23,7 @@ public interface ExceptionService {
     TrackingDtos.ExceptionView reopen(Long tenantId, Long exceptionId, String reason);
 
     TrackingDtos.ExceptionView get(Long tenantId, Long exceptionId);
+
+    /** 管理端异常列表（Iteration 4.23）：按状态与等级过滤，id 倒序；空白参数忽略. */
+    java.util.List<TrackingDtos.ExceptionView> list(Long tenantId, String status, String severity);
 }

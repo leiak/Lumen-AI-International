@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -29,6 +30,13 @@ public class TrackingController {
     @PreAuthorize("hasAuthority('tracking:ingest')")
     public R<TrackingDtos.EventView> ingest(@Valid @RequestBody TrackingDtos.IngestRequest body) {
         return R.ok(service.ingest(tenant(), body));
+    }
+
+    @GetMapping("/events")
+    @PreAuthorize("hasAuthority('tracking:view')")
+    public R<List<TrackingDtos.EventView>> list(@RequestParam(required = false) Long orderId,
+                                                @RequestParam(required = false) String pipelineStatus) {
+        return R.ok(service.list(tenant(), orderId, pipelineStatus));
     }
 
     @GetMapping("/events/{id}")

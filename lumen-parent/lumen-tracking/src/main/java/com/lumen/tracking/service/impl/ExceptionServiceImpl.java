@@ -181,6 +181,18 @@ public class ExceptionServiceImpl implements ExceptionService {
         return toView(require(tenantId, id));
     }
 
+    @Override
+    public java.util.List<TrackingDtos.ExceptionView> list(Long tenantId, String status, String severity) {
+        String st = status == null || status.isBlank() ? null : status.trim();
+        String sv = severity == null || severity.isBlank() ? null : severity.trim();
+        return mapper.selectList(new LambdaQueryWrapper<ExceptionEvent>()
+                        .eq(ExceptionEvent::getTenantId, tenantId)
+                        .eq(st != null, ExceptionEvent::getStatus, st)
+                        .eq(sv != null, ExceptionEvent::getSeverity, sv)
+                        .orderByDesc(ExceptionEvent::getId))
+                .stream().map(ExceptionServiceImpl::toView).toList();
+    }
+
     private TrackingDtos.ExceptionView insert(Long tenantId, Long orderId, Long trackingEventId,
                                               String type, String severity, String description,
                                               LocalDateTime occurredAt, String responsibleParty) {
@@ -247,6 +259,8 @@ public class ExceptionServiceImpl implements ExceptionService {
         return new TrackingDtos.ExceptionView(row.getId(), row.getExceptionNo(), row.getOrderId(),
                 row.getExceptionType(), row.getSeverity(), row.getStatus(), row.getEscalatedLevel(),
                 row.getSlaFirstResponseAt(), row.getFirstRespondedAt(), row.getSlaResolveAt(),
-                row.getResolvedAt(), row.getClosedAt());
+                row.getResolvedAt(), row.getClosedAt(),
+                row.getDescription(), row.getResponsibleParty(), row.getRootCause(),
+                row.getSolution(), row.getAssignee(), row.getReopenedAt());
     }
 }
