@@ -190,6 +190,7 @@ public class TrackingIngestServiceImpl implements TrackingIngestService {
     private static TrackingDtos.EventView toView(TrackingEvent row) {
         return new TrackingDtos.EventView(row.getId(), row.getEventNo(), row.getOrderId(),
                 row.getBusinessKey(), row.getRawType(), row.getEventType(), row.getEventTime(),
-                row.getPipelineStatus(), row.getMileCode(), row.getDescription());
+                row.getPipelineStatus(), row.getMileCode(), row.getDescription(),
+                row.getDiscardedReason());
     }
 }

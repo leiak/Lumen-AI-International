@@ -169,6 +169,7 @@ class TrackingIngestServiceTest {
 
         assertThat(views).hasSize(2);
         assertThat(views.get(0).id()).isEqualTo(102L);
+        assertThat(views.get(0).discardedReason()).isEqualTo("DUPLICATE_WITHIN_TOLERANCE");
         assertThat(views.get(1).pipelineStatus()).isEqualTo("PUBLISHED");
     }
 

@@ -31,7 +31,9 @@ public final class TrackingDtos {
             LocalDateTime eventTime,
             String pipelineStatus,
             String mileCode,
-            String description
+            String description,
+            // Iteration 4.23 追加：列表页要展示丢弃原因（纯追加）
+            String discardedReason
     ) {}
 
     public record MilestoneView(
