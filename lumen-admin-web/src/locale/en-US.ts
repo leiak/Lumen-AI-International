@@ -60,6 +60,13 @@ export const enUS: Record<ZhKey, string> = {
   'menu.quotation.quotations': 'Quotations',
   'menu.booking': 'Booking',
   'menu.booking.bookings': 'Bookings',
+  // Iteration 4.23 — tracking & customs domains
+  'menu.tracking': 'Tracking',
+  'menu.tracking.events': 'Tracking Events',
+  'menu.tracking.timeline': 'Order Timeline',
+  'menu.tracking.exceptions': 'Exceptions',
+  'menu.customs': 'Customs',
+  'menu.customs.declarations': 'Declarations',
 
   'common.search': 'Search',
   'common.add': 'Add',

@@ -113,6 +113,13 @@ const QuotationQuotationDetail = lazy(() => import('@/pages/Quotation/Quotation/
 // 订舱域 — Iteration 4.22（对应 4.14 后端的订舱主单）。
 const BookingList = lazy(() => import('@/pages/Booking/List'));
 const BookingDetail = lazy(() => import('@/pages/Booking/Detail'));
+// 跟踪域 / 报关域 — Iteration 4.23（对应 4.16 跟踪事件 4 端点 + 4.17 报关 12 端点）。
+const TrackingList = lazy(() => import('@/pages/Tracking/List'));
+const TrackingTimeline = lazy(() => import('@/pages/Tracking/Timeline'));
+const TrackingExceptionList = lazy(() => import('@/pages/Tracking/Exception/List'));
+const TrackingExceptionDetail = lazy(() => import('@/pages/Tracking/Exception/Detail'));
+const CustomsDeclarationList = lazy(() => import('@/pages/Customs/List'));
+const CustomsDeclarationDetail = lazy(() => import('@/pages/Customs/Detail'));
 const NotFound = lazy(() => import('@/pages/NotFound'));
 
 const pageFallback = <LoadingSkeleton type="page" />;
@@ -414,6 +421,32 @@ function App() {
                     <Route
                       path="/booking/bookings/:id"
                       element={<Suspense fallback={pageFallback}><BookingDetail /></Suspense>}
+                    />
+                    {/* 跟踪域 — Iteration 4.23（对应 4.16 后端：事件管道 + 异常状态机） */}
+                    <Route
+                      path="/tracking/events"
+                      element={<Suspense fallback={pageFallback}><TrackingList /></Suspense>}
+                    />
+                    <Route
+                      path="/tracking/timeline"
+                      element={<Suspense fallback={pageFallback}><TrackingTimeline /></Suspense>}
+                    />
+                    <Route
+                      path="/tracking/exceptions"
+                      element={<Suspense fallback={pageFallback}><TrackingExceptionList /></Suspense>}
+                    />
+                    <Route
+                      path="/tracking/exceptions/:id"
+                      element={<Suspense fallback={pageFallback}><TrackingExceptionDetail /></Suspense>}
+                    />
+                    {/* 报关域 — Iteration 4.23（对应 4.17 后端：14 条转移的 CUSTOMS 状态机） */}
+                    <Route
+                      path="/customs/declarations"
+                      element={<Suspense fallback={pageFallback}><CustomsDeclarationList /></Suspense>}
+                    />
+                    <Route
+                      path="/customs/declarations/:id"
+                      element={<Suspense fallback={pageFallback}><CustomsDeclarationDetail /></Suspense>}
                     />
                   </Route>
 

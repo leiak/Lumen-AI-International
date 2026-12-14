@@ -28,7 +28,7 @@
 
 import { ProLayout } from '@ant-design/pro-components';
 import type { MenuDataItem } from '@ant-design/pro-components';
-import {CarOutlined, ContainerOutlined, CustomerServiceOutlined, FileTextOutlined,
+import {CarOutlined, ContainerOutlined, CustomerServiceOutlined, EnvironmentOutlined, FileProtectOutlined, FileTextOutlined,
   ShoppingCartOutlined,
 } from '@ant-design/icons';
 import { useMemo } from 'react';
@@ -154,6 +154,30 @@ export default function BasicLayout() {
           icon: <ContainerOutlined />,
           children: [
             { path: '/booking/bookings', name: t('menu.booking.bookings'), perm: 'booking:view' },
+          ],
+        },
+        // ---------------------------------------------------------------
+        // 跟踪管理 / 报关管理 (Iteration 4.23) — 对应 4.16 跟踪事件与 4.17 报关
+        //   FE 路由前缀 /tracking/* 与 /customs/*;
+        //   后端 API 在 /api/v1/tracking/events、/api/v1/exceptions、/api/v1/customs/declarations。
+        //   perm 与 V49 / V50 seed 的 tracking:* / exception:* / customs:* 逐字一致。
+        // ---------------------------------------------------------------
+        {
+          path: '/tracking',
+          name: t('menu.tracking'),
+          icon: <EnvironmentOutlined />,
+          children: [
+            { path: '/tracking/events', name: t('menu.tracking.events'), perm: 'tracking:view' },
+            { path: '/tracking/timeline', name: t('menu.tracking.timeline'), perm: 'tracking:view' },
+            { path: '/tracking/exceptions', name: t('menu.tracking.exceptions'), perm: 'exception:view' },
+          ],
+        },
+        {
+          path: '/customs',
+          name: t('menu.customs'),
+          icon: <FileProtectOutlined />,
+          children: [
+            { path: '/customs/declarations', name: t('menu.customs.declarations'), perm: 'customs:view' },
           ],
         },
         // ---------------------------------------------------------------

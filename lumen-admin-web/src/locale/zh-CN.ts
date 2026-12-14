@@ -60,6 +60,13 @@ export const zhCN = {
   'menu.quotation.quotations': '报价单',
   'menu.booking': '订舱管理',
   'menu.booking.bookings': '订舱单',
+  // Iteration 4.23 — 跟踪与报关域
+  'menu.tracking': '跟踪管理',
+  'menu.tracking.events': '跟踪事件',
+  'menu.tracking.timeline': '委托单时间线',
+  'menu.tracking.exceptions': '异常事件',
+  'menu.customs': '报关管理',
+  'menu.customs.declarations': '报关单',
 
   // Common
   'common.search': '搜索',
