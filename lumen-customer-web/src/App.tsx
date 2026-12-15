@@ -20,6 +20,10 @@ import ReconDetail from './pages/Billing/ReconDetail';
 import InvoiceList from './pages/Billing/InvoiceList';
 import PaymentList from './pages/Billing/PaymentList';
 import AdjustmentList from './pages/Billing/AdjustmentList';
+import SegmentList from './pages/Intermodal/SegmentList';
+import TaskList from './pages/Handling/TaskList';
+import RequestList from './pages/Reverse/RequestList';
+import RequestDetail from './pages/Reverse/RequestDetail';
 
 export default function App() {
   return (
@@ -51,6 +55,11 @@ export default function App() {
         <Route path="/invoices" element={<RequireAuth><InvoiceList /></RequireAuth>} />
         <Route path="/payments" element={<RequireAuth><PaymentList /></RequireAuth>} />
         <Route path="/adjustments" element={<RequireAuth><AdjustmentList /></RequireAuth>} />
+        {/* 4.25 — 客户侧三域只读页 */}
+        <Route path="/segments" element={<RequireAuth><SegmentList /></RequireAuth>} />
+        <Route path="/handling" element={<RequireAuth><TaskList /></RequireAuth>} />
+        <Route path="/returns" element={<RequireAuth><RequestList /></RequireAuth>} />
+        <Route path="/returns/:id" element={<RequireAuth><RequestDetail /></RequireAuth>} />
         <Route path="/" element={<Navigate to="/track" />} />
         <Route path="*" element={<NotFound />} />
       </Route>

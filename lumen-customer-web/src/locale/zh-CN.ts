@@ -30,6 +30,9 @@ export const zhCN = {
     invoice: '发票',
     payment: '付款记录',
     adjustment: '我的调账单',
+    segments: '我的运输段',
+    handling: '我的转运任务',
+    returns: '我的退货单',
   },
   billing: {
     reconTitle: '月结对账单',

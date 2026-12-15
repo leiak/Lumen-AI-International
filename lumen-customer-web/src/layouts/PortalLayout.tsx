@@ -32,6 +32,9 @@ import {
   PlusSquareOutlined,
   WalletOutlined,
   AuditOutlined,
+  DeploymentUnitOutlined,
+  ToolOutlined,
+  RollbackOutlined,
 } from '@ant-design/icons';
 import {
   Outlet,
@@ -67,6 +70,10 @@ const MENU: Array<{ key: string; path: string; icon: React.ReactNode; label: str
   { key: 'invoices', path: '/invoices', icon: <FileTextOutlined />, label: zhCN.menu.invoice },
   { key: 'payments', path: '/payments', icon: <WalletOutlined />, label: zhCN.menu.payment },
   { key: 'adjustments', path: '/adjustments', icon: <AuditOutlined />, label: zhCN.menu.adjustment },
+  // 4.25 — 客户侧三域只读页（后端 customer:* 端点已存在，客户 JWT 校验归属）
+  { key: 'segments', path: '/segments', icon: <DeploymentUnitOutlined />, label: zhCN.menu.segments },
+  { key: 'handling', path: '/handling', icon: <ToolOutlined />, label: zhCN.menu.handling },
+  { key: 'returns', path: '/returns', icon: <RollbackOutlined />, label: zhCN.menu.returns },
   { key: 'profile', path: '/profile', icon: <ProfileOutlined />, label: zhCN.menu.profile },
 ];
 
