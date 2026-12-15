@@ -67,6 +67,13 @@ export const enUS: Record<ZhKey, string> = {
   'menu.tracking.exceptions': 'Exceptions',
   'menu.customs': 'Customs',
   'menu.customs.declarations': 'Declarations',
+  // Iteration 4.24 — intermodal / handling / reverse domains
+  'menu.segment': 'Intermodal',
+  'menu.segment.segments': 'Segments',
+  'menu.handling': 'Handling',
+  'menu.handling.tasks': 'Transshipment Tasks',
+  'menu.reverse': 'Reverse Logistics',
+  'menu.reverse.requests': 'Return Requests',
 
   'common.search': 'Search',
   'common.add': 'Add',

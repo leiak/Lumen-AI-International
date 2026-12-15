@@ -120,6 +120,13 @@ const TrackingExceptionList = lazy(() => import('@/pages/Tracking/Exception/List
 const TrackingExceptionDetail = lazy(() => import('@/pages/Tracking/Exception/Detail'));
 const CustomsDeclarationList = lazy(() => import('@/pages/Customs/List'));
 const CustomsDeclarationDetail = lazy(() => import('@/pages/Customs/Detail'));
+// 多式联运 / 装卸 / 逆向 — Iteration 4.24（对应 4.18 V51 + 4.19 V52 + 4.20 V53）。
+const SegmentList = lazy(() => import('@/pages/Segment/List'));
+const SegmentDetail = lazy(() => import('@/pages/Segment/Detail'));
+const HandlingList = lazy(() => import('@/pages/Handling/List'));
+const HandlingDetail = lazy(() => import('@/pages/Handling/Detail'));
+const ReverseList = lazy(() => import('@/pages/Reverse/List'));
+const ReverseDetail = lazy(() => import('@/pages/Reverse/Detail'));
 const NotFound = lazy(() => import('@/pages/NotFound'));
 
 const pageFallback = <LoadingSkeleton type="page" />;
@@ -447,6 +454,31 @@ function App() {
                     <Route
                       path="/customs/declarations/:id"
                       element={<Suspense fallback={pageFallback}><CustomsDeclarationDetail /></Suspense>}
+                    />
+                    {/* 多式联运 / 装卸 / 逆向 — Iteration 4.24 */}
+                    <Route
+                      path="/segment/segments"
+                      element={<Suspense fallback={pageFallback}><SegmentList /></Suspense>}
+                    />
+                    <Route
+                      path="/segment/segments/:id"
+                      element={<Suspense fallback={pageFallback}><SegmentDetail /></Suspense>}
+                    />
+                    <Route
+                      path="/handling/tasks"
+                      element={<Suspense fallback={pageFallback}><HandlingList /></Suspense>}
+                    />
+                    <Route
+                      path="/handling/tasks/:id"
+                      element={<Suspense fallback={pageFallback}><HandlingDetail /></Suspense>}
+                    />
+                    <Route
+                      path="/reverse/requests"
+                      element={<Suspense fallback={pageFallback}><ReverseList /></Suspense>}
+                    />
+                    <Route
+                      path="/reverse/requests/:id"
+                      element={<Suspense fallback={pageFallback}><ReverseDetail /></Suspense>}
                     />
                   </Route>
 

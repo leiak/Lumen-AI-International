@@ -67,6 +67,13 @@ export const zhCN = {
   'menu.tracking.exceptions': '异常事件',
   'menu.customs': '报关管理',
   'menu.customs.declarations': '报关单',
+  // Iteration 4.24 — 多式联运 / 装卸 / 逆向域
+  'menu.segment': '多式联运',
+  'menu.segment.segments': '运输段',
+  'menu.handling': '装卸管理',
+  'menu.handling.tasks': '转运任务',
+  'menu.reverse': '逆向物流',
+  'menu.reverse.requests': '退货申请',
 
   // Common
   'common.search': '搜索',

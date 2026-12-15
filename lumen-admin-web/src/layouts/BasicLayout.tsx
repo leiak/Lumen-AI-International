@@ -28,8 +28,8 @@
 
 import { ProLayout } from '@ant-design/pro-components';
 import type { MenuDataItem } from '@ant-design/pro-components';
-import {CarOutlined, ContainerOutlined, CustomerServiceOutlined, EnvironmentOutlined, FileProtectOutlined, FileTextOutlined,
-  ShoppingCartOutlined,
+import {CarOutlined, ContainerOutlined, CustomerServiceOutlined, DeploymentUnitOutlined, EnvironmentOutlined, FileProtectOutlined, FileTextOutlined,
+  RollbackOutlined, ShoppingCartOutlined, ToolOutlined,
 } from '@ant-design/icons';
 import { useMemo } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -178,6 +178,36 @@ export default function BasicLayout() {
           icon: <FileProtectOutlined />,
           children: [
             { path: '/customs/declarations', name: t('menu.customs.declarations'), perm: 'customs:view' },
+          ],
+        },
+        // ---------------------------------------------------------------
+        // 多式联运 / 装卸 / 逆向 (Iteration 4.24) — 对应 4.18 V51 / 4.19 V52 / 4.20 V53
+        //   FE 路由前缀 /segment/* /handling/* /reverse/*；
+        //   后端 API 在 /api/v1/segments、/api/v1/handling、/api/v1/reverse。
+        //   perm 与 V51/V52/V53 seed 的 segment:* / handling:* / reverse:* 逐字一致。
+        // ---------------------------------------------------------------
+        {
+          path: '/segment',
+          name: t('menu.segment'),
+          icon: <DeploymentUnitOutlined />,
+          children: [
+            { path: '/segment/segments', name: t('menu.segment.segments'), perm: 'segment:view' },
+          ],
+        },
+        {
+          path: '/handling',
+          name: t('menu.handling'),
+          icon: <ToolOutlined />,
+          children: [
+            { path: '/handling/tasks', name: t('menu.handling.tasks'), perm: 'handling:view' },
+          ],
+        },
+        {
+          path: '/reverse',
+          name: t('menu.reverse'),
+          icon: <RollbackOutlined />,
+          children: [
+            { path: '/reverse/requests', name: t('menu.reverse.requests'), perm: 'reverse:view' },
           ],
         },
         // ---------------------------------------------------------------
