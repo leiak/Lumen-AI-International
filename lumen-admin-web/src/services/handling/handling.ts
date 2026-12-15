@@ -1,0 +1,159 @@
+/**
+ * Lumen Admin — 装卸/换装转运 service (Iteration 4.24).
+ *
+ * 后端：`lumen-handling` 的 `HandlingController`（`/api/v1/handling`）。
+ * 本迭代 T1 补了 `GET /tasks` 与 `GET /orders`（后者此前无任何 GET）供管理端列表/详情取数。
+ *
+ * 动作接参：`AdvanceRequest(action,reason,requestId)`；
+ * `exception` 收 Map 取 `reason`；`inspect` 收 Map 取 `inspectedBy`。
+ * 权限（V52）：`handling:create|view|advance|order|resource`。
+ */
+
+import { request } from '@/services/request';
+
+/** `HandlingDtos.TaskView` 镜像。 */
+export interface TaskView {
+  id: number;
+  taskNo?: string;
+  orderId?: number;
+  fromSegmentId?: number;
+  toSegmentId?: number;
+  transitHubId?: number;
+  tsMode?: string;
+  tsStatus: string;
+  resourceId?: number;
+  plannedAt?: string;
+  actualAt?: string;
+  requestId?: string;
+  remark?: string;
+}
+
+/** `HandlingDtos.OrderView` 镜像。 */
+export interface HandlingOrderView {
+  id: number;
+  handlingNo?: string;
+  transshipmentTaskId?: number;
+  workType?: string;
+  resourceId?: number;
+  handlerId?: number;
+  hdStatus: string;
+  startedAt?: string;
+  completedAt?: string;
+  remark?: string;
+}
+
+/** `HandlingDtos.HubView` 镜像。 */
+export interface HubView {
+  id: number;
+  hubNo?: string;
+  hubName?: string;
+  hubType?: string;
+  country?: string;
+  region?: string;
+  address?: string;
+  capacity?: number;
+  hubStatus?: string;
+}
+
+/** `HandlingDtos.LoadStrategyView` 镜像。 */
+export interface LoadStrategyView {
+  taskId: number;
+  strategy?: string;
+  reason?: string;
+}
+
+export interface TaskCreatePayload {
+  orderId?: number;
+  fromSegmentId?: number;
+  toSegmentId?: number;
+  transitHubId?: number;
+  tsMode?: string;
+  plannedAt?: string;
+  requestId?: string;
+  remark?: string;
+}
+
+export interface AdvancePayload {
+  action: string;
+  reason?: string;
+  requestId?: string;
+}
+
+export interface OrderCreatePayload {
+  transshipmentTaskId?: number;
+  workType?: string;
+  resourceId?: number;
+  handlerId?: number;
+  remark?: string;
+}
+
+export interface DisposePayload {
+  inspectedBy?: number;
+  result?: string;
+  disposition?: string;
+  remark?: string;
+  items?: Array<{ sku?: string; processedQty?: number; disposition?: string }>;
+}
+
+export interface HandlingQuery {
+  status?: string;
+  orderId?: number;
+  taskId?: number;
+}
+
+function clean(params: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(params).filter(
+      ([, v]) => v !== undefined && v !== null && String(v).trim() !== '',
+    ),
+  );
+}
+
+export const handlingService = {
+  /** GET /handling/tasks — 转运任务列表（本迭代补）。 */
+  listTasks: (query: HandlingQuery = {}) =>
+    request.get('/handling/tasks', {
+      params: clean({ status: query.status, orderId: query.orderId }),
+    }) as unknown as Promise<TaskView[]>,
+
+  /** GET /handling/tasks/{id}。 */
+  getTask: (id: number) =>
+    request.get(`/handling/tasks/${id}`) as unknown as Promise<TaskView>,
+
+  /** POST /handling/tasks。 */
+  createTask: (payload: TaskCreatePayload) =>
+    request.post('/handling/tasks', payload) as unknown as Promise<TaskView>,
+
+  /** POST /handling/tasks/{id}/advance。 */
+  advance: (id: number, payload: AdvancePayload) =>
+    request.post(`/handling/tasks/${id}/advance`, payload) as unknown as Promise<TaskView>,
+
+  /** GET /handling/tasks/{id}/strategy — 直装/暂存策略。 */
+  strategy: (id: number) =>
+    request.get(`/handling/tasks/${id}/strategy`) as unknown as Promise<LoadStrategyView>,
+
+  /** GET /handling/orders — 装卸工单列表（本迭代补）。 */
+  listOrders: (query: HandlingQuery = {}) =>
+    request.get('/handling/orders', {
+      params: clean({ status: query.status, taskId: query.taskId }),
+    }) as unknown as Promise<HandlingOrderView[]>,
+
+  /** POST /handling/orders。 */
+  createOrder: (payload: OrderCreatePayload) =>
+    request.post('/handling/orders', payload) as unknown as Promise<HandlingOrderView>,
+
+  /** POST /handling/orders/{id}/start。 */
+  startOrder: (id: number) =>
+    request.post(`/handling/orders/${id}/start`) as unknown as Promise<HandlingOrderView>,
+
+  /** POST /handling/orders/{id}/complete。 */
+  completeOrder: (id: number) =>
+    request.post(`/handling/orders/${id}/complete`) as unknown as Promise<HandlingOrderView>,
+
+  /** POST /handling/orders/{id}/exception — 后端 Map 取 reason。 */
+  exceptionOrder: (id: number, reason: string) =>
+    request.post(`/handling/orders/${id}/exception`, { reason }) as unknown as Promise<HandlingOrderView>,
+
+  /** GET /handling/hubs — 转运枢纽（新建任务抽屉下拉用）。 */
+  hubs: () => request.get('/handling/hubs') as unknown as Promise<HubView[]>,
+};
