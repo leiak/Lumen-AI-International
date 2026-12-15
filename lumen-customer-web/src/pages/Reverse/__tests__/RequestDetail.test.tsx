@@ -3,7 +3,7 @@
  * myRequest + myOrder 两个只读端点；客户侧无 inspections 端点，不臆造质检表。
  */
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 

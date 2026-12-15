@@ -11,7 +11,7 @@ vi.mock('../http');
 import { portalSegmentService } from '../portalSegmentService';
 
 describe('portalSegmentService', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => { vi.clearAllMocks(); });
 
   it('byOrder() GETs /customer/segments/orders/{orderId} and unwraps data', async () => {
     const rows = [{ id: 1, segmentNoLabel: 'SEG-1', segmentStatus: 'PICKED' }];

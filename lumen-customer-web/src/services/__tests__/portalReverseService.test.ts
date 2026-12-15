@@ -11,7 +11,7 @@ vi.mock('../http');
 import { portalReverseService } from '../portalReverseService';
 
 describe('portalReverseService', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => { vi.clearAllMocks(); });
 
   it('myRequests() GETs /customer/reverse/requests', async () => {
     const rows = [{ id: 5, returnNo: 'RTN-1', requestStatus: 'APPROVED' }];

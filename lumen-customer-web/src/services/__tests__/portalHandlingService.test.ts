@@ -10,7 +10,7 @@ vi.mock('../http');
 import { portalHandlingService } from '../portalHandlingService';
 
 describe('portalHandlingService', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => { vi.clearAllMocks(); });
 
   it('byOrder() GETs /customer/handling/orders/{orderId} and unwraps data', async () => {
     const rows = [{ id: 3, taskNo: 'TS-1', tsStatus: 'LOADING' }];
