@@ -81,6 +81,17 @@ public class HandlingOrderServiceImpl implements HandlingOrderService {
                 .stream().map(this::toView).toList();
     }
 
+    @Override
+    public List<HandlingDtos.OrderView> list(Long tenantId, String status, Long taskId) {
+        String s = status == null || status.isBlank() ? null : status.trim();
+        return mapper.selectList(new LambdaQueryWrapper<HandlingOrder>()
+                        .eq(HandlingOrder::getTenantId, tenantId)
+                        .eq(taskId != null, HandlingOrder::getTransshipmentTaskId, taskId)
+                        .eq(s != null, HandlingOrder::getHdStatus, s)
+                        .orderByDesc(HandlingOrder::getId))
+                .stream().map(this::toView).toList();
+    }
+
     private HandlingDtos.OrderView transition(Long tenantId, Long orderId, String action,
                                               String to, String eventType, String reason) {
         HandlingOrder row = require(tenantId, orderId);

@@ -16,6 +16,9 @@ public interface TransshipmentService {
 
     List<HandlingDtos.TaskView> listByOrder(Long tenantId, Long orderId);
 
+    /** 管理端列表：状态 / 委托单可空，id 倒序. */
+    List<HandlingDtos.TaskView> list(Long tenantId, String status, Long orderId);
+
     /** 门户只读：customerId 只从 JWT 取. */
     List<HandlingDtos.TaskView> listOwned(Long tenantId, Long orderId, Long customerId);
 }

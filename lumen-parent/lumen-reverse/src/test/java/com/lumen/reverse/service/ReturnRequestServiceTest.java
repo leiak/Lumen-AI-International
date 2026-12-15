@@ -50,6 +50,12 @@ class ReturnRequestServiceTest {
 
     @BeforeEach
     void setUp() {
+        // MP 的 LambdaQueryWrapper 依赖 TableInfo 缓存：纯 Mockito 下需先注册实体元数据。
+        org.apache.ibatis.builder.MapperBuilderAssistant assistant =
+                new org.apache.ibatis.builder.MapperBuilderAssistant(
+                        new com.baomidou.mybatisplus.core.MybatisConfiguration(), "");
+        assistant.setCurrentNamespace(ReturnRequest.class.getName());
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(assistant, ReturnRequest.class);
         service = new ReturnRequestServiceImpl(mapper, numberGenerator, stateMachineEngine,
                 eventBus, orderService, new DefaultReturnApprovalPolicy());
     }
@@ -184,5 +190,22 @@ class ReturnRequestServiceTest {
         r.setReturnQty(java.math.BigDecimal.ONE);
         r.setDecisionAt(LocalDateTime.now());
         return r;
+    }
+
+    @Test
+    @DisplayName("list：按状态/客户过滤并按 id 倒序")
+    void listFilters() {
+        when(mapper.selectList(any())).thenReturn(List.of());
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<LambdaQueryWrapper<com.lumen.reverse.entity.ReturnRequest>> cap =
+                ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        service.list(1L, "APPROVED", 9L);
+        verify(mapper).selectList(cap.capture());
+
+        var wrapper = cap.getValue();
+        String sql = wrapper.getSqlSegment();
+        assertThat(wrapper.getParamNameValuePairs().values()).contains(1L, "APPROVED", 9L);
+        assertThat(sql.toUpperCase()).contains("ORDER BY", "DESC");
     }
 }

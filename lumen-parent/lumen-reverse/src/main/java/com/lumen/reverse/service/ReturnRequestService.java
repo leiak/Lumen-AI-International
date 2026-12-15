@@ -36,4 +36,7 @@ public interface ReturnRequestService {
     ReverseDtos.RequestView get(Long tenantId, Long requestId);
 
     List<ReverseDtos.RequestView> listByCustomer(Long tenantId, Long customerId);
+
+    /** 管理端列表：状态 / 客户可空，id 倒序. */
+    List<ReverseDtos.RequestView> list(Long tenantId, String status, Long customerId);
 }

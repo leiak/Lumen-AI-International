@@ -21,6 +21,9 @@ public interface ReturnOrderService {
     ReverseDtos.OrderView get(Long tenantId, Long orderId);
     List<ReverseDtos.OrderView> listByRequest(Long tenantId, Long requestId);
 
+    /** 管理端列表：状态 / 退货申请可空，id 倒序. */
+    List<ReverseDtos.OrderView> list(Long tenantId, String status, Long requestId);
+
     /** 质检处置记录 (按 id 升序). */
     List<ReverseDtos.InspectionView> inspections(Long tenantId, Long orderId);
 

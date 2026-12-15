@@ -51,6 +51,11 @@ class ReturnOrderServiceTest {
 
     @BeforeEach
     void setUp() {
+        org.apache.ibatis.builder.MapperBuilderAssistant assistant =
+                new org.apache.ibatis.builder.MapperBuilderAssistant(
+                        new com.baomidou.mybatisplus.core.MybatisConfiguration(), "");
+        assistant.setCurrentNamespace(ReturnOrder.class.getName());
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(assistant, ReturnOrder.class);
         service = new ReturnOrderServiceImpl(mapper, itemMapper, inspectionMapper, requestMapper,
                 numberGenerator, stateMachineEngine, eventBus, inventoryPort);
     }
@@ -208,5 +213,22 @@ class ReturnOrderServiceTest {
         r.setOrderId(1L);
         r.setReturnType("QUALITY");
         return r;
+    }
+
+    @Test
+    @DisplayName("list：按状态/退货申请过滤并按 id 倒序")
+    void listFilters() {
+        when(mapper.selectList(any())).thenReturn(List.of());
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<com.lumen.reverse.entity.ReturnOrder>> cap =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper.class);
+        service.list(1L, "RECEIVED", 5L);
+        verify(mapper).selectList(cap.capture());
+
+        var wrapper = cap.getValue();
+        String sql = wrapper.getSqlSegment();
+        assertThat(wrapper.getParamNameValuePairs().values()).contains(1L, "RECEIVED", 5L);
+        assertThat(sql.toUpperCase()).contains("ORDER BY", "DESC");
     }
 }

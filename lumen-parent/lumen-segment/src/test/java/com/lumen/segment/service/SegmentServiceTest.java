@@ -180,4 +180,22 @@ class SegmentServiceTest {
         s.setRequestId("req-1");
         return s;
     }
+
+    @Test
+    @DisplayName("list：按状态/委托单/运输模式过滤并按 id 倒序")
+    void listFilters() {
+        when(mapper.selectList(any())).thenReturn(java.util.List.of());
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<OrderSegment>> cap =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper.class);
+        service.list(1L, "PICKED", 7L, "SEA");
+        verify(mapper).selectList(cap.capture());
+
+        var wrapper = cap.getValue();
+        // eq 的值惰性写入 paramNameValuePairs，先渲染 SQL 片段。
+        String sql = wrapper.getSqlSegment();
+        assertThat(wrapper.getParamNameValuePairs().values()).contains(1L, "PICKED", 7L, "SEA");
+        assertThat(sql.toUpperCase()).contains("ORDER BY", "DESC");
+    }
 }

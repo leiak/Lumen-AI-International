@@ -171,6 +171,17 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
                 .stream().map(this::toView).toList();
     }
 
+    @Override
+    public List<ReverseDtos.RequestView> list(Long tenantId, String status, Long customerId) {
+        String s = status == null || status.isBlank() ? null : status.trim();
+        return mapper.selectList(new LambdaQueryWrapper<ReturnRequest>()
+                        .eq(ReturnRequest::getTenantId, tenantId)
+                        .eq(customerId != null, ReturnRequest::getCustomerId, customerId)
+                        .eq(s != null, ReturnRequest::getRequestStatus, s)
+                        .orderByDesc(ReturnRequest::getId))
+                .stream().map(this::toView).toList();
+    }
+
     private ReturnRequest require(Long tenantId, Long requestId) {
         ReturnRequest row = mapper.selectOne(new LambdaQueryWrapper<ReturnRequest>()
                 .eq(ReturnRequest::getTenantId, tenantId)

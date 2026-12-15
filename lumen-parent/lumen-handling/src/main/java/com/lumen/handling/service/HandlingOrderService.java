@@ -19,4 +19,7 @@ public interface HandlingOrderService {
     HandlingDtos.OrderView exception(Long tenantId, Long orderId, String reason);
 
     List<HandlingDtos.OrderView> listByTask(Long tenantId, Long taskId);
+
+    /** 管理端列表：状态 / 转运任务可空，id 倒序. */
+    List<HandlingDtos.OrderView> list(Long tenantId, String status, Long taskId);
 }

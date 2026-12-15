@@ -50,6 +50,15 @@ public class SegmentController {
         return R.ok(segmentService.listByOrder(tenant(), orderId));
     }
 
+    @GetMapping
+    @PreAuthorize("hasAuthority('segment:view')")
+    public R<List<SegmentDtos.View>> list(
+            @org.springframework.web.bind.annotation.RequestParam(required = false) String status,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) Long orderId,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) String mode) {
+        return R.ok(segmentService.list(tenant(), status, orderId, mode));
+    }
+
     @PostMapping("/{id}/advance")
     @PreAuthorize("hasAuthority('segment:advance')")
     public R<SegmentDtos.View> advance(@PathVariable Long id,

@@ -45,8 +45,10 @@ public class ReverseController {
 
     @GetMapping("/requests")
     @PreAuthorize("hasAuthority('reverse:view')")
-    public R<List<ReverseDtos.RequestView>> requestsByCustomer(@RequestParam Long customerId) {
-        return R.ok(requestService.listByCustomer(tenant(), customerId));
+    public R<List<ReverseDtos.RequestView>> listRequests(
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) Long customerId) {
+        return R.ok(requestService.list(tenant(), status, customerId));
     }
 
     @PostMapping("/requests/{id}/submit")
@@ -153,8 +155,10 @@ public class ReverseController {
 
     @GetMapping("/orders")
     @PreAuthorize("hasAuthority('reverse:view')")
-    public R<List<ReverseDtos.OrderView>> ordersByRequest(@RequestParam Long requestId) {
-        return R.ok(orderService.listByRequest(tenant(), requestId));
+    public R<List<ReverseDtos.OrderView>> listOrders(
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) Long requestId) {
+        return R.ok(orderService.list(tenant(), status, requestId));
     }
 
     private static Long tenant() {

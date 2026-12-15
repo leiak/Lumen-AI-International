@@ -132,6 +132,17 @@ public class TransshipmentServiceImpl implements TransshipmentService {
     }
 
     @Override
+    public List<HandlingDtos.TaskView> list(Long tenantId, String status, Long orderId) {
+        String s = status == null || status.isBlank() ? null : status.trim();
+        return mapper.selectList(new LambdaQueryWrapper<TransshipmentTask>()
+                        .eq(TransshipmentTask::getTenantId, tenantId)
+                        .eq(orderId != null, TransshipmentTask::getOrderId, orderId)
+                        .eq(s != null, TransshipmentTask::getTsStatus, s)
+                        .orderByDesc(TransshipmentTask::getId))
+                .stream().map(this::toView).toList();
+    }
+
+    @Override
     public List<HandlingDtos.TaskView> listOwned(Long tenantId, Long orderId, Long customerId) {
         if (customerId == null) throw new HandlingException(HandlingErrorCode.CUSTOMER_MISMATCH);
         if (orderService.getOwned(orderId, customerId) == null) {

@@ -159,6 +159,19 @@ public class SegmentServiceImpl implements SegmentService {
     }
 
     @Override
+    public List<SegmentDtos.View> list(Long tenantId, String status, Long orderId, String mode) {
+        String s = status == null || status.isBlank() ? null : status.trim();
+        String m = mode == null || mode.isBlank() ? null : mode.trim();
+        return mapper.selectList(new LambdaQueryWrapper<OrderSegment>()
+                        .eq(OrderSegment::getTenantId, tenantId)
+                        .eq(orderId != null, OrderSegment::getOrderId, orderId)
+                        .eq(s != null, OrderSegment::getSegmentStatus, s)
+                        .eq(m != null, OrderSegment::getSegmentMode, m)
+                        .orderByDesc(OrderSegment::getId))
+                .stream().map(this::toView).toList();
+    }
+
+    @Override
     public List<SegmentDtos.View> listOwned(Long tenantId, Long orderId, Long customerId) {
         if (customerId == null) throw new SegmentException(SegmentErrorCode.CUSTOMER_MISMATCH);
         // 校验委托单客户归属（跨客户拒绝）

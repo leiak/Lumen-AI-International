@@ -195,4 +195,21 @@ class TransshipmentServiceTest {
         s.setOrderId(orderId);
         return s;
     }
+
+    @Test
+    @DisplayName("list：按状态/委托单过滤并按 id 倒序")
+    void listFilters() {
+        when(mapper.selectList(any())).thenReturn(java.util.List.of());
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<com.lumen.handling.entity.TransshipmentTask>> cap =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper.class);
+        service.list(1L, "LOADING", 7L);
+        verify(mapper).selectList(cap.capture());
+
+        var wrapper = cap.getValue();
+        String sql = wrapper.getSqlSegment();
+        assertThat(wrapper.getParamNameValuePairs().values()).contains(1L, "LOADING", 7L);
+        assertThat(sql.toUpperCase()).contains("ORDER BY", "DESC");
+    }
 }

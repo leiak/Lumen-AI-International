@@ -52,6 +52,14 @@ public class HandlingController {
         return R.ok(transshipmentService.listByOrder(tenant(), orderId));
     }
 
+    @GetMapping("/tasks")
+    @PreAuthorize("hasAuthority('handling:view')")
+    public R<List<HandlingDtos.TaskView>> listTasks(
+            @org.springframework.web.bind.annotation.RequestParam(required = false) String status,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) Long orderId) {
+        return R.ok(transshipmentService.list(tenant(), status, orderId));
+    }
+
     @PostMapping("/tasks/{id}/advance")
     @PreAuthorize("hasAuthority('handling:advance')")
     public R<HandlingDtos.TaskView> advance(@PathVariable Long id,
@@ -65,6 +73,14 @@ public class HandlingController {
         HandlingDtos.TaskView task = transshipmentService.get(tenant(), id);
         HandlingDtos.HubView hub = task.transitHubId() == null ? null : hubService.get(tenant(), task.transitHubId());
         return R.ok(directLoadPolicy.decide(task, hub));
+    }
+
+    @GetMapping("/orders")
+    @PreAuthorize("hasAuthority('handling:view')")
+    public R<List<HandlingDtos.OrderView>> listOrders(
+            @org.springframework.web.bind.annotation.RequestParam(required = false) String status,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) Long taskId) {
+        return R.ok(orderService.list(tenant(), status, taskId));
     }
 
     @PostMapping("/orders")

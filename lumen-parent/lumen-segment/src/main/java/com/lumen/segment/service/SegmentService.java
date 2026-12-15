@@ -19,6 +19,9 @@ public interface SegmentService {
 
     List<SegmentDtos.View> listByOrder(Long tenantId, Long orderId);
 
+    /** 管理端列表：状态 / 委托单 / 运输模式可空，id 倒序. */
+    List<SegmentDtos.View> list(Long tenantId, String status, Long orderId, String mode);
+
     /** 客户只读视图，customerId 只从 JWT 取. */
     List<SegmentDtos.View> listOwned(Long tenantId, Long orderId, Long customerId);
 }

@@ -197,6 +197,17 @@ public class ReturnOrderServiceImpl implements ReturnOrderService {
     }
 
     @Override
+    public List<ReverseDtos.OrderView> list(Long tenantId, String status, Long requestId) {
+        String s = status == null || status.isBlank() ? null : status.trim();
+        return mapper.selectList(new LambdaQueryWrapper<ReturnOrder>()
+                        .eq(ReturnOrder::getTenantId, tenantId)
+                        .eq(requestId != null, ReturnOrder::getRequestRef, requestId)
+                        .eq(s != null, ReturnOrder::getReturnOrderStatus, s)
+                        .orderByDesc(ReturnOrder::getId))
+                .stream().map(o -> toView(o, itemsOf(tenantId, o.getId()))).toList();
+    }
+
+    @Override
     @Transactional
     public ReverseDtos.OrderView close(Long tenantId, Long orderId) {
         ReturnOrder row = require(tenantId, orderId);
