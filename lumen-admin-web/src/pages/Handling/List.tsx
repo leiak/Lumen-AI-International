@@ -1,0 +1,214 @@
+/**
+ * Lumen Admin — 转运任务列表（Iteration 4.24, T4）.
+ *
+ * 对应后端 `GET /api/v1/handling/tasks?status=&orderId=`（4.24-T1 补口）。
+ * 新建走 `POST /handling/tasks`，后端注解 `handling:create`，落 TS PENDING。
+ */
+
+import type { ProColumns } from '@ant-design/pro-components';
+import { ProTable } from '@ant-design/pro-components';
+import { App, Button, Col, Drawer, Form, Input, InputNumber, Row, Select, Tag, Typography } from 'antd';
+import { useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+
+import { useAccess } from '@/hooks/useAccess';
+import { handlingService } from '@/services/handling/handling';
+import type { TaskCreatePayload, TaskView } from '@/services/handling/handling';
+
+export const TS_MODE_LABEL: Record<string, string> = {
+  TRUCK: '公路',
+  RAIL: '铁路',
+  AIR: '空运',
+  SEA: '海运',
+};
+
+export const TS_STATUS_LABEL: Record<string, { text: string; color: string }> = {
+  PENDING: { text: '待到位', color: 'default' },
+  ARRIVED: { text: '已到位', color: 'processing' },
+  LOADING: { text: '装卸中', color: 'blue' },
+  TRANSFERRED: { text: '已换装', color: 'gold' },
+  DEPARTED: { text: '已离场', color: 'green' },
+  EXCEPTION: { text: '异常', color: 'red' },
+};
+
+export default function HandlingListPage() {
+  const actionRef = useRef<{ reload: () => void } | undefined>(undefined);
+  const nav = useNavigate();
+  const access = useAccess();
+  const { message } = App.useApp();
+
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [form] = Form.useForm<TaskCreatePayload>();
+
+  const columns: ProColumns<TaskView>[] = [
+    { title: '任务号', dataIndex: 'taskNo', width: 180, hideInSearch: true },
+    { title: '委托单 ID', dataIndex: 'orderId', width: 110, valueType: 'digit' },
+    {
+      title: '转运方式',
+      dataIndex: 'tsMode',
+      width: 110,
+      valueType: 'select',
+      fieldProps: {
+        options: Object.entries(TS_MODE_LABEL).map(([value, label]) => ({ value, label })),
+      },
+      render: (_, r) => TS_MODE_LABEL[r.tsMode ?? ''] ?? (r.tsMode ?? '—'),
+    },
+    { title: '枢纽 ID', dataIndex: 'transitHubId', width: 100, hideInSearch: true },
+    {
+      title: '状态',
+      dataIndex: 'tsStatus',
+      width: 110,
+      valueType: 'select',
+      fieldProps: {
+        options: Object.entries(TS_STATUS_LABEL).map(([value, { text }]) => ({
+          value,
+          label: text,
+        })),
+      },
+      render: (_, r) => {
+        const m = TS_STATUS_LABEL[r.tsStatus ?? ''] ?? {
+          text: r.tsStatus ?? '—',
+          color: 'default',
+        };
+        return <Tag color={m.color}>{m.text}</Tag>;
+      },
+    },
+    {
+      title: '计划时间',
+      dataIndex: 'plannedAt',
+      width: 180,
+      hideInSearch: true,
+      render: (_, r) => r.plannedAt ?? '—',
+    },
+    {
+      title: '实际时间',
+      dataIndex: 'actualAt',
+      width: 180,
+      hideInSearch: true,
+      render: (_, r) => r.actualAt ?? '—',
+    },
+    {
+      title: '操作',
+      valueType: 'option',
+      width: 100,
+      render: (_, row) => [
+        <Typography.Link key="detail" onClick={() => nav(`/handling/tasks/${row.id}`)}>
+          详情
+        </Typography.Link>,
+      ],
+    },
+  ];
+
+  const submit = async () => {
+    const values = await form.validateFields();
+    setSaving(true);
+    try {
+      await handlingService.createTask(values);
+      message.success('转运任务已创建');
+      setOpen(false);
+      form.resetFields();
+      actionRef.current?.reload();
+    } catch {
+      /* 拦截器已提示 */
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <>
+      <ProTable<TaskView>
+        headerTitle="转运任务列表"
+        actionRef={actionRef as never}
+        rowKey="id"
+        columns={columns}
+        search={{ labelWidth: 'auto' }}
+        request={async (params) => {
+          const rows = await handlingService.listTasks({
+            status: params.tsStatus as string | undefined,
+            orderId:
+              params.orderId === undefined || params.orderId === ''
+                ? undefined
+                : Number(params.orderId),
+          });
+          return { data: rows ?? [], total: rows?.length ?? 0, success: true };
+        }}
+        pagination={{ defaultPageSize: 20, showSizeChanger: true }}
+        toolBarRender={() =>
+          access.canRead('handling:create')
+            ? [
+                <Button key="create" type="primary" onClick={() => setOpen(true)}>
+                  新建转运任务
+                </Button>,
+              ]
+            : []
+        }
+      />
+
+      <Drawer
+        title="新建转运任务"
+        width={520}
+        open={open}
+        onClose={() => setOpen(false)}
+        destroyOnClose
+        extra={
+          <Button type="primary" loading={saving} onClick={() => void submit()}>
+            保存
+          </Button>
+        }
+      >
+        {/* 标签避开 ProTable 搜索列同名；Form name 避免 id 冲突（4.21/4.22 老坑）。 */}
+        <Form
+          form={form}
+          name="handlingTaskCreateForm"
+          layout="vertical"
+          preserve={false}
+          initialValues={{ tsMode: 'TRUCK' }}
+        >
+          <Row gutter={12}>
+            <Col span={12}>
+              <Form.Item
+                name="orderId"
+                label="关联委托单"
+                rules={[{ required: true, message: '请填写委托单 ID' }]}
+              >
+                <InputNumber min={1} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="tsMode" label="转运方式" rules={[{ required: true }]}>
+                <Select
+                  options={Object.entries(TS_MODE_LABEL).map(([value, label]) => ({
+                    value,
+                    label,
+                  }))}
+                />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="fromSegmentId" label="起始段 ID">
+                <InputNumber min={1} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="toSegmentId" label="目标段 ID">
+                <InputNumber min={1} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="transitHubId" label="中转枢纽 ID">
+                <InputNumber min={1} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="plannedAt" label="计划时间（ISO）">
+                <Input />
+              </Form.Item>
+            </Col>
+          </Row>
+        </Form>
+      </Drawer>
+    </>
+  );
+}
