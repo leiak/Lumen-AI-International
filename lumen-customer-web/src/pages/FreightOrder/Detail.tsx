@@ -160,6 +160,20 @@ const FreightOrderDetailPage: React.FC = () => {
               {zhCN.freightOrder.edit}
             </Button>
           ) : null}
+          {/* 4.26 — 只读深链：委托单 id 即段/任务后端 byOrder 的 orderId。
+              两个入口与状态机无关，CANCELLED 单也能点进去看关联段/任务。 */}
+          <Button
+            style={{ marginLeft: 8 }}
+            onClick={() => navigate(`/segments?orderId=${orderId}`)}
+          >
+            {zhCN.freightOrder.viewSegments}
+          </Button>
+          <Button
+            style={{ marginLeft: 8 }}
+            onClick={() => navigate(`/handling?orderId=${orderId}`)}
+          >
+            {zhCN.freightOrder.viewHandlingTasks}
+          </Button>
           <Button style={{ marginLeft: 8 }} onClick={() => navigate('/freight-orders')}>
             {zhCN.freightOrder.backToList}
           </Button>

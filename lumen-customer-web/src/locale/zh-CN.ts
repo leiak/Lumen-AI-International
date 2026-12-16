@@ -214,6 +214,9 @@ export const zhCN = {
      */
     adminCreatedHint: '本委托单由我方代建，如需修改请联系客服',
     backToList: '返回列表',
+    /** 4.26 — 委托单详情 → 段/任务只读深链入口。 */
+    viewSegments: '查看运输段',
+    viewHandlingTasks: '查看转运任务',
     cargoTitle: '货物明细',
     serviceTitle: '服务项 / 费用',
     addCargo: '添加货物明细',

@@ -52,6 +52,9 @@ export const enUS = {
      */
     adminCreatedHint: 'This order was created by our team. Please contact customer service to make changes.',
     backToList: 'Back to List',
+    /** 4.26 — 委托单详情 → 段/任务只读深链入口。 */
+    viewSegments: 'View Segments',
+    viewHandlingTasks: 'View Handling Tasks',
     cargoTitle: 'Cargo Items',
     serviceTitle: 'Service Items / Charges',
     addCargo: 'Add Cargo Item',
