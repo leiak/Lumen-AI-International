@@ -84,6 +84,28 @@ export default function ReverseDetailPage() {
   const [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState<ActionKind | null>(null);
   const [dialogForm] = Form.useForm();
+  const [exportingOrders, setExportingOrders] = useState<'xlsx' | 'pdf' | null>(null);
+
+  /** 导出当前申请下的逆向单（4.33）。 */
+  const doExportOrders = async (format: 'xlsx' | 'pdf') => {
+    setExportingOrders(format);
+    try {
+      const blob = await reverseService.exportOrders(format, { requestId });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `逆向单.${format}`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      message.success('已开始下载');
+    } catch {
+      /* 拦截器已提示 */
+    } finally {
+      setExportingOrders(null);
+    }
+  };
 
   const load = useCallback(async () => {
     if (!Number.isFinite(requestId)) return;
@@ -279,7 +301,29 @@ export default function ReverseDetailPage() {
       <Table<ReturnOrderView>
         style={{ marginTop: 16 }}
         rowKey="id"
-        title={() => '逆向单'}
+        title={() => (
+          <Space>
+            <span>逆向单</span>
+            {access.canRead('reverse:view') ? (
+              <>
+                <Button
+                  size="small"
+                  loading={exportingOrders === 'xlsx'}
+                  onClick={() => void doExportOrders('xlsx')}
+                >
+                  导出 Excel
+                </Button>
+                <Button
+                  size="small"
+                  loading={exportingOrders === 'pdf'}
+                  onClick={() => void doExportOrders('pdf')}
+                >
+                  导出 PDF
+                </Button>
+              </>
+            ) : null}
+          </Space>
+        )}
         columns={orderColumns}
         dataSource={orders}
         pagination={false}

@@ -9,6 +9,7 @@ import type { ProColumns } from '@ant-design/pro-components';
 import { ProTable } from '@ant-design/pro-components';
 import { App, Button, Col, Drawer, Form, Input, InputNumber, Row, Select, Tag, Typography } from 'antd';
 import { useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { useAccess } from '@/hooks/useAccess';
@@ -45,6 +46,30 @@ export default function ReverseListPage() {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm<CreateRequestPayload>();
+  // 导出用「当前筛选」——ProTable 的 query 只在 request 回调里给，这里存一份给工具栏按钮用。
+  const [currentQuery, setCurrentQuery] = useState<{ status?: string; customerId?: number }>({});
+  const [exporting, setExporting] = useState<'xlsx' | 'pdf' | null>(null);
+
+  /** 按当前筛选导出并把 blob 触发为浏览器下载（4.33）。 */
+  const doExport = async (format: 'xlsx' | 'pdf') => {
+    setExporting(format);
+    try {
+      const blob = await reverseService.exportRequests(format, { ...currentQuery });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `退货申请.${format}`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      message.success('已开始下载');
+    } catch {
+      /* 拦截器已提示 */
+    } finally {
+      setExporting(null);
+    }
+  };
 
   const columns: ProColumns<ReturnRequestView>[] = [
     { title: '退货单号', dataIndex: 'returnNo', width: 180, hideInSearch: true },
@@ -124,25 +149,39 @@ export default function ReverseListPage() {
         columns={columns}
         search={{ labelWidth: 'auto' }}
         request={async (params) => {
-          const rows = await reverseService.listRequests({
+          const query = {
             status: params.requestStatus as string | undefined,
             customerId:
               params.customerId === undefined || params.customerId === ''
                 ? undefined
                 : Number(params.customerId),
-          });
+          };
+          setCurrentQuery(query);
+          const rows = await reverseService.listRequests(query);
           return { data: rows ?? [], total: rows?.length ?? 0, success: true };
         }}
         pagination={{ defaultPageSize: 20, showSizeChanger: true }}
-        toolBarRender={() =>
-          access.canRead('reverse:request')
-            ? [
-                <Button key="create" type="primary" onClick={() => setOpen(true)}>
-                  新建退货申请
-                </Button>,
-              ]
-            : []
-        }
+        toolBarRender={() => {
+          const tools: ReactNode[] = [];
+          if (access.canRead('reverse:view')) {
+            tools.push(
+              <Button key="export-xlsx" loading={exporting === 'xlsx'} onClick={() => void doExport('xlsx')}>
+                导出 Excel
+              </Button>,
+              <Button key="export-pdf" loading={exporting === 'pdf'} onClick={() => void doExport('pdf')}>
+                导出 PDF
+              </Button>,
+            );
+          }
+          if (access.canRead('reverse:request')) {
+            tools.push(
+              <Button key="create" type="primary" onClick={() => setOpen(true)}>
+                新建退货申请
+              </Button>,
+            );
+          }
+          return tools;
+        }}
       />
 
       <Drawer

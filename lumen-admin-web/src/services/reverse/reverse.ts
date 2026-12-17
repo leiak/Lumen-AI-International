@@ -159,6 +159,13 @@ export const reverseService = {
   rejectShipment: (id: number, reason: string) =>
     request.post(`/reverse/requests/${id}/reject-shipment`, { reason }) as unknown as Promise<void>,
 
+  /** GET /reverse/requests/export — 按当前筛选导出 xlsx / pdf（4.33）。 */
+  exportRequests: (format: 'xlsx' | 'pdf', query: ReverseQuery = {}) =>
+    request.get('/reverse/requests/export', {
+      params: clean({ status: query.status, customerId: query.customerId, format }),
+      responseType: 'blob',
+    }) as unknown as Promise<Blob>,
+
   /** GET /reverse/orders/{id}。 */
   getOrder: (id: number) =>
     request.get(`/reverse/orders/${id}`) as unknown as Promise<ReturnOrderView>,
@@ -168,6 +175,13 @@ export const reverseService = {
     request.get('/reverse/orders', {
       params: clean({ status: query.status, requestId: query.requestId }),
     }) as unknown as Promise<ReturnOrderView[]>,
+
+  /** GET /reverse/orders/export — 按当前筛选导出 xlsx / pdf（4.33）。 */
+  exportOrders: (format: 'xlsx' | 'pdf', query: ReverseQuery = {}) =>
+    request.get('/reverse/orders/export', {
+      params: clean({ status: query.status, requestId: query.requestId, format }),
+      responseType: 'blob',
+    }) as unknown as Promise<Blob>,
 
   /** GET /reverse/orders/{id}/items。 */
   items: (id: number) =>

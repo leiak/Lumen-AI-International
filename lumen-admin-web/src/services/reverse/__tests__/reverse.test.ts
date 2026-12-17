@@ -43,6 +43,32 @@ describe('reverseService', () => {
     expect(rows[0].returnOrderNo).toBe('RTO-1');
   });
 
+  it('exportRequests() GETs /reverse/requests/export as blob with filters + format', async () => {
+    const blob = new Blob(['pdf'], { type: 'application/pdf' });
+    vi.mocked(request.get).mockResolvedValueOnce(blob);
+
+    const out = await reverseService.exportRequests('pdf', { status: 'APPROVED', customerId: 9 });
+
+    expect(request.get).toHaveBeenCalledWith('/reverse/requests/export', {
+      params: { status: 'APPROVED', customerId: 9, format: 'pdf' },
+      responseType: 'blob',
+    });
+    expect(out).toBe(blob);
+  });
+
+  it('exportOrders() GETs /reverse/orders/export as blob with requestId + format', async () => {
+    const blob = new Blob(['xlsx'], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    vi.mocked(request.get).mockResolvedValueOnce(blob);
+
+    const out = await reverseService.exportOrders('xlsx', { requestId: 5 });
+
+    expect(request.get).toHaveBeenCalledWith('/reverse/orders/export', {
+      params: { requestId: 5, format: 'xlsx' },
+      responseType: 'blob',
+    });
+    expect(out).toBe(blob);
+  });
+
   it('list() drops blank filters', async () => {
     vi.mocked(request.get).mockResolvedValue([]);
 
