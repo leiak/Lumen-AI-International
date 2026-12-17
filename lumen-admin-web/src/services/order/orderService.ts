@@ -363,6 +363,19 @@ export const orderService = {
     );
   },
 
+  /** 导出当前筛选为 xlsx/pdf（4.29）。后端返回二进制流（非 R<T> 信封）。 */
+  async export(
+    format: 'xlsx' | 'pdf',
+    query: Omit<OrderPageQuery, 'current' | 'size'> = {},
+  ): Promise<Blob> {
+    return asData<Blob>(
+      request.get('/orders/export', {
+        params: { ...query, format },
+        responseType: 'blob',
+      }),
+    );
+  },
+
   /** 2. 详情。 */
   async get(id: number): Promise<OrderDetail> {
     return asData<OrderDetail>(request.get<R<OrderDetail>>(`/orders/${id}`));

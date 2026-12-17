@@ -78,6 +78,23 @@ describe('orderService — 路径', () => {
     expect(url).not.toContain('/api/v1');
   });
 
+  it('export() GET /orders/export 为 blob，带筛选与 format', async () => {
+    const blob = new Blob(['xlsx'], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    vi.mocked(request.get).mockResolvedValueOnce(blob);
+
+    const out = await orderService.export('pdf', {
+      status: 'CONFIRMED', customerId: 7, orderNo: 'DO', businessType: 'OCEAN_FCL',
+    });
+
+    expect(request.get).toHaveBeenCalledWith('/orders/export', {
+      params: { status: 'CONFIRMED', customerId: 7, orderNo: 'DO', businessType: 'OCEAN_FCL', format: 'pdf' },
+      responseType: 'blob',
+    });
+    expect(out).toBe(blob);
+    const [url] = vi.mocked(request.get).mock.calls[0];
+    expect(url).not.toContain('/api/v1');
+  });
+
   it('get(id) GET /orders/{id} (相对路径)', async () => {
     vi.mocked(request.get).mockResolvedValueOnce(unwrapped({ id: 7 }));
 
