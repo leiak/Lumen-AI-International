@@ -119,6 +119,13 @@ export const segmentService = {
       params: clean({ status: query.status, orderId: query.orderId, mode: query.mode }),
     }) as unknown as Promise<SegmentView[]>,
 
+  /** GET /segments/export — 按当前筛选导出 xlsx / pdf（4.32）。 */
+  export: (format: 'xlsx' | 'pdf', query: SegmentQuery = {}) =>
+    request.get('/segments/export', {
+      params: clean({ status: query.status, orderId: query.orderId, mode: query.mode, format }),
+      responseType: 'blob',
+    }) as unknown as Promise<Blob>,
+
   /** GET /segments/{id}。 */
   get: (id: number) =>
     request.get(`/segments/${id}`) as unknown as Promise<SegmentView>,

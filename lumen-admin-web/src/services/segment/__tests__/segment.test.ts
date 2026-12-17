@@ -40,6 +40,30 @@ describe('segmentService', () => {
     expect(request.get).toHaveBeenCalledWith('/segments', { params: {} });
   });
 
+  it('export() GETs /segments/export as blob with filters + format', async () => {
+    const blob = new Blob(['pdf'], { type: 'application/pdf' });
+    vi.mocked(request.get).mockResolvedValueOnce(blob);
+
+    const out = await segmentService.export('pdf', { status: 'IN_TRANSIT', orderId: 11, mode: 'OCEAN' });
+
+    expect(request.get).toHaveBeenCalledWith('/segments/export', {
+      params: { status: 'IN_TRANSIT', orderId: 11, mode: 'OCEAN', format: 'pdf' },
+      responseType: 'blob',
+    });
+    expect(out).toBe(blob);
+  });
+
+  it('export() drops blank mode and keeps format', async () => {
+    vi.mocked(request.get).mockResolvedValueOnce(new Blob([]));
+
+    await segmentService.export('xlsx', { mode: '  ' });
+
+    expect(request.get).toHaveBeenCalledWith('/segments/export', {
+      params: { format: 'xlsx' },
+      responseType: 'blob',
+    });
+  });
+
   it('get() GETs /segments/{id}', async () => {
     vi.mocked(request.get).mockResolvedValueOnce({ id: 3 });
     await segmentService.get(3);

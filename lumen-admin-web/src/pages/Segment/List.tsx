@@ -9,6 +9,7 @@ import type { ProColumns } from '@ant-design/pro-components';
 import { ProTable } from '@ant-design/pro-components';
 import { App, Button, Col, Drawer, Form, Input, InputNumber, Row, Select, Tag, Typography } from 'antd';
 import { useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { useAccess } from '@/hooks/useAccess';
@@ -42,6 +43,30 @@ export default function SegmentListPage() {
 
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  // 导出用「当前筛选」——ProTable 的 query 只在 request 回调里给，这里存一份给工具栏按钮用。
+  const [currentQuery, setCurrentQuery] = useState<{ status?: string; orderId?: number; mode?: string }>({});
+  const [exporting, setExporting] = useState<'xlsx' | 'pdf' | null>(null);
+
+  /** 按当前筛选导出并把 blob 触发为浏览器下载（4.32）。 */
+  const doExport = async (format: 'xlsx' | 'pdf') => {
+    setExporting(format);
+    try {
+      const blob = await segmentService.export(format, { ...currentQuery });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `运输段.${format}`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      message.success('已开始下载');
+    } catch {
+      /* 拦截器已提示 */
+    } finally {
+      setExporting(null);
+    }
+  };
   const [form] = Form.useForm<SegmentCreatePayload>();
 
   const columns: ProColumns<SegmentView>[] = [
@@ -118,26 +143,40 @@ export default function SegmentListPage() {
         columns={columns}
         search={{ labelWidth: 'auto' }}
         request={async (params) => {
-          const rows = await segmentService.list({
+          const query = {
             status: params.segmentStatus as string | undefined,
             orderId:
               params.orderId === undefined || params.orderId === ''
                 ? undefined
                 : Number(params.orderId),
             mode: params.segmentMode as string | undefined,
-          });
+          };
+          setCurrentQuery(query);
+          const rows = await segmentService.list(query);
           return { data: rows ?? [], total: rows?.length ?? 0, success: true };
         }}
         pagination={{ defaultPageSize: 20, showSizeChanger: true }}
-        toolBarRender={() =>
-          access.canRead('segment:create')
-            ? [
-                <Button key="create" type="primary" onClick={() => setOpen(true)}>
-                  新建运输段
-                </Button>,
-              ]
-            : []
-        }
+        toolBarRender={() => {
+          const tools: ReactNode[] = [];
+          if (access.canRead('segment:view')) {
+            tools.push(
+              <Button key="export-xlsx" loading={exporting === 'xlsx'} onClick={() => void doExport('xlsx')}>
+                导出 Excel
+              </Button>,
+              <Button key="export-pdf" loading={exporting === 'pdf'} onClick={() => void doExport('pdf')}>
+                导出 PDF
+              </Button>,
+            );
+          }
+          if (access.canRead('segment:create')) {
+            tools.push(
+              <Button key="create" type="primary" onClick={() => setOpen(true)}>
+                新建运输段
+              </Button>,
+            );
+          }
+          return tools;
+        }}
       />
 
       <Drawer

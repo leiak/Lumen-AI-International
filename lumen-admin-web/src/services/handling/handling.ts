@@ -135,6 +135,13 @@ export const handlingService = {
       params: clean({ status: query.status, orderId: query.orderId }),
     }) as unknown as Promise<TaskView[]>,
 
+  /** GET /handling/tasks/export — 按当前筛选导出 xlsx / pdf（4.32）。 */
+  exportTasks: (format: 'xlsx' | 'pdf', query: HandlingQuery = {}) =>
+    request.get('/handling/tasks/export', {
+      params: clean({ status: query.status, orderId: query.orderId, format }),
+      responseType: 'blob',
+    }) as unknown as Promise<Blob>,
+
   /** GET /handling/tasks/{id}。 */
   getTask: (id: number) =>
     request.get(`/handling/tasks/${id}`) as unknown as Promise<TaskView>,

@@ -44,6 +44,30 @@ describe('handlingService', () => {
     expect(rows[0].handlingNo).toBe('HD-1');
   });
 
+  it('exportTasks() GETs /handling/tasks/export as blob with filters + format', async () => {
+    const blob = new Blob(['xlsx'], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    vi.mocked(request.get).mockResolvedValueOnce(blob);
+
+    const out = await handlingService.exportTasks('xlsx', { status: 'PENDING', orderId: 11 });
+
+    expect(request.get).toHaveBeenCalledWith('/handling/tasks/export', {
+      params: { status: 'PENDING', orderId: 11, format: 'xlsx' },
+      responseType: 'blob',
+    });
+    expect(out).toBe(blob);
+  });
+
+  it('exportTasks() drops blank status and undefined orderId', async () => {
+    vi.mocked(request.get).mockResolvedValueOnce(new Blob([]));
+
+    await handlingService.exportTasks('pdf', { status: '' });
+
+    expect(request.get).toHaveBeenCalledWith('/handling/tasks/export', {
+      params: { format: 'pdf' },
+      responseType: 'blob',
+    });
+  });
+
   it('list() drops blank filters', async () => {
     vi.mocked(request.get).mockResolvedValue([]);
 
