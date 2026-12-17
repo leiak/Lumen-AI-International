@@ -5,9 +5,15 @@ import com.lumen.common.tenant.TenantContext;
 import com.lumen.quotation.QuotationErrorCode;
 import com.lumen.quotation.QuotationException;
 import com.lumen.quotation.dto.InquiryDtos;
+import com.lumen.quotation.service.InquiryExportService;
 import com.lumen.quotation.service.InquiryService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -17,6 +23,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 
@@ -25,7 +34,12 @@ import java.util.Map;
 @RequestMapping("/api/v1/inquiries")
 @RequiredArgsConstructor
 public class InquiryController {
+    private static final MediaType XLSX =
+            MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    private static final DateTimeFormatter FILE_TS = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+
     private final InquiryService service;
+    private final InquiryExportService exportService;
 
     @PostMapping
     @PreAuthorize("hasAuthority('inquiry:create')")
@@ -44,6 +58,29 @@ public class InquiryController {
     public R<List<InquiryDtos.View>> list(@RequestParam(name = "status", required = false) String status,
                                           @RequestParam(name = "customerId", required = false) Long customerId) {
         return R.ok(service.list(tenant(), status, customerId));
+    }
+
+    /**
+     * 导出当前筛选结果为 xlsx / pdf（4.30）。
+     *
+     * <p><b>路径顺序</b>：{@code /export} 是字面量段，Spring MVC 优先于 {@code /{id}} 模板段，
+     * 不会被 get(Long) 抢走（与 4.28 报关 / 4.29 委托单同款）。
+     */
+    @GetMapping("/export")
+    @PreAuthorize("hasAuthority('inquiry:view')")
+    public ResponseEntity<byte[]> export(
+            @RequestParam(name = "status", required = false) String status,
+            @RequestParam(name = "customerId", required = false) Long customerId,
+            @RequestParam(name = "format", defaultValue = "xlsx") String format) {
+        byte[] body = exportService.export(tenant(), status, customerId, format);
+        String ext = "pdf".equalsIgnoreCase(format == null ? "" : format.trim()) ? "pdf" : "xlsx";
+        String filename = "询价单_" + LocalDateTime.now().format(FILE_TS) + "." + ext;
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentDisposition(ContentDisposition.attachment()
+                .filename(filename, StandardCharsets.UTF_8).build());
+        headers.setContentType("pdf".equals(ext) ? MediaType.APPLICATION_PDF : XLSX);
+        headers.setContentLength(body.length);
+        return new ResponseEntity<>(body, headers, HttpStatus.OK);
     }
 
     @PostMapping("/{id}/assign")
