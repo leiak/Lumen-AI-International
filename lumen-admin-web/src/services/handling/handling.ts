@@ -55,6 +55,25 @@ export interface HubView {
   hubStatus?: string;
 }
 
+/** `HandlingDtos.ResourceView` 镜像（4.27 资源台）。 */
+export interface ResourceView {
+  id: number;
+  resourceNo?: string;
+  resourceType?: string;
+  capacity?: number;
+  transitHubId?: number;
+  resStatus?: string;
+  occupiedBy?: string;
+  remark?: string;
+}
+
+/** `HandlingDtos.OccupyRequest` 镜像。 */
+export interface OccupyPayload {
+  resourceId: number;
+  occupiedBy: string;
+  requestId?: string;
+}
+
 /** `HandlingDtos.LoadStrategyView` 镜像。 */
 export interface LoadStrategyView {
   taskId: number;
@@ -156,4 +175,24 @@ export const handlingService = {
 
   /** GET /handling/hubs — 转运枢纽（新建任务抽屉下拉用）。 */
   hubs: () => request.get('/handling/hubs') as unknown as Promise<HubView[]>,
+
+  /** GET /handling/hubs/available — 可用枢纽（4.27 资源台）。 */
+  availableHubs: () =>
+    request.get('/handling/hubs/available') as unknown as Promise<HubView[]>,
+
+  /** GET /handling/resources/available?hubId= — 按枢纽筛空闲资源（4.27）。 */
+  availableResources: (hubId?: number) =>
+    request.get('/handling/resources/available', {
+      params: clean({ hubId }),
+    }) as unknown as Promise<ResourceView[]>,
+
+  /** POST /handling/resources/occupy — 占用资源（4.27）。 */
+  occupyResource: (payload: OccupyPayload) =>
+    request.post('/handling/resources/occupy', payload) as unknown as Promise<ResourceView>,
+
+  /** POST /handling/resources/{id}/release — 释放资源（4.27）。 */
+  releaseResource: (id: number, requestId?: string) =>
+    request.post(`/handling/resources/${id}/release`, {
+      ...(requestId ? { requestId } : {}),
+    }) as unknown as Promise<ResourceView>,
 };
