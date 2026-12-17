@@ -6,8 +6,14 @@ import com.lumen.customs.CustomsErrorCode;
 import com.lumen.customs.CustomsException;
 import com.lumen.customs.dto.CustomsDtos;
 import com.lumen.customs.service.CustomsDeclarationService;
+import com.lumen.customs.service.CustomsExportService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -17,6 +23,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 
@@ -25,7 +34,12 @@ import java.util.Map;
 @RequestMapping("/api/v1/customs/declarations")
 @RequiredArgsConstructor
 public class CustomsController {
+    private static final MediaType XLSX =
+            MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    private static final DateTimeFormatter FILE_TS = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+
     private final CustomsDeclarationService service;
+    private final CustomsExportService exportService;
 
     @PostMapping
     @PreAuthorize("hasAuthority('customs:create')")
@@ -38,6 +52,29 @@ public class CustomsController {
     public R<List<CustomsDtos.View>> list(@RequestParam(required = false) String status,
                                           @RequestParam(required = false) Long orderId) {
         return R.ok(service.list(tenant(), status, orderId));
+    }
+
+    /**
+     * 导出当前筛选结果为 xlsx / pdf（4.28）。
+     *
+     * <p><b>路径顺序</b>：{@code /export} 是字面量段，Spring MVC 的模式比较器优先于
+     * {@code /{id}} 模板段，所以不会被 get(Long) 抢走——与 {@code PortalInvoiceController}
+     * 的 {@code /export} 同理。这条保证与声明顺序无关，但**别把它改成动态段**。
+     */
+    @GetMapping("/export")
+    @PreAuthorize("hasAuthority('customs:view')")
+    public ResponseEntity<byte[]> export(@RequestParam(required = false) String status,
+                                          @RequestParam(required = false) Long orderId,
+                                          @RequestParam(required = false, defaultValue = "xlsx") String format) {
+        byte[] body = exportService.export(tenant(), status, orderId, format);
+        String ext = "pdf".equalsIgnoreCase(format == null ? "" : format.trim()) ? "pdf" : "xlsx";
+        String filename = "报关单_" + LocalDateTime.now().format(FILE_TS) + "." + ext;
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentDisposition(ContentDisposition.attachment()
+                .filename(filename, StandardCharsets.UTF_8).build());
+        headers.setContentType("pdf".equals(ext) ? MediaType.APPLICATION_PDF : XLSX);
+        headers.setContentLength(body.length);
+        return new ResponseEntity<>(body, headers, HttpStatus.OK);
     }
 
     @GetMapping("/{id}")
