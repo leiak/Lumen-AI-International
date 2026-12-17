@@ -107,12 +107,25 @@ function clean(params: Record<string, unknown>): Record<string, unknown> {
   );
 }
 
+/** 导出格式（4.28）。 */
+export type CustomsExportFormat = 'xlsx' | 'pdf';
+
 export const customsService = {
   /** GET /customs/declarations — 全量列表（后端无分页信封）。 */
   list: (query: CustomsQuery = {}) =>
     request.get('/customs/declarations', {
       params: clean({ status: query.status, orderId: query.orderId }),
     }) as unknown as Promise<CustomsDeclarationView[]>,
+
+  /**
+   * GET /customs/declarations/export — 按当前筛选导出 xlsx/pdf（4.28）。
+   * 后端返回二进制（非 R<T> 信封），走 responseType: 'blob'，由页面触发下载。
+   */
+  export: (format: CustomsExportFormat, query: CustomsQuery = {}) =>
+    request.get('/customs/declarations/export', {
+      params: clean({ status: query.status, orderId: query.orderId, format }),
+      responseType: 'blob',
+    }) as unknown as Promise<Blob>,
 
   /** GET /customs/declarations/{id}。 */
   get: (id: number) =>

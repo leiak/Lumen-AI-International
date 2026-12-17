@@ -24,11 +24,17 @@ import {
   Typography,
 } from 'antd';
 import { useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { useAccess } from '@/hooks/useAccess';
 import { customsService } from '@/services/customs/customs';
-import type { CustomsCreatePayload, CustomsDeclarationView } from '@/services/customs/customs';
+import type {
+  CustomsCreatePayload,
+  CustomsDeclarationView,
+  CustomsExportFormat,
+  CustomsQuery,
+} from '@/services/customs/customs';
 
 /** 后端 `declarationType` 无枚举校验，建单缺省写 EXPORT。 */
 export const DECLARATION_TYPE_LABEL: Record<string, string> = {
@@ -73,7 +79,31 @@ export default function CustomsListPage() {
 
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState<CustomsExportFormat | null>(null);
+  // 导出用「当前筛选」——ProTable 的 query 只在 request 回调里给，这里存一份给工具栏按钮用。
+  const [currentQuery, setCurrentQuery] = useState<CustomsQuery>({});
   const [form] = Form.useForm<CustomsCreatePayload>();
+
+  /** 按当前筛选导出并把 blob 触发为浏览器下载（4.28）。 */
+  const doExport = async (format: CustomsExportFormat) => {
+    setExporting(format);
+    try {
+      const blob = await customsService.export(format, { ...currentQuery });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `报关单.${format}`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      message.success('已开始下载');
+    } catch {
+      /* 拦截器已提示 */
+    } finally {
+      setExporting(null);
+    }
+  };
 
   const columns: ProColumns<CustomsDeclarationView>[] = [
     { title: '报关单号', dataIndex: 'declarationNo', width: 180, hideInSearch: true },
@@ -187,25 +217,39 @@ export default function CustomsListPage() {
         columns={columns}
         search={{ labelWidth: 'auto' }}
         request={async (params) => {
-          const rows = await customsService.list({
+          const query: CustomsQuery = {
             status: params.declarationStatus as string | undefined,
             orderId:
               params.orderId === undefined || params.orderId === ''
                 ? undefined
                 : Number(params.orderId),
-          });
+          };
+          setCurrentQuery(query);
+          const rows = await customsService.list(query);
           return { data: rows ?? [], total: rows?.length ?? 0, success: true };
         }}
         pagination={{ defaultPageSize: 20, showSizeChanger: true }}
-        toolBarRender={() =>
-          access.canRead('customs:create')
-            ? [
-                <Button key="create" type="primary" onClick={() => setOpen(true)}>
-                  新建报关单
-                </Button>,
-              ]
-            : []
-        }
+        toolBarRender={() => {
+          const tools: ReactNode[] = [];
+          if (access.canRead('customs:view')) {
+            tools.push(
+              <Button key="export-xlsx" loading={exporting === 'xlsx'} onClick={() => void doExport('xlsx')}>
+                导出 Excel
+              </Button>,
+              <Button key="export-pdf" loading={exporting === 'pdf'} onClick={() => void doExport('pdf')}>
+                导出 PDF
+              </Button>,
+            );
+          }
+          if (access.canRead('customs:create')) {
+            tools.push(
+              <Button key="create" type="primary" onClick={() => setOpen(true)}>
+                新建报关单
+              </Button>,
+            );
+          }
+          return tools;
+        }}
       />
 
       <Drawer

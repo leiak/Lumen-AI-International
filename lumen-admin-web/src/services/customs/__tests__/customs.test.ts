@@ -35,6 +35,30 @@ describe('customsService', () => {
     expect(rows[0].declarationNo).toBe('DEC-1');
   });
 
+  it('export() GETs /customs/declarations/export as blob with filters + format', async () => {
+    const blob = new Blob(['pdf'], { type: 'application/pdf' });
+    vi.mocked(request.get).mockResolvedValueOnce(blob);
+
+    const out = await customsService.export('pdf', { status: 'RELEASED', orderId: 7 });
+
+    expect(request.get).toHaveBeenCalledWith('/customs/declarations/export', {
+      params: { status: 'RELEASED', orderId: 7, format: 'pdf' },
+      responseType: 'blob',
+    });
+    expect(out).toBe(blob);
+  });
+
+  it('export() drops blank filters and defaults format to xlsx', async () => {
+    vi.mocked(request.get).mockResolvedValueOnce(new Blob([]));
+
+    await customsService.export('xlsx', { status: '  ' });
+
+    expect(request.get).toHaveBeenCalledWith('/customs/declarations/export', {
+      params: { format: 'xlsx' },
+      responseType: 'blob',
+    });
+  });
+
   it('list() drops blank status and undefined orderId', async () => {
     vi.mocked(request.get).mockResolvedValueOnce([]);
 
