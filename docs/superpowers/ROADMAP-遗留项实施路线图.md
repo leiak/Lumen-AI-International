@@ -1,0 +1,146 @@
+# Lumen 遗留项实施路线图
+
+日期：2026-12-17（4.29 完成后整理）
+依据：`docs/superpowers/PM-进度分析与后续安排-2026-12-01.md` §25 及各迭代 spec/plan
+状态：截至 `7babb43`（4.29 委托单导出已推送）
+
+> 本文件把 PM 各节累积的「仍未做」整理成**可执行的迭代切片**。每条已核实后端现状，
+> 区分「纯前端 / 需补后端端点 / 需数据模型改动」，避免排期时才发现缺口。
+> 每条按 superpowers 纪律执行：spec → plan → RED→GREEN → 全量 → 推送。
+
+## 0. 全局坐标
+
+- 导出范式（4.28 报关 → 4.29 委托单）已验证：`ExportSupport`（xlsx/pdf/CJK）+
+  域 ExportService + `GET /{domain}/export` + 前端两按钮（当前筛选、blob 下载）。
+- 后端通用能力：`ExportSupport` 在 `lumen-common`，xlsx=POI SXSSF、pdf=itextpdf 5+
+  STSong-Light 中文字体。新域导出**零改动复用**，只需域侧映射 + 端点 + 前端按钮。
+- 测试基线（本机）：后端全量 ~17 分钟、admin-web 全量 ~15 分钟、客户门户 ~9 分钟；
+  **并行超时假红是常态**，失败判定必须比对历史全量日志 + 单文件隔离，不能只看单文件。
+- 复用库跑全量前先备份+重建 `lumen` 库、启动 Redis，跑完 shutdown nosave。
+
+## 1. 批次 A — 导出范式铺开（低风险，纯复用，可连续做）
+
+**共同前置**：无（ExportSupport 已就绪）。每域一套：域 ExportService + controller
+`GET /{res}/export` + 前端 service/按钮。**全部零迁移、零 RBAC**（复用各域 `*:view`）。
+
+已核实各域后端全量查询能力（决定改造量）：
+
+| 迭代 | 域 | 可复用的 list | 前端目标页 | 改造量 |
+| --- | --- | --- | --- | --- |
+| 4.30 | 报价 | `InquiryService.list(status,customerId)` / `QuotationService.list(status,customerId)` | `Quotation/Inquiry/List`、`Quotation/Quotation/List` | 纯复用，2 端点 |
+| 4.31 | 订舱 | `BookingService.list(status,orderId)` | `Booking/List` | 纯复用，1 端点 |
+| 4.32 | 段 + 装卸工单 | `SegmentService.list(status,orderId,mode)` / `HandlingOrderService.list(status,taskId)` | `Segment/List`、`Handling/List` | 纯复用，2 端点 |
+| 4.33 | 逆向 | `ReturnRequestService.list(status,customerId)` / `ReturnOrderService.list(status,requestId)` | `Reverse/List` | 纯复用，2 端点 |
+| 4.34 | 跟踪 | `TrackingIngestService.list(orderId,pipelineStatus)` / `ExceptionService.list(status,severity)` | `Tracking/List`、`Tracking/Exception/List` | 纯复用，2 端点 |
+
+每条验收口径：新增导出服务 + controller 用例 RED→GREEN；前端 service/按钮用例 RED→GREEN；
+tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + admin-web 对应页。
+
+> 说明：报价/订舱/段/逆向的 list 参数与各自列表页筛选可能不完全同名（如 tracking 用
+> `pipelineStatus`、exception 用 `severity`），实现时以「导出筛选 = 列表筛选」为准逐页核对。
+
+## 2. 批次 B — 导出增强（中风险，需设计）
+
+### 4.35 — 勾选行批量导出
+- 现状：全部列表无 `rowSelection`；后端导出端点按筛选条件整表导出，无「按 ID 集合」入口。
+- 范围：前端给表格加勾选；后端导出端点加 `ids` 参数（逗号分隔或 JSON 数组），
+  ExportService 优先按 ids 过滤、否则按筛选。
+- 需决断：`ids` 上限（防超大请求）、跨页勾选如何持有、与「当前筛选」的优先级。
+- 前置：批次 A 至少完成 1-2 域（拿到可改造的导出端点范式）。
+- 验收：勾选 2 行→导出恰好 2 行；不勾选→按筛选整表；ids 越界/非法有错误码。
+
+### 4.36 — 客户门户导出
+- 现状：客户侧只有 `InvoiceList`/`ReconList` 接了 xlsx 导出（4.5C-2）；
+  客户三域只读页（段/任务/退货）无导出端点。
+- 范围：`Customer*Controller` 加导出端点（客户归属用 `PortalIdentity`+JWT，**不能从参数传 customerId**），
+  customer-web 加按钮。
+- 风险：客户侧导出是数据出境敏感面，需确认产品上是否允许商家导出段/任务明细。
+- 验收：导出仅含当前登录客户的行（归属测试必须覆盖「A 客户查 B 客户 orderId → 空/拒绝」）。
+
+### 4.37 — PDF 文本级校验 + 复杂排版
+- 现状：4.28/4.29 的 PDF 只验证「%PDF 开头 + 字节 > 阈值 + 中文不抛异常」。
+- 范围：用 pdfbox（本地仓 3.0.x）在测试里抽取文本，断言中文表头/数据正确；
+  可选加页眉/页码/签名栏。
+- 前置：无；可独立做，适合作为纯测试增强片。
+- 验收：PDF 文本抽取断言通过（这是当前 ExportSupport 的可提升项）。
+
+## 3. 批次 C — 深链与详情（中风险，部分需补后端）
+
+### 4.38 — 管理端订单详情深链到段/任务
+- 现状：admin `Order/Detail.tsx` 无段/任务入口；客户侧同类深链 4.26 已做（`?orderId=`）。
+- 范围：详情页头部加两按钮 → `/segment/segments?orderId=` 与 `/handling/tasks?orderId=`。
+- **关键缺口**：admin 段/任务列表是 ProTable 搜索表单，**不支持 URL 预填 `orderId`**
+  （客户侧 4.25 已支持）。需先给这两个 ProTable 加 `useSearchParams` 预填。
+- 验收：从订单详情点入，段/任务列表自动按 orderId 过滤。
+
+### 4.39 — 城配单 → 段/任务深链
+- 现状：`WmsDeliveryLine`/`WmsDeliveryStop` 实体有 `orderId` 字段（映射数据存在），
+  但 `lumen-dispatch` controller 无端点暴露 doId→orderId；`Order/OrderDetail.tsx` 的 doId 是配送单 ID。
+- 范围：补 `GET /dispatch/orders/{doId}/order-ref`（`dispatch:view`，只读）返回关联 orderId；
+  详情页加按钮按映射跳转；映射为空时不显示按钮或提示。
+- 验收：有映射的单可跳转；无映射的单不臆造；归属/权限正确。
+
+### 4.40 — 客户侧段/工单/质检详情
+- 现状：`CustomerSegmentController` 只有 `byOrder`/`overall`，`CustomerHandlingController` 只有
+  `byOrder`，均**无单条详情端点**；退货无 customer 质检记录端点。
+- 范围：按「只读 + 归属校验」补 3 类详情端点（customerId/orderId 从 JWT 取），customer-web 加详情页。
+- 风险：每个新端点都要写归属测试（A 客户不能读 B 客户的段/工单/质检）。
+- 验收：列表行可点进详情；越权访问返回 404/403 且不泄露存在性。
+
+## 4. 批次 D — 数据与能力缺口（高风险，需数据模型/事件改动）
+
+### 4.41 — 报关 redraft + inspect_exception 后端补口
+- 现状：报关有 14 条状态转移，但 `redraft`（RETURNED→DRAFT）与 `inspect_exception` 运维入口
+  **无 controller 端点**；前端详情页无对应按钮。
+- 范围：确认 V50 状态机是否已 seed 这两条转移；若无则加迁移；补端点 + 前端按钮。
+- 风险：动状态机/迁移要重算 RBAC 快照（`OrderSchemaIT.EXPECTED_BINDINGS` 类守卫）。
+- 验收：转移用例 + 权限 + 全量 RBAC 快照通过。
+
+### 4.42 — 枢纽/资源 CRUD 与全量资源列表
+- 现状：4.27 资源台只做只读 + occupy/release；后端无 hub/resource 的 create/update/delete，
+  无「全部/占用中资源」列表（只有 availableByHub + 单条 get），数据由 V52 seed。
+- 范围：补 CRUD 端点 + 全量列表 + 前端表单；需新权限码（改 RBAC seed 与快照）。
+- 风险：新增权限必须重算组内权限快照，否则 `OrderSchemaIT` 类测试红。
+- 验收：CRUD 全链路 + RBAC 快照更新 + 资源台显示占用中资源。
+
+### 4.43 — 供应商应付域与 WMS 采购入库真实接线
+- 现状：PM 多节标注「供应商应付域需先建 `t_payable`」「真实 WMS 采购入库/财务应付接线」。
+- 范围：需数据模型设计（新表 + 迁移）+ 事件订阅 + 端到端 outbox IT。
+- 风险：最大——涉及新表、新事件、新权限、跨模块编排。
+- 验收：按既有「骨架→事件→服务→控制器→端到端 IT→全量」完整切片流程。
+
+## 5. 批次 E — 工程治理（可穿插，不占业务排期）
+
+### 4.44 — 前后端并行超时假红治理
+- 现状：`FinanceInvoiceList` 2 条、`FinanceRuleList` 1 条、`Order/Detail` 1 条长期假红；
+  全量偶发 12 条超时，单文件隔离全过。
+- 范围：给这些重用例单独放宽 vitest timeout（如 30s/60s），或降低全量并发度；
+  目标是全量一次跑绿，消除「比对历史日志判假红」的人工成本。
+- 前置：无，可任意时间穿插。
+- 验收：连续 2 次全量无超时假红。
+
+## 6. 建议执行顺序与依赖
+
+```
+批次 A（4.30→4.34 导出铺开，纯复用、可连续快跑）
+   ↓ 拿到成熟的多域导出范式
+批次 B（4.35 勾选导出 → 4.36 客户导出 → 4.37 PDF 校验）
+   ↓
+批次 C（4.38 管理端深链 → 4.39 城配单深链 → 4.40 客户详情）
+   ↓
+批次 D（4.41 报关补口 → 4.42 枢纽 CRUD → 4.43 应付/WMS，风险递增）
+批次 E（4.44 超时治理）可随时穿插
+```
+
+**优先级建议**：批次 A 性价比最高（零后端新能力、范式复用、每片独立可交付）；
+批次 C 的 4.38 依赖一个小的 ProTable 预填改造，可与 A 穿插；批次 D 风险最高，
+建议放到最后并在每片前单独出 design spec 评审。
+
+## 7. 每条迭代的固定执行清单（沿用既有纪律）
+
+1. spec（范围/端点映射/不做项/验收口径）→ plan（T1..Tn，先 RED 后 GREEN）
+2. 每片提交：后端域模块 / 前端页面，分开提交
+3. 验收：新增用例串行全绿 → tsc/build → 前端全量（限并发）→ 后端全量（干净库）
+4. 失败判定：比对历史全量日志 + 单文件隔离，确认 ⊆ 基线才可收尾
+5. 记录：回填 plan 执行记录 + PM 新增章节 + 当日工作日志
+6. 提交文档 → `git push origin main` → 核验 `HEAD == origin/main`、工作区干净
