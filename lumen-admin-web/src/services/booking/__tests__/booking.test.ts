@@ -39,6 +39,30 @@ describe('bookingService', () => {
     expect(request.get).toHaveBeenCalledWith('/bookings', { params: {} });
   });
 
+  it('export() GETs /bookings/export as blob with filters + format', async () => {
+    const blob = new Blob(['pdf'], { type: 'application/pdf' });
+    vi.mocked(request.get).mockResolvedValueOnce(blob);
+
+    const out = await bookingService.export('pdf', { status: 'BOOKED', orderId: 11 });
+
+    expect(request.get).toHaveBeenCalledWith('/bookings/export', {
+      params: { status: 'BOOKED', orderId: 11, format: 'pdf' },
+      responseType: 'blob',
+    });
+    expect(out).toBe(blob);
+  });
+
+  it('export() drops blank status and undefined orderId', async () => {
+    vi.mocked(request.get).mockResolvedValueOnce(new Blob([]));
+
+    await bookingService.export('xlsx', { status: '' });
+
+    expect(request.get).toHaveBeenCalledWith('/bookings/export', {
+      params: { format: 'xlsx' },
+      responseType: 'blob',
+    });
+  });
+
   it('get() GETs /bookings/{id}', async () => {
     vi.mocked(request.get).mockResolvedValueOnce({ id: 3 });
 

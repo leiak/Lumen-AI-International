@@ -96,6 +96,17 @@ export const bookingService = {
       },
     }) as unknown as Promise<BookingView[]>,
 
+  /** GET /bookings/export — 按当前筛选导出 xlsx / pdf（4.31）。 */
+  export: (format: 'xlsx' | 'pdf', query: { status?: string; orderId?: number } = {}) =>
+    request.get('/bookings/export', {
+      params: {
+        ...(query.status && query.status.trim() ? { status: query.status } : {}),
+        ...(query.orderId !== undefined ? { orderId: query.orderId } : {}),
+        format,
+      },
+      responseType: 'blob',
+    }) as unknown as Promise<Blob>,
+
   /** GET /bookings/{id}。 */
   get: (id: number) => request.get(`/bookings/${id}`) as unknown as Promise<BookingView>,
 

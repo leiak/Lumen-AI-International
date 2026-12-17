@@ -10,10 +10,12 @@
 
 import type { ProColumns } from '@ant-design/pro-components';
 import { ProTable } from '@ant-design/pro-components';
-import { Button, Tag } from 'antd';
-import { useRef } from 'react';
+import { App, Button, Tag } from 'antd';
+import { useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 
+import { useAccess } from '@/hooks/useAccess';
 import { bookingService } from '@/services/booking/booking';
 import type { BookingView } from '@/services/booking/booking';
 
@@ -50,6 +52,32 @@ function portText(row: BookingView) {
 export default function BookingListPage() {
   const actionRef = useRef<{ reload: () => void } | undefined>(undefined);
   const nav = useNavigate();
+  const access = useAccess();
+  const { message } = App.useApp();
+  // 导出用「当前筛选」——ProTable 的 query 只在 request 回调里给，这里存一份给工具栏按钮用。
+  const [currentQuery, setCurrentQuery] = useState<{ status?: string; orderId?: number }>({});
+  const [exporting, setExporting] = useState<'xlsx' | 'pdf' | null>(null);
+
+  /** 按当前筛选导出并把 blob 触发为浏览器下载（4.31）。 */
+  const doExport = async (format: 'xlsx' | 'pdf') => {
+    setExporting(format);
+    try {
+      const blob = await bookingService.export(format, { ...currentQuery });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `订舱单.${format}`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      message.success('已开始下载');
+    } catch {
+      /* 拦截器已提示 */
+    } finally {
+      setExporting(null);
+    }
+  };
 
   const columns: ProColumns<BookingView>[] = [
     { title: '订舱号', dataIndex: 'bookingNo', width: 180, hideInSearch: true },
@@ -103,14 +131,29 @@ export default function BookingListPage() {
       search={{ labelWidth: 'auto' }}
       request={async (params) => {
         // 列的 dataIndex 是 bookingStatus，后端 query 参数叫 status。
-        const rows = await bookingService.list(
-          params.bookingStatus as string | undefined,
-          params.orderId ? Number(params.orderId) : undefined,
-        );
+        const query = {
+          status: params.bookingStatus as string | undefined,
+          orderId: params.orderId ? Number(params.orderId) : undefined,
+        };
+        setCurrentQuery(query);
+        const rows = await bookingService.list(query.status, query.orderId);
         return { data: rows ?? [], total: rows?.length ?? 0, success: true };
       }}
       pagination={{ defaultPageSize: 20, showSizeChanger: true }}
-      toolBarRender={() => []}
+      toolBarRender={() => {
+        const tools: ReactNode[] = [];
+        if (access.canRead('booking:view')) {
+          tools.push(
+            <Button key="export-xlsx" loading={exporting === 'xlsx'} onClick={() => void doExport('xlsx')}>
+              导出 Excel
+            </Button>,
+            <Button key="export-pdf" loading={exporting === 'pdf'} onClick={() => void doExport('pdf')}>
+              导出 PDF
+            </Button>,
+          );
+        }
+        return tools;
+      }}
     />
   );
 }
