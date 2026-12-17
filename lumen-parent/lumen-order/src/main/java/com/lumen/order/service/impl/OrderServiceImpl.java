@@ -185,6 +185,27 @@ public class OrderServiceImpl implements OrderService {
     }
 
     @Override
+    public List<OrderView> listForExport(String status, Long customerId,
+                                          String orderNo, String businessType) {
+        // 筛选条件与 page() 逐字一致（4.29）——这里复制而非抽取，避免改动既有分页逻辑。
+        LambdaQueryWrapper<Order> q = new LambdaQueryWrapper<Order>()
+                .orderByDesc(Order::getCreatedAt);
+        if (status != null && !status.isBlank()) {
+            q.eq(Order::getOrderStatus, status);
+        }
+        if (customerId != null) {
+            q.eq(Order::getCustomerId, customerId);
+        }
+        if (businessType != null && !businessType.isBlank()) {
+            q.eq(Order::getBusinessType, businessType);
+        }
+        if (orderNo != null && !orderNo.isBlank()) {
+            q.like(Order::getOrderNo, orderNo);
+        }
+        return orderMapper.selectList(q).stream().map(this::toView).toList();
+    }
+
+    @Override
     public OrderDetailView get(Long id) {
         Order order = requireOrder(id);
         return toDetail(order);

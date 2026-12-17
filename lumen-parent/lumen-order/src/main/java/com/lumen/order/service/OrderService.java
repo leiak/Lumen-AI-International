@@ -35,6 +35,13 @@ public interface OrderService {
     PageResult<OrderView> page(long current, long size, String status, Long customerId,
                                 String orderNo, String businessType);
 
+    /**
+     * 导出用的全量只读列表（4.29）：筛选条件与 {@link #page} 逐字一致，但**不分页**。
+     * 由导出端点按当前筛选整表取数，不改 page 既有逻辑。
+     */
+    List<OrderView> listForExport(String status, Long customerId,
+                                  String orderNo, String businessType);
+
     /** 详情。 */
     OrderDetailView get(Long id);
 
