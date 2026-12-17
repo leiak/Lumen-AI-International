@@ -5,6 +5,7 @@ import com.lumen.order.OrderConstants;
 import com.lumen.order.dto.OrderDetailView;
 import com.lumen.order.dto.OrderView;
 import com.lumen.order.dto.UpdateOrderRequest;
+import com.lumen.order.service.OrderExportService;
 import com.lumen.order.service.OrderService;
 import jakarta.validation.Valid;
 import org.junit.jupiter.api.DisplayName;
@@ -20,6 +21,8 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
@@ -55,6 +58,7 @@ import static org.mockito.Mockito.when;
 class OrderControllerTest {
 
     @Mock private OrderService service;
+    @Mock private OrderExportService exportService;
 
     @InjectMocks
     private OrderController controller;
@@ -237,6 +241,7 @@ class OrderControllerTest {
     void endpoints_bindExpectedPathsAndAuthorities() {
         Map<String, String> expected = new LinkedHashMap<>();
         expected.put("GET /api/v1/orders", "order:view");
+        expected.put("GET /api/v1/orders/export", "order:view"); // 4.29 导出
         expected.put("GET /api/v1/orders/{id}", "order:view");
         expected.put("POST /api/v1/orders", "order:create");
         expected.put("PUT /api/v1/orders/{id}", "order:edit");
@@ -330,5 +335,37 @@ class OrderControllerTest {
                 List.of(),                      // serviceItems
                 List.of(),                      // allowedNextStates
                 true);                         // editable (4.7)
+    }
+
+    @Test
+    @DisplayName("export: 按筛选取导出字节，返回带下载头的二进制响应（4.29）")
+    void export_returnsBinaryWithDownloadHeaders() {
+        byte[] body = "%PDF-mock".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+        when(exportService.export("CONFIRMED", 7L, "DO", "OCEAN_FCL", "pdf")).thenReturn(body);
+
+        ResponseEntity<byte[]> resp = controller.export("CONFIRMED", 7L, "DO", "OCEAN_FCL", "pdf");
+
+        assertThat(resp.getStatusCode()).isEqualTo(org.springframework.http.HttpStatus.OK);
+        assertThat(resp.getBody()).isEqualTo(body);
+        assertThat(resp.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PDF);
+        assertThat(resp.getHeaders().getContentDisposition().getFilename()).endsWith(".pdf");
+        assertThat(resp.getHeaders().getContentLength()).isEqualTo(body.length);
+    }
+
+    @Test
+    @DisplayName("export: 缺省 format=xlsx 走 xlsx 导出")
+    void export_defaultsToXlsx() {
+        byte[] body = "xlsx-mock".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+        when(exportService.export(null, null, null, null, "xlsx")).thenReturn(body);
+
+        ResponseEntity<byte[]> resp = controller.export(null, null, null, null, "xlsx");
+
+        assertThat(resp.getHeaders().getContentType()).isEqualTo(XLSX_TYPE_FOR_TEST());
+        assertThat(resp.getHeaders().getContentDisposition().getFilename()).endsWith(".xlsx");
+    }
+
+    /** 与 controller 的 XLSX 常量同值（测试独立拼，避免依赖私有常量）。 */
+    private static MediaType XLSX_TYPE_FOR_TEST() {
+        return MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     }
 }

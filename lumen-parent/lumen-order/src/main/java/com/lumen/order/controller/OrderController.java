@@ -6,9 +6,15 @@ import com.lumen.order.dto.CreateOrderRequest;
 import com.lumen.order.dto.OrderDetailView;
 import com.lumen.order.dto.OrderView;
 import com.lumen.order.dto.UpdateOrderRequest;
+import com.lumen.order.service.OrderExportService;
 import com.lumen.order.service.OrderService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -19,6 +25,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.Map;
 
 /**
@@ -95,7 +104,12 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class OrderController {
 
+    private static final MediaType XLSX =
+            MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    private static final DateTimeFormatter FILE_TS = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+
     private final OrderService service;
+    private final OrderExportService exportService;
 
     /**
      * GET /api/v1/orders — 分页列表。
@@ -125,6 +139,32 @@ public class OrderController {
             @RequestParam(name = "orderNo", required = false) String orderNo,
             @RequestParam(name = "businessType", required = false) String businessType) {
         return R.ok(service.page(current, size, status, customerId, orderNo, businessType));
+    }
+
+    /**
+     * 导出当前筛选结果为 xlsx / pdf（4.29）。
+     *
+     * <p><b>路径顺序</b>：{@code /export} 是字面量段，Spring MVC 优先于 {@code /{id}} 模板段，
+     * 不会被 get(Long) 抢走（与 {@code PortalInvoiceController} 的 {@code /export} 同理）。
+     * 参数与 {@link #page} 同名字段，前端把当前筛选原样带给导出。
+     */
+    @GetMapping("/export")
+    @PreAuthorize("hasAuthority('order:view')")
+    public ResponseEntity<byte[]> export(
+            @RequestParam(name = "status", required = false) String status,
+            @RequestParam(name = "customerId", required = false) Long customerId,
+            @RequestParam(name = "orderNo", required = false) String orderNo,
+            @RequestParam(name = "businessType", required = false) String businessType,
+            @RequestParam(name = "format", defaultValue = "xlsx") String format) {
+        byte[] body = exportService.export(status, customerId, orderNo, businessType, format);
+        String ext = "pdf".equalsIgnoreCase(format == null ? "" : format.trim()) ? "pdf" : "xlsx";
+        String filename = "委托单_" + LocalDateTime.now().format(FILE_TS) + "." + ext;
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentDisposition(ContentDisposition.attachment()
+                .filename(filename, StandardCharsets.UTF_8).build());
+        headers.setContentType("pdf".equals(ext) ? MediaType.APPLICATION_PDF : XLSX);
+        headers.setContentLength(body.length);
+        return new ResponseEntity<>(body, headers, HttpStatus.OK);
     }
 
     /**
