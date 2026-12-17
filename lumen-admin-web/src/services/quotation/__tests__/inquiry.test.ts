@@ -38,6 +38,30 @@ describe('inquiryService', () => {
     expect(request.get).toHaveBeenCalledWith('/inquiries', { params: {} });
   });
 
+  it('export() GETs /inquiries/export as blob with filters + format', async () => {
+    const blob = new Blob(['pdf'], { type: 'application/pdf' });
+    vi.mocked(request.get).mockResolvedValueOnce(blob);
+
+    const out = await inquiryService.export('pdf', { status: 'PENDING_ASSIGN', customerId: 7 });
+
+    expect(request.get).toHaveBeenCalledWith('/inquiries/export', {
+      params: { status: 'PENDING_ASSIGN', customerId: 7, format: 'pdf' },
+      responseType: 'blob',
+    });
+    expect(out).toBe(blob);
+  });
+
+  it('export() drops blank filters and keeps format', async () => {
+    vi.mocked(request.get).mockResolvedValueOnce(new Blob([]));
+
+    await inquiryService.export('xlsx', { status: '  ' });
+
+    expect(request.get).toHaveBeenCalledWith('/inquiries/export', {
+      params: { format: 'xlsx' },
+      responseType: 'blob',
+    });
+  });
+
   it('get() GETs /inquiries/{id}', async () => {
     vi.mocked(request.get).mockResolvedValueOnce({ id: 3 });
 

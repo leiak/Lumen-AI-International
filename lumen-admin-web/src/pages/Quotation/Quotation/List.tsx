@@ -12,6 +12,7 @@ import type { ProColumns } from '@ant-design/pro-components';
 import { ProTable } from '@ant-design/pro-components';
 import { App, Button, Drawer, Form, Input, InputNumber, Select, Tag } from 'antd';
 import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import { useAccess } from '@/hooks/useAccess';
@@ -67,6 +68,30 @@ export default function QuotationListPage() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
+  // 导出用「当前筛选」——ProTable 的 query 只在 request 回调里给，这里存一份给工具栏按钮用。
+  const [currentQuery, setCurrentQuery] = useState<{ status?: string; customerId?: number }>({});
+  const [exporting, setExporting] = useState<'xlsx' | 'pdf' | null>(null);
+
+  /** 按当前筛选导出并把 blob 触发为浏览器下载（4.30）。 */
+  const doExport = async (format: 'xlsx' | 'pdf') => {
+    setExporting(format);
+    try {
+      const blob = await quotationService.export(format, { ...currentQuery });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `报价单.${format}`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      message.success('已开始下载');
+    } catch {
+      /* 拦截器已提示 */
+    } finally {
+      setExporting(null);
+    }
+  };
 
   const openDrawer = (inquiryId?: number) => {
     form.resetFields();
@@ -179,22 +204,36 @@ export default function QuotationListPage() {
         columns={columns}
         search={{ labelWidth: 'auto' }}
         request={async (params) => {
-          const rows = await quotationService.list(
-            params.quotationStatus as string | undefined,
-            params.customerId ? Number(params.customerId) : undefined,
-          );
+          const query = {
+            status: params.quotationStatus as string | undefined,
+            customerId: params.customerId ? Number(params.customerId) : undefined,
+          };
+          setCurrentQuery(query);
+          const rows = await quotationService.list(query.status, query.customerId);
           return { data: rows ?? [], total: rows?.length ?? 0, success: true };
         }}
         pagination={{ defaultPageSize: 20, showSizeChanger: true }}
-        toolBarRender={() =>
-          access.canRead('quotation:create')
-            ? [
-                <Button key="create" type="primary" onClick={() => openDrawer()}>
-                  新建报价
-                </Button>,
-              ]
-            : []
-        }
+        toolBarRender={() => {
+          const tools: ReactNode[] = [];
+          if (access.canRead('quotation:view')) {
+            tools.push(
+              <Button key="export-xlsx" loading={exporting === 'xlsx'} onClick={() => void doExport('xlsx')}>
+                导出 Excel
+              </Button>,
+              <Button key="export-pdf" loading={exporting === 'pdf'} onClick={() => void doExport('pdf')}>
+                导出 PDF
+              </Button>,
+            );
+          }
+          if (access.canRead('quotation:create')) {
+            tools.push(
+              <Button key="create" type="primary" onClick={() => openDrawer()}>
+                新建报价
+              </Button>,
+            );
+          }
+          return tools;
+        }}
       />
 
       <Drawer

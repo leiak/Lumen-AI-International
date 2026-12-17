@@ -11,6 +11,7 @@ import { ProTable } from '@ant-design/pro-components';
 import { App, Button, DatePicker, Drawer, Form, Input, InputNumber, Select, Switch, Tag } from 'antd';
 import type { Dayjs } from 'dayjs';
 import { useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { useAccess } from '@/hooks/useAccess';
@@ -79,6 +80,30 @@ export default function InquiryListPage() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
+  // 导出用「当前筛选」——ProTable 的 query 只在 request 回调里给，这里存一份给工具栏按钮用。
+  const [currentQuery, setCurrentQuery] = useState<{ status?: string; customerId?: number }>({});
+  const [exporting, setExporting] = useState<'xlsx' | 'pdf' | null>(null);
+
+  /** 按当前筛选导出并把 blob 触发为浏览器下载（4.30）。 */
+  const doExport = async (format: 'xlsx' | 'pdf') => {
+    setExporting(format);
+    try {
+      const blob = await inquiryService.export(format, { ...currentQuery });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `询价单.${format}`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      message.success('已开始下载');
+    } catch {
+      /* 拦截器已提示 */
+    } finally {
+      setExporting(null);
+    }
+  };
 
   const columns: ProColumns<InquiryView>[] = [
     { title: '询价号', dataIndex: 'inquiryNo', width: 180, hideInSearch: true },
@@ -157,22 +182,36 @@ export default function InquiryListPage() {
         search={{ labelWidth: 'auto' }}
         request={async (params) => {
           // 列的 dataIndex 是 inquiryStatus，后端 query 参数叫 status —— 这里改名。
-          const rows = await inquiryService.list(
-            params.inquiryStatus as string | undefined,
-            params.customerId ? Number(params.customerId) : undefined,
-          );
+          const query = {
+            status: params.inquiryStatus as string | undefined,
+            customerId: params.customerId ? Number(params.customerId) : undefined,
+          };
+          setCurrentQuery(query);
+          const rows = await inquiryService.list(query.status, query.customerId);
           return { data: rows ?? [], total: rows?.length ?? 0, success: true };
         }}
         pagination={{ defaultPageSize: 20, showSizeChanger: true }}
-        toolBarRender={() =>
-          access.canRead('inquiry:create')
-            ? [
-                <Button key="create" type="primary" onClick={openDrawer}>
-                  新建询价
-                </Button>,
-              ]
-            : []
-        }
+        toolBarRender={() => {
+          const tools: ReactNode[] = [];
+          if (access.canRead('inquiry:view')) {
+            tools.push(
+              <Button key="export-xlsx" loading={exporting === 'xlsx'} onClick={() => void doExport('xlsx')}>
+                导出 Excel
+              </Button>,
+              <Button key="export-pdf" loading={exporting === 'pdf'} onClick={() => void doExport('pdf')}>
+                导出 PDF
+              </Button>,
+            );
+          }
+          if (access.canRead('inquiry:create')) {
+            tools.push(
+              <Button key="create" type="primary" onClick={openDrawer}>
+                新建询价
+              </Button>,
+            );
+          }
+          return tools;
+        }}
       />
 
       <Drawer

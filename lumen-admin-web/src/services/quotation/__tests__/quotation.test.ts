@@ -30,6 +30,30 @@ describe('quotationService', () => {
     expect(rows[0].quotationNo).toBe('QT-1');
   });
 
+  it('export() GETs /quotations/export as blob with filters + format', async () => {
+    const blob = new Blob(['xlsx'], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    vi.mocked(request.get).mockResolvedValueOnce(blob);
+
+    const out = await quotationService.export('xlsx', { status: 'SENT', customerId: 7 });
+
+    expect(request.get).toHaveBeenCalledWith('/quotations/export', {
+      params: { status: 'SENT', customerId: 7, format: 'xlsx' },
+      responseType: 'blob',
+    });
+    expect(out).toBe(blob);
+  });
+
+  it('export() drops blank filters and keeps format', async () => {
+    vi.mocked(request.get).mockResolvedValueOnce(new Blob([]));
+
+    await quotationService.export('pdf', { status: '  ' });
+
+    expect(request.get).toHaveBeenCalledWith('/quotations/export', {
+      params: { format: 'pdf' },
+      responseType: 'blob',
+    });
+  });
+
   it('get() GETs /quotations/{id}', async () => {
     vi.mocked(request.get).mockResolvedValueOnce({ id: 3 });
 
