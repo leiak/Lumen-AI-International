@@ -72,6 +72,7 @@ export const enUS: Record<ZhKey, string> = {
   'menu.segment.segments': 'Segments',
   'menu.handling': 'Handling',
   'menu.handling.tasks': 'Transshipment Tasks',
+  'menu.handling.resources': 'Hubs & Resources',
   'menu.reverse': 'Reverse Logistics',
   'menu.reverse.requests': 'Return Requests',
 

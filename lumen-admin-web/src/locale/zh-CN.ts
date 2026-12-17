@@ -72,6 +72,7 @@ export const zhCN = {
   'menu.segment.segments': '运输段',
   'menu.handling': '装卸管理',
   'menu.handling.tasks': '转运任务',
+  'menu.handling.resources': '枢纽与资源',
   'menu.reverse': '逆向物流',
   'menu.reverse.requests': '退货申请',
 

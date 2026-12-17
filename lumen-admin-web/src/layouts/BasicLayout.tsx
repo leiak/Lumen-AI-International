@@ -200,6 +200,7 @@ export default function BasicLayout() {
           icon: <ToolOutlined />,
           children: [
             { path: '/handling/tasks', name: t('menu.handling.tasks'), perm: 'handling:view' },
+            { path: '/handling/resources', name: t('menu.handling.resources'), perm: 'handling:view' },
           ],
         },
         {

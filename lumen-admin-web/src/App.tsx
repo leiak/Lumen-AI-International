@@ -125,6 +125,8 @@ const SegmentList = lazy(() => import('@/pages/Segment/List'));
 const SegmentDetail = lazy(() => import('@/pages/Segment/Detail'));
 const HandlingList = lazy(() => import('@/pages/Handling/List'));
 const HandlingDetail = lazy(() => import('@/pages/Handling/Detail'));
+// 4.27 — 枢纽 / 装卸资源管理台。
+const HandlingResourceConsole = lazy(() => import('@/pages/Handling/ResourceConsole'));
 const ReverseList = lazy(() => import('@/pages/Reverse/List'));
 const ReverseDetail = lazy(() => import('@/pages/Reverse/Detail'));
 const NotFound = lazy(() => import('@/pages/NotFound'));
@@ -471,6 +473,10 @@ function App() {
                     <Route
                       path="/handling/tasks/:id"
                       element={<Suspense fallback={pageFallback}><HandlingDetail /></Suspense>}
+                    />
+                    <Route
+                      path="/handling/resources"
+                      element={<Suspense fallback={pageFallback}><HandlingResourceConsole /></Suspense>}
                     />
                     <Route
                       path="/reverse/requests"
