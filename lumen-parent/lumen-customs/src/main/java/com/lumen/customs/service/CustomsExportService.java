@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -40,7 +41,7 @@ public class CustomsExportService {
         List<CustomsDtos.View> rows = delegate.list(tenantId, status, orderId);
         List<List<Object>> table = new ArrayList<>(rows.size());
         for (CustomsDtos.View v : rows) {
-            table.add(List.of(
+            table.add(Arrays.asList(
                     v.declarationNo(), v.customsNo(), v.orderId(), v.declarationType(),
                     v.declarationStatus(), v.totalDeclValue(), v.totalTax(), v.docStatus(),
                     v.declareAt(), v.releaseAt(), v.requestId(), v.remark()
