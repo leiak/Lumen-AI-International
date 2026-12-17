@@ -71,6 +71,13 @@ export const exceptionService = {
       params: clean({ status: query.status, severity: query.severity }),
     }) as unknown as Promise<ExceptionView[]>,
 
+  /** GET /exceptions/export — 按当前筛选导出 xlsx / pdf（4.34）。 */
+  export: (format: 'xlsx' | 'pdf', query: ExceptionQuery = {}) =>
+    request.get('/exceptions/export', {
+      params: clean({ status: query.status, severity: query.severity, format }),
+      responseType: 'blob',
+    }) as unknown as Promise<Blob>,
+
   /** GET /exceptions/{id}。 */
   get: (id: number) => request.get(`/exceptions/${id}`) as unknown as Promise<ExceptionView>,
 

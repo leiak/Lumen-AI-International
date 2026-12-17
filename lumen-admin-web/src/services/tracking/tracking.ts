@@ -50,6 +50,13 @@ export const trackingService = {
       params: clean({ orderId: query.orderId, pipelineStatus: query.pipelineStatus }),
     }) as unknown as Promise<TrackingEventView[]>,
 
+  /** GET /tracking/events/export — 按当前筛选导出 xlsx / pdf（4.34）。 */
+  exportEvents: (format: 'xlsx' | 'pdf', query: TrackingEventQuery = {}) =>
+    request.get('/tracking/events/export', {
+      params: clean({ orderId: query.orderId, pipelineStatus: query.pipelineStatus, format }),
+      responseType: 'blob',
+    }) as unknown as Promise<Blob>,
+
   /** GET /tracking/events/{id}。 */
   getEvent: (id: number) =>
     request.get(`/tracking/events/${id}`) as unknown as Promise<TrackingEventView>,

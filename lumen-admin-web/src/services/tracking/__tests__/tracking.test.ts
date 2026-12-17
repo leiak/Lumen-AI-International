@@ -41,6 +41,30 @@ describe('trackingService', () => {
     expect(request.get).toHaveBeenCalledWith('/tracking/events', { params: {} });
   });
 
+  it('exportEvents() GETs /tracking/events/export as blob with filters + format', async () => {
+    const blob = new Blob(['pdf'], { type: 'application/pdf' });
+    vi.mocked(request.get).mockResolvedValueOnce(blob);
+
+    const out = await trackingService.exportEvents('pdf', { orderId: 11, pipelineStatus: 'PUBLISHED' });
+
+    expect(request.get).toHaveBeenCalledWith('/tracking/events/export', {
+      params: { orderId: 11, pipelineStatus: 'PUBLISHED', format: 'pdf' },
+      responseType: 'blob',
+    });
+    expect(out).toBe(blob);
+  });
+
+  it('exportEvents() drops blank filter and keeps format', async () => {
+    vi.mocked(request.get).mockResolvedValueOnce(new Blob([]));
+
+    await trackingService.exportEvents('xlsx', { pipelineStatus: '  ' });
+
+    expect(request.get).toHaveBeenCalledWith('/tracking/events/export', {
+      params: { format: 'xlsx' },
+      responseType: 'blob',
+    });
+  });
+
   it('getEvent() GETs /tracking/events/{id}', async () => {
     vi.mocked(request.get).mockResolvedValueOnce({ id: 3 });
 

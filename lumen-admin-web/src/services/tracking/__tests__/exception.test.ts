@@ -42,6 +42,30 @@ describe('exceptionService', () => {
     expect(request.get).toHaveBeenCalledWith('/exceptions', { params: {} });
   });
 
+  it('export() GETs /exceptions/export as blob with filters + format', async () => {
+    const blob = new Blob(['xlsx'], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    vi.mocked(request.get).mockResolvedValueOnce(blob);
+
+    const out = await exceptionService.export('xlsx', { status: 'PROCESSING', severity: 'HIGH' });
+
+    expect(request.get).toHaveBeenCalledWith('/exceptions/export', {
+      params: { status: 'PROCESSING', severity: 'HIGH', format: 'xlsx' },
+      responseType: 'blob',
+    });
+    expect(out).toBe(blob);
+  });
+
+  it('export() drops blank filters and keeps format', async () => {
+    vi.mocked(request.get).mockResolvedValueOnce(new Blob([]));
+
+    await exceptionService.export('pdf', { status: '  ' });
+
+    expect(request.get).toHaveBeenCalledWith('/exceptions/export', {
+      params: { format: 'pdf' },
+      responseType: 'blob',
+    });
+  });
+
   it('get() GETs /exceptions/{id}', async () => {
     vi.mocked(request.get).mockResolvedValueOnce({ id: 4 });
 
