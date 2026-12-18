@@ -17,7 +17,10 @@ public enum HandlingErrorCode implements ErrorCode {
     HUB_NOT_FOUND(29009, "中转节点不存在", 404),
     HUB_FULL(29010, "中转节点满负荷或关闭", 422),
     TASK_NOT_READY(29011, "转运任务状态不允许该操作", 409),
-    CUSTOMER_MISMATCH(29012, "转运任务不属于当前客户", 403);
+    CUSTOMER_MISMATCH(29012, "转运任务不属于当前客户", 403),
+    DUPLICATE_NO(29013, "枢纽/资源编号已存在", 409),
+    HUB_IN_USE(29014, "中转节点仍被资源或转运任务引用", 409),
+    RESOURCE_IN_USE(29015, "装卸资源占用中不可删除", 409);
 
     private final int code;
     private final String message;

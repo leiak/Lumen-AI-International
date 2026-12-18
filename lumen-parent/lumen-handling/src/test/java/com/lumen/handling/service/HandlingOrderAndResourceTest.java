@@ -14,6 +14,7 @@ import com.lumen.handling.entity.HandlingResource;
 import com.lumen.handling.event.HandlingEvent;
 import com.lumen.handling.mapper.HandlingOrderMapper;
 import com.lumen.handling.mapper.HandlingResourceMapper;
+import com.lumen.handling.mapper.TransitHubMapper;
 import com.lumen.handling.service.impl.HandlingOrderServiceImpl;
 import com.lumen.handling.service.impl.HandlingResourceServiceImpl;
 import com.lumen.numbering.service.NumberGenerator;
@@ -43,6 +44,7 @@ class HandlingOrderAndResourceTest {
 
     @Mock private HandlingOrderMapper orderMapper;
     @Mock private HandlingResourceMapper resourceMapper;
+    @Mock private TransitHubMapper hubMapper;
     @Mock private NumberGenerator numberGenerator;
     @Mock private StateMachineEngine stateMachineEngine;
     @Mock private EventBus eventBus;
@@ -58,7 +60,7 @@ class HandlingOrderAndResourceTest {
             TableInfoHelper.initTableInfo(assistant, entity);
         }
         orderService = new HandlingOrderServiceImpl(orderMapper, numberGenerator, stateMachineEngine, eventBus);
-        resourceService = new HandlingResourceServiceImpl(resourceMapper, eventBus);
+        resourceService = new HandlingResourceServiceImpl(resourceMapper, eventBus, hubMapper);
         when(numberGenerator.generate("HDL")).thenReturn("HDL-000001");
     }
 

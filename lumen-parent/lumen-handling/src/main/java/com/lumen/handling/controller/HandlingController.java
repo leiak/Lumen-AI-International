@@ -1,6 +1,7 @@
 package com.lumen.handling.controller;
 
 import com.lumen.common.api.R;
+import com.lumen.common.audit.Audit;
 import com.lumen.common.tenant.TenantContext;
 import com.lumen.handling.HandlingErrorCode;
 import com.lumen.handling.HandlingException;
@@ -19,8 +20,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -173,6 +176,75 @@ public class HandlingController {
     @PreAuthorize("hasAuthority('handling:view')")
     public R<List<HandlingDtos.HubView>> availableHubs() {
         return R.ok(hubService.available(tenant()));
+    }
+
+    // ---------------- 4.42 枢纽 / 资源 CRUD（字面量段优先于 {id} 段） ----------------
+
+    @GetMapping("/hubs/{id}")
+    @PreAuthorize("hasAuthority('handling:view')")
+    public R<HandlingDtos.HubView> getHub(@PathVariable Long id) {
+        return R.ok(hubService.get(tenant(), id));
+    }
+
+    @PostMapping("/hubs")
+    @PreAuthorize("hasAuthority('handling:hub:manage')")
+    @Audit(action = "create", resource = "handling_hub")
+    public R<HandlingDtos.HubView> createHub(@Valid @RequestBody HandlingDtos.HubUpsertRequest body) {
+        return R.ok(hubService.create(tenant(), body));
+    }
+
+    @PutMapping("/hubs/{id}")
+    @PreAuthorize("hasAuthority('handling:hub:manage')")
+    @Audit(action = "update", resource = "handling_hub")
+    public R<HandlingDtos.HubView> updateHub(@PathVariable Long id,
+                                             @Valid @RequestBody HandlingDtos.HubUpsertRequest body) {
+        return R.ok(hubService.update(tenant(), id, body));
+    }
+
+    @DeleteMapping("/hubs/{id}")
+    @PreAuthorize("hasAuthority('handling:hub:manage')")
+    @Audit(action = "delete", resource = "handling_hub")
+    public R<Void> deleteHub(@PathVariable Long id) {
+        hubService.delete(tenant(), id);
+        return R.ok(null);
+    }
+
+    /** 4.42 全量资源列表：不限制 IDLE，可按枢纽与状态筛选。 */
+    @GetMapping("/resources")
+    @PreAuthorize("hasAuthority('handling:view')")
+    public R<List<HandlingDtos.ResourceView>> listResources(
+            @RequestParam(required = false) Long hubId,
+            @RequestParam(required = false) String status) {
+        return R.ok(resourceService.list(tenant(), hubId, status));
+    }
+
+    @GetMapping("/resources/{id}")
+    @PreAuthorize("hasAuthority('handling:view')")
+    public R<HandlingDtos.ResourceView> getResource(@PathVariable Long id) {
+        return R.ok(resourceService.get(tenant(), id));
+    }
+
+    @PostMapping("/resources")
+    @PreAuthorize("hasAuthority('handling:resource:manage')")
+    @Audit(action = "create", resource = "handling_resource")
+    public R<HandlingDtos.ResourceView> createResource(@Valid @RequestBody HandlingDtos.ResourceUpsertRequest body) {
+        return R.ok(resourceService.create(tenant(), body));
+    }
+
+    @PutMapping("/resources/{id}")
+    @PreAuthorize("hasAuthority('handling:resource:manage')")
+    @Audit(action = "update", resource = "handling_resource")
+    public R<HandlingDtos.ResourceView> updateResource(@PathVariable Long id,
+                                                       @Valid @RequestBody HandlingDtos.ResourceUpsertRequest body) {
+        return R.ok(resourceService.update(tenant(), id, body));
+    }
+
+    @DeleteMapping("/resources/{id}")
+    @PreAuthorize("hasAuthority('handling:resource:manage')")
+    @Audit(action = "delete", resource = "handling_resource")
+    public R<Void> deleteResource(@PathVariable Long id) {
+        resourceService.delete(tenant(), id);
+        return R.ok(null);
     }
 
     private static Long tenant() {

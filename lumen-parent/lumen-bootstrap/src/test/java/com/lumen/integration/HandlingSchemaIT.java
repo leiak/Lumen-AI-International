@@ -60,4 +60,19 @@ class HandlingSchemaIT extends IntegrationBase {
                 Integer.class);
         assertThat(n).isEqualTo(3);
     }
+
+    @Test
+    @DisplayName("4.42 V56 枢纽/资源维护权限与 4 条角色绑定已 seed")
+    void crudPermissionsSeeded() {
+        Integer perms = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM sys_permission "
+                        + "WHERE code IN ('handling:hub:manage','handling:resource:manage')",
+                Integer.class);
+        assertThat(perms).isEqualTo(2);
+
+        Integer bindings = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM sys_role_permission WHERE permission_id BETWEEN 290 AND 291",
+                Integer.class);
+        assertThat(bindings).as("SUPER_ADMIN(1) 与 order_supervisor(17) 各 2 条").isEqualTo(4);
+    }
 }

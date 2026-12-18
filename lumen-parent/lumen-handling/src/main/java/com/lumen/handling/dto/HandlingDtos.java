@@ -90,6 +90,27 @@ public final class HandlingDtos {
             String hubStatus
     ) {}
 
+    /** 4.42 枢纽新建/更新；hubNo 仅 create 使用，update 忽略（编号不可改）。 */
+    public record HubUpsertRequest(
+            String hubNo,
+            String hubName,
+            String hubType,
+            String country,
+            String region,
+            String address,
+            BigDecimal capacity,
+            String hubStatus
+    ) {}
+
+    /** 4.42 资源新建/更新；状态与占用方仍由 occupy/release 原子维护，不入参。 */
+    public record ResourceUpsertRequest(
+            String resourceNo,
+            String resourceType,
+            BigDecimal capacity,
+            Long transitHubId,
+            String remark
+    ) {}
+
     /** 直装/暂存策略判定结果. */
     public record LoadStrategyView(
             Long taskId,

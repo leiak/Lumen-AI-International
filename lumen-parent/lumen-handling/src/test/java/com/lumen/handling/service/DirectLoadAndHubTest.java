@@ -6,7 +6,9 @@ import com.lumen.handling.HandlingErrorCode;
 import com.lumen.handling.HandlingException;
 import com.lumen.handling.dto.HandlingDtos;
 import com.lumen.handling.entity.TransitHub;
+import com.lumen.handling.mapper.HandlingResourceMapper;
 import com.lumen.handling.mapper.TransitHubMapper;
+import com.lumen.handling.mapper.TransshipmentTaskMapper;
 import com.lumen.handling.service.impl.DefaultDirectLoadPolicy;
 import com.lumen.handling.service.impl.TransitHubServiceImpl;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
@@ -32,6 +34,8 @@ import static org.mockito.Mockito.when;
 class DirectLoadAndHubTest {
 
     @Mock private TransitHubMapper hubMapper;
+    @Mock private HandlingResourceMapper resourceMapper;
+    @Mock private TransshipmentTaskMapper taskMapper;
 
     private DirectLoadPolicy policy;
     private TransitHubService hubService;
@@ -42,7 +46,7 @@ class DirectLoadAndHubTest {
         assistant.setCurrentNamespace(TransitHub.class.getName());
         TableInfoHelper.initTableInfo(assistant, TransitHub.class);
         policy = new DefaultDirectLoadPolicy();
-        hubService = new TransitHubServiceImpl(hubMapper);
+        hubService = new TransitHubServiceImpl(hubMapper, resourceMapper, taskMapper);
     }
 
     @Test
