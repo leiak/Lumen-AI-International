@@ -96,4 +96,41 @@ describe('pages/Handling/List', () => {
     },
     60000,
   );
+
+  it(
+    'URL 带 ?orderId=7 时首屏 listTasks 以 orderId=7 过滤（4.38 深链预填）',
+    async () => {
+      vi.mocked(handlingService.listTasks).mockResolvedValue([loading]);
+
+      renderPage(<HandlingListPage />, ['handling:view'], {
+        initialEntries: ['/handling/tasks?orderId=7'],
+      });
+
+      await waitFor(() => {
+        expect(handlingService.listTasks).toHaveBeenCalledWith(
+          expect.objectContaining({ orderId: 7 }),
+        );
+      });
+      expect(await screen.findByText('TS-2026-0001')).toBeInTheDocument();
+    },
+    60000,
+  );
+
+  it(
+    'URL 的 orderId 非法时忽略、不传数值过滤',
+    async () => {
+      vi.mocked(handlingService.listTasks).mockResolvedValue([loading]);
+
+      renderPage(<HandlingListPage />, ['handling:view'], {
+        initialEntries: ['/handling/tasks?orderId=abc'],
+      });
+
+      await waitFor(() => {
+        expect(handlingService.listTasks).toHaveBeenCalled();
+      });
+      const query = vi.mocked(handlingService.listTasks).mock.calls[0][0];
+      expect(query.orderId).toBeUndefined();
+    },
+    60000,
+  );
 });

@@ -103,4 +103,39 @@ describe('pages/Segment/List', () => {
     },
     60000,
   );
+
+  it(
+    'URL 带 ?orderId=7 时首屏 list 以 orderId=7 过滤（4.38 深链预填）',
+    async () => {
+      vi.mocked(segmentService.list).mockResolvedValue([picked]);
+
+      renderPage(<SegmentListPage />, ['segment:view'], {
+        initialEntries: ['/segment/segments?orderId=7'],
+      });
+
+      await waitFor(() => {
+        expect(segmentService.list).toHaveBeenCalledWith(expect.objectContaining({ orderId: 7 }));
+      });
+      expect(await screen.findByText('SEG-2026-0001')).toBeInTheDocument();
+    },
+    60000,
+  );
+
+  it(
+    'URL 的 orderId 非法时忽略、不传数值过滤',
+    async () => {
+      vi.mocked(segmentService.list).mockResolvedValue([picked]);
+
+      renderPage(<SegmentListPage />, ['segment:view'], {
+        initialEntries: ['/segment/segments?orderId=abc'],
+      });
+
+      await waitFor(() => {
+        expect(segmentService.list).toHaveBeenCalled();
+      });
+      const query = vi.mocked(segmentService.list).mock.calls[0][0];
+      expect(query.orderId).toBeUndefined();
+    },
+    60000,
+  );
 });

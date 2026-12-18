@@ -10,7 +10,7 @@ import { ProTable } from '@ant-design/pro-components';
 import { App, Button, Col, Drawer, Form, Input, InputNumber, Row, Select, Tag, Typography } from 'antd';
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import { useAccess } from '@/hooks/useAccess';
 import { handlingService } from '@/services/handling/handling';
@@ -37,6 +37,14 @@ export default function HandlingListPage() {
   const nav = useNavigate();
   const access = useAccess();
   const { message } = App.useApp();
+
+  // 4.38 深链预填：订单详情「查看运输段/转运任务」带 ?orderId=，只认正整数，非法值忽略。
+  const [searchParams] = useSearchParams();
+  const rawDeepLinkOrderId = searchParams.get('orderId');
+  const deepLinkOrderId =
+    rawDeepLinkOrderId && /^[1-9]\d*$/.test(rawDeepLinkOrderId)
+      ? Number(rawDeepLinkOrderId)
+      : undefined;
 
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -68,7 +76,7 @@ export default function HandlingListPage() {
 
   const columns: ProColumns<TaskView>[] = [
     { title: '任务号', dataIndex: 'taskNo', width: 180, hideInSearch: true },
-    { title: '委托单 ID', dataIndex: 'orderId', width: 110, valueType: 'digit' },
+    { title: '委托单 ID', dataIndex: 'orderId', width: 110, valueType: 'digit', initialValue: deepLinkOrderId },
     {
       title: '转运方式',
       dataIndex: 'tsMode',
