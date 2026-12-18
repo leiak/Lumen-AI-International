@@ -88,12 +88,14 @@ tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + 
 
 ## 4. 批次 D — 数据与能力缺口（高风险，需数据模型/事件改动）
 
-### 4.41 — 报关 redraft + inspect_exception 后端补口
-- 现状：报关有 14 条状态转移，但 `redraft`（RETURNED→DRAFT）与 `inspect_exception` 运维入口
-  **无 controller 端点**；前端详情页无对应按钮。
-- 范围：确认 V50 状态机是否已 seed 这两条转移；若无则加迁移；补端点 + 前端按钮。
-- 风险：动状态机/迁移要重算 RBAC 快照（`OrderSchemaIT.EXPECTED_BINDINGS` 类守卫）。
-- 验收：转移用例 + 权限 + 全量 RBAC 快照通过。
+### 4.41 — 报关 redraft + inspect_exception 后端补口（已完成，2026-12-18，§30）
+- **已完成**：V50 实测已 seed 两条转移，事件/权限也已就绪 → 零迁移、零新权限、零 RBAC 快照、
+  零新事件类型；仅补 `POST /{id}/redraft`（`customs:create`）与 `POST /{id}/inspect-exception`
+  （`customs:inspect`，均带 `@Audit`）+ 服务方法 + 管理端「重新编辑」「查验异常」按钮。
+- 实测订正：`returnToDraft` 本已能 RETURNED→DRAFT，但 `/return` 语义是退回；本片把「重新编辑」
+  显式成独立端点，不改既有行为。`INSPECTION_EXCEPTION` 在 V50 无出边，仍为终态。
+- 原验收：转移用例 + 权限 + 全量 RBAC 快照通过（新增 `CustomsSchemaIT` 断言锁两条 seed，
+  全量 RBAC 快照未改动且通过）。
 
 ### 4.42 — 枢纽/资源 CRUD 与全量资源列表
 - 现状：4.27 资源台只做只读 + occupy/release；后端无 hub/resource 的 create/update/delete，
