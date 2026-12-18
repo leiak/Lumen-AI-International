@@ -11,6 +11,12 @@ import java.util.Map;
 public class FinanceEventTypeRegistrar implements DomainEventTypeRegistrar {
     @Override
     public Map<String, Class<? extends DomainEvent>> registeredTypes() {
-        return Map.of("fx.rateChanged", FxRateChangedEvent.class);
+        return Map.ofEntries(
+                Map.entry("fx.rateChanged", FxRateChangedEvent.class),
+                Map.entry(PayableEvent.AP_CREATED, PayableEvent.Created.class),
+                Map.entry(PayableEvent.AP_APPROVED, PayableEvent.Approved.class),
+                Map.entry(PayableEvent.AP_PAID, PayableEvent.Paid.class),
+                Map.entry(PayableEvent.AP_CANCELLED, PayableEvent.Cancelled.class)
+        );
     }
 }

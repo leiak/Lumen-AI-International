@@ -16,6 +16,7 @@ public class InboundNoteVO {
     private String no;
     private Long customerId;
     private Long warehouseId;
+    private Long sourcePoId;
     private String status;
     private LocalDateTime arrivedAt;
     private LocalDateTime completedAt;

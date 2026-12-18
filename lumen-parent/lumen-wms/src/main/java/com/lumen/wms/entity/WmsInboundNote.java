@@ -24,6 +24,9 @@ public class WmsInboundNote extends BaseEntity {
 
     private Long warehouseId;
 
+    /** 采购订单 id（4.43 采购入库接线；手工入库单为 null）. */
+    private Long sourcePoId;
+
     private String status;
 
     private LocalDateTime arrivedAt;

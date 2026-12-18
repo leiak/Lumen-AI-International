@@ -72,7 +72,11 @@ public enum FinanceErrorCode implements ErrorCode {
      */
     PAYMENT_RECORD_NOT_FOUND          (404_007, "付款记录未找到 (Payment record not found)",     404),
     /** 4.5C-2 — 对账单当前不可提异议: 期间未闭期 / 状态非 ADJUSTMENT_CREATED / 已提过 / 无关联调账单 / 调账单状态不可用。 */
-    RECON_NOT_DISPUTABLE              (409_005, "对账单当前不可提异议 (Reconciliation not disputable)", 409);
+    RECON_NOT_DISPUTABLE              (409_005, "对账单当前不可提异议 (Reconciliation not disputable)", 409),
+    // ====== 4.43 — 供应商应付域 (t_payable) ======
+    PAYABLE_NOT_FOUND                 (404_008, "供应商应付单未找到 (Supplier payable not found)", 404),
+    PAYABLE_AMOUNT_INVALID            (400_024, "应付金额非法 (Payable amount must be >= 0)", 400),
+    PAYABLE_STATE_INVALID             (409_006, "应付单当前状态不可执行该操作 (Supplier payable state invalid)", 409);
 
     private final int code;
     private final String message;
