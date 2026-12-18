@@ -24,4 +24,11 @@ public interface SegmentService {
 
     /** 客户只读视图，customerId 只从 JWT 取. */
     List<SegmentDtos.View> listOwned(Long tenantId, Long orderId, Long customerId);
+
+    /**
+     * 客户侧单条段详情（Iteration 4.40）：先取段，再按段的委托单校验归属。
+     *
+     * @throws com.lumen.segment.SegmentException NOT_FOUND（段不存在）/ CUSTOMER_MISMATCH（跨客户）
+     */
+    SegmentDtos.View getOwned(Long tenantId, Long segmentId, Long customerId);
 }

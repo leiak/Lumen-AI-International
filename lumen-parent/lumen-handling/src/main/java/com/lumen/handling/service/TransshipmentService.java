@@ -21,4 +21,11 @@ public interface TransshipmentService {
 
     /** 门户只读：customerId 只从 JWT 取. */
     List<HandlingDtos.TaskView> listOwned(Long tenantId, Long orderId, Long customerId);
+
+    /**
+     * 客户侧单条转运任务详情（Iteration 4.40）：先取任务，再按任务的委托单校验归属。
+     *
+     * @throws com.lumen.handling.HandlingException NOT_FOUND（任务不存在）/ CUSTOMER_MISMATCH（跨客户）
+     */
+    HandlingDtos.TaskView getOwned(Long tenantId, Long taskId, Long customerId);
 }

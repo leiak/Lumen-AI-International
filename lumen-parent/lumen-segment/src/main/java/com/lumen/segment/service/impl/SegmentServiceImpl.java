@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.lumen.extension.outbox.EventBus;
 import com.lumen.extension.state.StateMachineEngine;
 import com.lumen.numbering.service.NumberGenerator;
+import com.lumen.order.exception.OrderException;
 import com.lumen.order.service.OrderService;
 import com.lumen.segment.SegmentErrorCode;
 import com.lumen.segment.SegmentException;
@@ -178,6 +179,22 @@ public class SegmentServiceImpl implements SegmentService {
         var order = orderService.getOwned(orderId, customerId);
         if (order == null) throw new SegmentException(SegmentErrorCode.CUSTOMER_MISMATCH);
         return listByOrder(tenantId, orderId);
+    }
+
+    @Override
+    public SegmentDtos.View getOwned(Long tenantId, Long segmentId, Long customerId) {
+        // 与 listOwned 同一口径：先取实体（不存在 → 404），再按委托单校验客户归属（跨客户 → 403）。
+        // 校验失败时不返回任何段内容，避免泄露存在性以外的信息。
+        SegmentDtos.View view = get(tenantId, segmentId);
+        if (customerId == null) throw new SegmentException(SegmentErrorCode.CUSTOMER_MISMATCH);
+        try {
+            // getOwned 归属不符时抛 ORDER_NOT_FOUND（404，不泄露存在性），
+            // 本域统一转成 CUSTOMER_MISMATCH（403），与 listOwned 的语义保持一致。
+            orderService.getOwned(view.orderId(), customerId);
+        } catch (OrderException e) {
+            throw new SegmentException(SegmentErrorCode.CUSTOMER_MISMATCH);
+        }
+        return view;
     }
 
     private OrderSegment require(Long tenantId, Long segmentId) {

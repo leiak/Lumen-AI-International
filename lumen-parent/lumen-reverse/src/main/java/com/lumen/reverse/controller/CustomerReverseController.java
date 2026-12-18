@@ -39,10 +39,26 @@ public class CustomerReverseController {
     @GetMapping("/orders/{id}")
     @PreAuthorize("hasAuthority('customer:reverse:view')")
     public R<ReverseDtos.OrderView> myOrder(@PathVariable Long id) {
+        return R.ok(requireOwnedOrder(PortalIdentity.requireTenantId(), id));
+    }
+
+    /** 4.40 客户侧质检记录：与 myOrder 同一条归属校验链路，跨客户不返回质检内容。 */
+    @GetMapping("/orders/{id}/inspections")
+    @PreAuthorize("hasAuthority('customer:reverse:view')")
+    public R<List<ReverseDtos.InspectionView>> inspections(@PathVariable Long id) {
         Long tenantId = PortalIdentity.requireTenantId();
-        ReverseDtos.OrderView order = orderService.get(tenantId, id);
-        // 先按申请归属校验，再返回逆向单 —— 不能让客户靠猜 orderId 看到别家退货明细
-        requestService.getOwned(tenantId, order.requestRef(), PortalIdentity.requireCounterpartyId());
-        return R.ok(order);
+        requireOwnedOrder(tenantId, id);
+        return R.ok(orderService.inspections(tenantId, id));
+    }
+
+    /**
+     * 逆向单归属校验的唯一入口：先取逆向单，再按 requestRef 校验申请归属。
+     * 客户不能靠猜 orderId 看到别家退货明细/质检记录（越权 → CUSTOMER_MISMATCH 403）。
+     */
+    private ReverseDtos.OrderView requireOwnedOrder(Long tenantId, Long orderId) {
+        ReverseDtos.OrderView order = orderService.get(tenantId, orderId);
+        requestService.getOwned(tenantId, order.requestRef(),
+                PortalIdentity.requireCounterpartyId());
+        return order;
     }
 }

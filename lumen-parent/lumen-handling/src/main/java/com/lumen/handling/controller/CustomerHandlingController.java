@@ -26,4 +26,12 @@ public class CustomerHandlingController {
         return R.ok(transshipmentService.listOwned(PortalIdentity.requireTenantId(),
                 orderId, PortalIdentity.requireCounterpartyId()));
     }
+
+    /** 4.40 客户侧单条转运任务详情：身份只从 JWT 取，归属校验在 service 层。 */
+    @GetMapping("/tasks/{taskId}")
+    @PreAuthorize("hasAuthority('customer:handling:view')")
+    public R<HandlingDtos.TaskView> task(@PathVariable Long taskId) {
+        return R.ok(transshipmentService.getOwned(PortalIdentity.requireTenantId(),
+                taskId, PortalIdentity.requireCounterpartyId()));
+    }
 }

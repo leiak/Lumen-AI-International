@@ -181,6 +181,48 @@ class SegmentServiceTest {
         return s;
     }
 
+    // ================================================================
+    // 4.40 客户侧段详情 getOwned
+    // ================================================================
+
+    @Test
+    @DisplayName("getOwned: 同客户返回段视图")
+    void getOwned_sameCustomer_returnsView() {
+        when(mapper.selectOne(any())).thenReturn(seg("PICKED"));
+        when(orderService.getOwned(7L, 77L)).thenReturn(org.mockito.Mockito.mock(
+                com.lumen.order.dto.OrderDetailView.class));
+
+        SegmentDtos.View view = service.getOwned(1L, 10L, 77L);
+
+        assertThat(view.id()).isEqualTo(10L);
+        assertThat(view.orderId()).isEqualTo(7L);
+        verify(orderService).getOwned(7L, 77L);
+    }
+
+    @Test
+    @DisplayName("getOwned: 跨客户抛 CUSTOMER_MISMATCH 且不返回段内容")
+    void getOwned_otherCustomer_throwsMismatch() {
+        when(mapper.selectOne(any())).thenReturn(seg("PICKED"));
+        when(orderService.getOwned(7L, 88L)).thenThrow(
+                new com.lumen.order.exception.OrderException(
+                        com.lumen.order.error.OrderErrorCode.ORDER_NOT_FOUND));
+
+        assertThatThrownBy(() -> service.getOwned(1L, 10L, 88L))
+                .isInstanceOf(SegmentException.class)
+                .hasMessageContaining("不属于当前客户");
+        verify(orderService).getOwned(7L, 88L);
+    }
+
+    @Test
+    @DisplayName("getOwned: 段不存在抛 NOT_FOUND 且不查归属")
+    void getOwned_missingSegment_throwsNotFound() {
+        when(mapper.selectOne(any())).thenReturn(null);
+
+        assertThatThrownBy(() -> service.getOwned(1L, 999L, 77L))
+                .isInstanceOf(SegmentException.class);
+        verify(orderService, never()).getOwned(any(), any());
+    }
+
     @Test
     @DisplayName("list：按状态/委托单/运输模式过滤并按 id 倒序")
     void listFilters() {

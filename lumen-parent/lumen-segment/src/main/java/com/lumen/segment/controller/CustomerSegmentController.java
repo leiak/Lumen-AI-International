@@ -29,6 +29,14 @@ public class CustomerSegmentController {
                 orderId, PortalIdentity.requireCounterpartyId()));
     }
 
+    /** 4.40 客户侧单条段详情：身份只从 JWT 取，归属校验在 service 层。 */
+    @GetMapping("/{segmentId}")
+    @PreAuthorize("hasAuthority('customer:segment:view')")
+    public R<SegmentDtos.View> detail(@PathVariable Long segmentId) {
+        return R.ok(segmentService.getOwned(PortalIdentity.requireTenantId(),
+                segmentId, PortalIdentity.requireCounterpartyId()));
+    }
+
     @GetMapping("/orders/{orderId}/overall")
     @PreAuthorize("hasAuthority('customer:segment:view')")
     public R<SegmentDtos.OverallView> overall(@PathVariable Long orderId) {

@@ -13,6 +13,7 @@ import com.lumen.handling.mapper.TransshipmentTaskMapper;
 import com.lumen.handling.service.SegmentHandoverPort;
 import com.lumen.handling.service.TransshipmentService;
 import com.lumen.numbering.service.NumberGenerator;
+import com.lumen.order.exception.OrderException;
 import com.lumen.order.service.OrderService;
 import com.lumen.segment.entity.OrderSegment;
 import com.lumen.segment.mapper.OrderSegmentMapper;
@@ -149,6 +150,19 @@ public class TransshipmentServiceImpl implements TransshipmentService {
             throw new HandlingException(HandlingErrorCode.CUSTOMER_MISMATCH);
         }
         return listByOrder(tenantId, orderId);
+    }
+
+    @Override
+    public HandlingDtos.TaskView getOwned(Long tenantId, Long taskId, Long customerId) {
+        // 与 listOwned 同一口径：先取实体（不存在 → 404），再按委托单校验客户归属（跨客户 → 403）。
+        HandlingDtos.TaskView view = get(tenantId, taskId);
+        if (customerId == null) throw new HandlingException(HandlingErrorCode.CUSTOMER_MISMATCH);
+        try {
+            orderService.getOwned(view.orderId(), customerId);
+        } catch (OrderException e) {
+            throw new HandlingException(HandlingErrorCode.CUSTOMER_MISMATCH);
+        }
+        return view;
     }
 
     private void validateSegment(Long tenantId, Long segmentId, Long orderId) {
