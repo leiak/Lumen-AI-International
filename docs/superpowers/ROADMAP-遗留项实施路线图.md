@@ -97,12 +97,17 @@ tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + 
 - 原验收：转移用例 + 权限 + 全量 RBAC 快照通过（新增 `CustomsSchemaIT` 断言锁两条 seed，
   全量 RBAC 快照未改动且通过）。
 
-### 4.42 — 枢纽/资源 CRUD 与全量资源列表
-- 现状：4.27 资源台只做只读 + occupy/release；后端无 hub/resource 的 create/update/delete，
-  无「全部/占用中资源」列表（只有 availableByHub + 单条 get），数据由 V52 seed。
-- 范围：补 CRUD 端点 + 全量列表 + 前端表单；需新权限码（改 RBAC seed 与快照）。
-- 风险：新增权限必须重算组内权限快照，否则 `OrderSchemaIT` 类测试红。
-- 验收：CRUD 全链路 + RBAC 快照更新 + 资源台显示占用中资源。
+### 4.42 — 枢纽/资源 CRUD 与全量资源列表（已完成，2026-12-18，§31）
+- **已完成**：V56 seed 2 个维护权限（290/291）与 4 条角色绑定；`OrderSchemaIT` 快照串补
+  `1-290,1-291,17-290,17-291` 且上界 289→291；`HandlingSchemaIT` 加 V56 断言。
+  后端 `GET /resources`（全量含占用中）+ hub/resource 的 create/update/delete 共 9 个端点
+  （写操作带 `@Audit`），服务层加前置校验与引用/占用检查；前端资源台改全量列表 + 状态筛选
+  + 枢纽/资源 CRUD 表单，按新权限码守卫。
+- 实测订正：路线图的「高风险、需新权限码、需重算快照」判断**成立**，本片正面处理；
+  编号不引入 `NumberGenerator`/`sys_number_rule`（沿用 V52 人工可读编号，由表单填写）；
+  资源 `resStatus`/`occupiedBy` 不进 update 入参，仍由 occupy/release 的 CAS 维护。
+- 原验收：CRUD 全链路（新增 `HandlingCrudIT`）+ RBAC 快照更新 + 资源台显示占用中资源，
+  均通过；详见 `2026-12-18-iteration-4.42-verification.md`。
 
 ### 4.43 — 供应商应付域与 WMS 采购入库真实接线
 - 现状：PM 多节标注「供应商应付域需先建 `t_payable`」「真实 WMS 采购入库/财务应付接线」。
