@@ -201,6 +201,23 @@ export default function OrderDetailPage() {
               {a.label}
             </Button>
           ))}
+          {/* 4.38 只读深链：委托单主键即段/任务查询的 orderId，与状态机无关。 */}
+          {access.canRead('segment:view') && (
+            <Button
+              style={{ marginLeft: 8 }}
+              onClick={() => nav(`/segment/segments?orderId=${detail.id}`)}
+            >
+              查看运输段
+            </Button>
+          )}
+          {access.canRead('handling:view') && (
+            <Button
+              style={{ marginLeft: 8 }}
+              onClick={() => nav(`/handling/tasks?orderId=${detail.id}`)}
+            >
+              查看转运任务
+            </Button>
+          )}
           <Button style={{ marginLeft: 8 }} onClick={() => nav('/orders')}>
             返回列表
           </Button>

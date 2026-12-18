@@ -334,3 +334,78 @@ describe('pages/Order/Detail', () => {
     expect(orderService.returnToDraft).not.toHaveBeenCalled();
   }, 60000);
 });
+
+describe('pages/Order/Detail 4.38 段/任务深链', () => {
+  /** 带目标路由的包装器：点按钮后真实跳转，断言落地页占位出现。 */
+  function renderDeepLink(perms: string[], state: string) {
+    vi.mocked(orderService.get).mockResolvedValue(detail([state]) as never);
+    const user = {
+      userId: 1,
+      tenantId: 1,
+      username: 'tester',
+      roles: ['ORDER_SALES'],
+      perms,
+    };
+    const value: AuthContextValue = {
+      user,
+      isAuthenticated: true,
+      isLoading: false,
+      login: async () => {},
+      logout: () => {},
+      refresh: async () => 'token',
+      setUser: () => {},
+    };
+    return render(
+      <AuthContext.Provider value={value}>
+        <ConfigProvider locale={zhCN}>
+          <App>
+            <MemoryRouter initialEntries={['/orders/7']}>
+              <Routes>
+                <Route path="/orders/:id" element={<OrderDetailPage />} />
+                <Route path="/segment/segments" element={<div>段列表落地</div>} />
+                <Route path="/handling/tasks" element={<div>任务列表落地</div>} />
+              </Routes>
+            </MemoryRouter>
+          </App>
+        </ConfigProvider>
+      </AuthContext.Provider>,
+    );
+  }
+
+  it('有 segment:view / handling:view 时渲染两按钮，点击分别跳到段/任务列表（带 orderId）', async () => {
+    renderDeepLink(['segment:view', 'handling:view'], 'CONFIRMED');
+
+    await waitFor(() => {
+      expect(screen.getByText('ORD-20261111-0001')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /查看运输段/ }));
+    expect(await screen.findByText('段列表落地')).toBeInTheDocument();
+
+    renderDeepLink(['segment:view', 'handling:view'], 'CONFIRMED');
+    await waitFor(() => {
+      expect(screen.getAllByText('ORD-20261111-0001').length).toBeGreaterThan(0);
+    });
+    fireEvent.click(screen.getAllByRole('button', { name: /查看转运任务/ })[0]);
+    expect(await screen.findByText('任务列表落地')).toBeInTheDocument();
+  }, 60000);
+
+  it('缺权限时不渲染对应入口', async () => {
+    renderDeepLink(['order:view'], 'CONFIRMED');
+
+    await waitFor(() => {
+      expect(screen.getByText('ORD-20261111-0001')).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('button', { name: /查看运输段/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /查看转运任务/ })).toBeNull();
+  }, 60000);
+
+  it('CANCELLED 单也渲染两入口（只读导航与状态无关）', async () => {
+    renderDeepLink(['segment:view', 'handling:view'], 'CANCELLED');
+
+    await waitFor(() => {
+      expect(screen.getByText('ORD-20261111-0001')).toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: /查看运输段/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /查看转运任务/ })).toBeInTheDocument();
+  }, 60000);
+});
