@@ -109,11 +109,22 @@ tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + 
 - 原验收：CRUD 全链路（新增 `HandlingCrudIT`）+ RBAC 快照更新 + 资源台显示占用中资源，
   均通过；详见 `2026-12-18-iteration-4.42-verification.md`。
 
-### 4.43 — 供应商应付域与 WMS 采购入库真实接线
+### 4.43 — 供应商应付域与 WMS 采购入库真实接线（已完成，2026-12-18，§32）
 - 现状：PM 多节标注「供应商应付域需先建 `t_payable`」「真实 WMS 采购入库/财务应付接线」。
 - 范围：需数据模型设计（新表 + 迁移）+ 事件订阅 + 端到端 outbox IT。
 - 风险：最大——涉及新表、新事件、新权限、跨模块编排。
-- 验收：按既有「骨架→事件→服务→控制器→端到端 IT→全量」完整切片流程。
+- **已完成**：V57 建 `t_payable` + `AP` 编号规则（id=18）+ `SUPPLIER_PAYABLE` 状态机 4 条 +
+  权限 292/293 与绑定 609..614；V58 加 `wms_inbound_note.source_po_id` 与
+  `uk_wms_inbound_source_po`。`lumen-finance` 新增应付域（事件 `ap.created/approved/paid/cancelled`、
+  服务按 poId 幂等 + 编号 + 状态机 + 同事务事件、控制器 list/get/approve/pay/cancel 带 `@Audit`）；
+  `lumen-bootstrap` 两个 `@Primary` 适配器把 `PayablePort`/`InventoryReceiptPort` 接到真实应付与
+  WMS DRAFT 入库单（不订阅 `po.received`，避免双写）；`OrderSchemaIT` 快照上界 291→293。
+- 实测订正：路线图「事件订阅」改为端口 `@Primary` 适配器（端口本已在收货事务中同步调用）；
+  WMS 适配器仅建 DRAFT 单不写库存账，`customerId=0`、仓库取租户首个 ACTIVE、跳过
+  UNQUALIFIED/无 SKU/非正数量行。
+- 验收：`PayableServiceTest`(11)+`PayableControllerTest`(5)+3 IT 类 17 条全绿；空库全量
+  269 类/1602 条 0 失败（bootstrap 323）；admin-web 无改动全量 501 条中 9 条超时假红经逐文件
+  隔离 35/35 全绿；详见 `2026-12-18-iteration-4.43-verification.md`。
 
 ## 5. 批次 E — 工程治理（可穿插，不占业务排期）
 
