@@ -78,4 +78,55 @@ describe('handlingService 枢纽/资源端点', () => {
 
     expect(request.post).toHaveBeenCalledWith('/handling/resources/5/release', {});
   });
+
+  // ---------------- 4.42 枢纽 / 资源 CRUD ----------------
+
+  it('枢纽 CRUD 锁 URL 与请求体', async () => {
+    vi.mocked(request.get).mockResolvedValue({ id: 21 });
+    vi.mocked(request.post).mockResolvedValue({ id: 21 });
+    vi.mocked(request.put).mockResolvedValue({ id: 21 });
+    vi.mocked(request.delete).mockResolvedValue(undefined);
+    const payload = { hubNo: 'HUB-NEW', hubName: '新枢纽' };
+
+    await handlingService.getHub(21);
+    await handlingService.createHub(payload);
+    await handlingService.updateHub(21, payload);
+    await handlingService.deleteHub(21);
+
+    expect(request.get).toHaveBeenCalledWith('/handling/hubs/21');
+    expect(request.post).toHaveBeenCalledWith('/handling/hubs', payload);
+    expect(request.put).toHaveBeenCalledWith('/handling/hubs/21', payload);
+    expect(request.delete).toHaveBeenCalledWith('/handling/hubs/21');
+  });
+
+  it('资源 CRUD 锁 URL 与请求体', async () => {
+    vi.mocked(request.get).mockResolvedValue({ id: 5 });
+    vi.mocked(request.post).mockResolvedValue({ id: 5 });
+    vi.mocked(request.put).mockResolvedValue({ id: 5 });
+    vi.mocked(request.delete).mockResolvedValue(undefined);
+    const payload = { resourceNo: 'RES-NEW', resourceType: 'DOCK', transitHubId: 21 };
+
+    await handlingService.getResource(5);
+    await handlingService.createResource(payload);
+    await handlingService.updateResource(5, payload);
+    await handlingService.deleteResource(5);
+
+    expect(request.get).toHaveBeenCalledWith('/handling/resources/5');
+    expect(request.post).toHaveBeenCalledWith('/handling/resources', payload);
+    expect(request.put).toHaveBeenCalledWith('/handling/resources/5', payload);
+    expect(request.delete).toHaveBeenCalledWith('/handling/resources/5');
+  });
+
+  it('listResources() 全量列表按 hubId/status 过滤空值', async () => {
+    vi.mocked(request.get).mockResolvedValue([{ id: 5, resStatus: 'OCCUPIED' }]);
+
+    const rows = await handlingService.listResources({ hubId: 21, status: 'OCCUPIED' });
+    expect(request.get).toHaveBeenCalledWith('/handling/resources', {
+      params: { hubId: 21, status: 'OCCUPIED' },
+    });
+    expect(rows[0].resStatus).toBe('OCCUPIED');
+
+    await handlingService.listResources();
+    expect(request.get).toHaveBeenLastCalledWith('/handling/resources', { params: {} });
+  });
 });

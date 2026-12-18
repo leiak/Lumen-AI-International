@@ -120,6 +120,33 @@ export interface HandlingQuery {
   taskId?: number;
 }
 
+/** 4.42 枢纽新建/更新载荷；hubNo 仅新建可填。 */
+export interface HubUpsertPayload {
+  hubNo?: string;
+  hubName?: string;
+  hubType?: string;
+  country?: string;
+  region?: string;
+  address?: string;
+  capacity?: number;
+  hubStatus?: string;
+}
+
+/** 4.42 资源新建/更新载荷；状态与占用方仍由 occupy/release 维护。 */
+export interface ResourceUpsertPayload {
+  resourceNo?: string;
+  resourceType?: string;
+  capacity?: number;
+  transitHubId?: number;
+  remark?: string;
+}
+
+/** 4.42 全量资源列表查询（status 可筛已占用，hubId 可筛枢纽）。 */
+export interface ResourceQuery {
+  hubId?: number;
+  status?: string;
+}
+
 function clean(params: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(params).filter(
@@ -202,4 +229,44 @@ export const handlingService = {
     request.post(`/handling/resources/${id}/release`, {
       ...(requestId ? { requestId } : {}),
     }) as unknown as Promise<ResourceView>,
+
+  // ---------------- 4.42 枢纽 / 资源 CRUD ----------------
+
+  /** GET /handling/hubs/{id}。 */
+  getHub: (id: number) =>
+    request.get(`/handling/hubs/${id}`) as unknown as Promise<HubView>,
+
+  /** POST /handling/hubs — 新建枢纽（handling:hub:manage）。 */
+  createHub: (payload: HubUpsertPayload) =>
+    request.post('/handling/hubs', payload) as unknown as Promise<HubView>,
+
+  /** PUT /handling/hubs/{id} — 更新枢纽。 */
+  updateHub: (id: number, payload: HubUpsertPayload) =>
+    request.put(`/handling/hubs/${id}`, payload) as unknown as Promise<HubView>,
+
+  /** DELETE /handling/hubs/{id} — 删除枢纽。 */
+  deleteHub: (id: number) =>
+    request.delete(`/handling/hubs/${id}`) as unknown as Promise<void>,
+
+  /** GET /handling/resources — 全量资源列表（含占用中）。 */
+  listResources: (query: ResourceQuery = {}) =>
+    request.get('/handling/resources', {
+      params: clean({ hubId: query.hubId, status: query.status }),
+    }) as unknown as Promise<ResourceView[]>,
+
+  /** GET /handling/resources/{id}。 */
+  getResource: (id: number) =>
+    request.get(`/handling/resources/${id}`) as unknown as Promise<ResourceView>,
+
+  /** POST /handling/resources — 新建资源（handling:resource:manage）。 */
+  createResource: (payload: ResourceUpsertPayload) =>
+    request.post('/handling/resources', payload) as unknown as Promise<ResourceView>,
+
+  /** PUT /handling/resources/{id} — 更新资源。 */
+  updateResource: (id: number, payload: ResourceUpsertPayload) =>
+    request.put(`/handling/resources/${id}`, payload) as unknown as Promise<ResourceView>,
+
+  /** DELETE /handling/resources/{id} — 删除资源。 */
+  deleteResource: (id: number) =>
+    request.delete(`/handling/resources/${id}`) as unknown as Promise<void>,
 };
