@@ -73,12 +73,11 @@ tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + 
   （客户侧 4.25 已支持）。需先给这两个 ProTable 加 `useSearchParams` 预填。
 - 验收：从订单详情点入，段/任务列表自动按 orderId 过滤。
 
-### 4.39 — 城配单 → 段/任务深链
-- 现状：`WmsDeliveryLine`/`WmsDeliveryStop` 实体有 `orderId` 字段（映射数据存在），
-  但 `lumen-dispatch` controller 无端点暴露 doId→orderId；`Order/OrderDetail.tsx` 的 doId 是配送单 ID。
-- 范围：补 `GET /dispatch/orders/{doId}/order-ref`（`dispatch:view`，只读）返回关联 orderId；
-  详情页加按钮按映射跳转；映射为空时不显示按钮或提示。
-- 验收：有映射的单可跳转；无映射的单不臆造；归属/权限正确。
+### 4.39 — 城配单 → 段/任务深链（已完成，按实测改为显式关联）
+- **已完成（2026-12-18，§28）**：实测 `WmsDeliveryLine/Stop.orderId` 指向配送单自身、
+  `wms_delivery_order` 无委托单关联列 → 改为 V55 加 `freight_order_id` 显式关联 +
+  `GET/PUT /dispatch/orders/{id}/order-ref` + 管理端关联/深链 + 客户侧按关联显示深链。
+- 原验收：有映射的单可跳转；无映射的单不臆造；归属/权限正确（IT + 前后端测试已覆盖）。
 
 ### 4.40 — 客户侧段/工单/质检详情
 - 现状：`CustomerSegmentController` 只有 `byOrder`/`overall`，`CustomerHandlingController` 只有
