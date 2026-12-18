@@ -500,4 +500,72 @@ class DeliveryOrderServiceTest {
         verify(stateMachineEngine, never()).assertTransition(any(), any(), any());
         verify(orderMapper, never()).updateById(any(WmsDeliveryOrder.class));
     }
+
+    // ================================================================
+    // 4.39 显式关联委托单 (freight_order_id)
+    // ================================================================
+
+    @Test
+    @DisplayName("getOrderRef: 未关联返回 null")
+    void getOrderRef_unlinked_returnsNull() {
+        order.setFreightOrderId(null);
+
+        assertThat(service.getOrderRef(100L)).isNull();
+    }
+
+    @Test
+    @DisplayName("getOrderRef: 已关联返回 freightOrderId")
+    void getOrderRef_linked_returnsId() {
+        order.setFreightOrderId(555L);
+
+        assertThat(service.getOrderRef(100L)).isEqualTo(555L);
+    }
+
+    @Test
+    @DisplayName("getOrderRef: 配送单不存在 → DeliveryOrderNotFoundException")
+    void getOrderRef_missingOrder_throwsNotFound() {
+        assertThatThrownBy(() -> service.getOrderRef(99L))
+                .isInstanceOf(DeliveryOrderNotFoundException.class);
+    }
+
+    @Test
+    @DisplayName("linkOrderRef: 写入关联并返回更新后的配送单")
+    void linkOrderRef_setsFreightOrderId() {
+        order.setFreightOrderId(null);
+
+        WmsDeliveryOrder r = service.linkOrderRef(100L, 555L);
+
+        assertThat(r.getFreightOrderId()).isEqualTo(555L);
+        verify(orderMapper).updateById(order);
+    }
+
+    @Test
+    @DisplayName("linkOrderRef(null): 解除关联，把 null 写回")
+    void linkOrderRef_null_clearsFreightOrderId() {
+        order.setFreightOrderId(555L);
+
+        WmsDeliveryOrder r = service.linkOrderRef(100L, null);
+
+        assertThat(r.getFreightOrderId()).isNull();
+        verify(orderMapper).updateById(order);
+    }
+
+    @Test
+    @DisplayName("linkOrderRef(<=0): 抛 DispatchException(60022) 且不落库")
+    void linkOrderRef_nonPositive_throwsAndDoesNotUpdate() {
+        assertThatThrownBy(() -> service.linkOrderRef(100L, 0L))
+                .isInstanceOf(DispatchException.class)
+                .hasMessageContaining("freightOrderId");
+        assertThatThrownBy(() -> service.linkOrderRef(100L, -7L))
+                .isInstanceOf(DispatchException.class);
+        verify(orderMapper, never()).updateById(any(WmsDeliveryOrder.class));
+    }
+
+    @Test
+    @DisplayName("linkOrderRef: 配送单不存在 → DeliveryOrderNotFoundException")
+    void linkOrderRef_missingOrder_throwsNotFound() {
+        assertThatThrownBy(() -> service.linkOrderRef(99L, 555L))
+                .isInstanceOf(DeliveryOrderNotFoundException.class);
+        verify(orderMapper, never()).updateById(any(WmsDeliveryOrder.class));
+    }
 }

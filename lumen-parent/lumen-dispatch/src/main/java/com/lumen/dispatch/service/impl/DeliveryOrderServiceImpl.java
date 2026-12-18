@@ -190,6 +190,28 @@ public class DeliveryOrderServiceImpl implements DeliveryOrderService {
     }
 
     // ================================================================
+    // 4.39 显式关联委托单 (freight_order_id)
+    // ================================================================
+
+    @Override
+    public Long getOrderRef(Long id) {
+        return get(id).getFreightOrderId();
+    }
+
+    @Override
+    @Transactional
+    public WmsDeliveryOrder linkOrderRef(Long id, Long freightOrderId) {
+        WmsDeliveryOrder existing = get(id);
+        if (freightOrderId != null && freightOrderId <= 0) {
+            throw new DispatchException(DispatchErrorCode.INVALID_QUERY_PARAM,
+                    "freightOrderId must be positive: " + freightOrderId);
+        }
+        existing.setFreightOrderId(freightOrderId);
+        orderMapper.updateById(existing);
+        return orderMapper.selectById(id);
+    }
+
+    // ================================================================
     // State machine
     // ================================================================
 
@@ -608,6 +630,8 @@ public class DeliveryOrderServiceImpl implements DeliveryOrderService {
         //   admin 创建的 DO 为 null.
         result.put("plannedPickupWindowStart", d.getPlannedPickupWindowStart());
         result.put("plannedPickupWindowEnd", d.getPlannedPickupWindowEnd());
+        // 4.39 新增: 显式关联的委托单 ID (未关联为 null; 客户侧据它显示段/任务深链)
+        result.put("freightOrderId", d.getFreightOrderId());
         // 4.5B.1 新增: 仅 PENDING_DISPATCH 可在 portal 端取消.
         result.put("canCancel", DispatchConstants.DO_PENDING_DISPATCH.equals(d.getStatus()));
         // timeline 留待 4.5A.4+ (事件日志聚合)

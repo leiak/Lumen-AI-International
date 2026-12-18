@@ -73,6 +73,18 @@ public final class DeliveryOrderDtos {
         private String remark;
     }
 
+    /** 4.39 显式关联委托单请求 (PUT /dispatch/orders/{id}/order-ref). null 表示解除关联. */
+    @Data
+    public static class LinkFreightOrderRequest {
+        private Long freightOrderId;
+    }
+
+    /** 4.39 关联引用响应 (GET /dispatch/orders/{id}/order-ref). */
+    @Data
+    public static class OrderRefVO {
+        private Long freightOrderId;
+    }
+
     @Data
     public static class QueryDeliveryOrderRequest {
         private String status;
@@ -91,6 +103,7 @@ public final class DeliveryOrderDtos {
         private Long tenantId;
         private String sourceNo;
         private String sourceType;
+        private Long freightOrderId;
         private String no;
         private String status;
         private Long warehouseId;
@@ -118,6 +131,7 @@ public final class DeliveryOrderDtos {
             vo.setTenantId(o.getTenantId());
             vo.setSourceNo(o.getSourceNo());
             vo.setSourceType(o.getSourceType());
+            vo.setFreightOrderId(o.getFreightOrderId());
             vo.setNo(o.getNo());
             vo.setStatus(o.getStatus());
             vo.setWarehouseId(o.getWarehouseId());

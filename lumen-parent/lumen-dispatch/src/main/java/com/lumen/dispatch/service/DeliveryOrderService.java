@@ -65,6 +65,26 @@ public interface DeliveryOrderService {
     WmsDeliveryOrder update(Long id, UpdateDeliveryOrderRequest req);
 
     // ================================================================
+    // 4.39 显式关联委托单 (freight_order_id)
+    // ================================================================
+
+    /**
+     * 读取配送单显式关联的委托单 ID (未关联返回 null).
+     *
+     * @throws com.lumen.dispatch.exception.DeliveryOrderNotFoundException 配送单不存在
+     */
+    Long getOrderRef(Long id);
+
+    /**
+     * 关联 / 解除关联委托单 (元数据操作; 不改状态机、不改 remark、不发事件).
+     *
+     * @param freightOrderId 正整数建立关联; null 解除关联
+     * @throws com.lumen.dispatch.exception.DeliveryOrderNotFoundException 配送单不存在
+     * @throws DispatchException freightOrderId 非 null 且 &lt;= 0 (INVALID_QUERY_PARAM)
+     */
+    WmsDeliveryOrder linkOrderRef(Long id, Long freightOrderId);
+
+    // ================================================================
     // State machine (spec §7.1)
     // ================================================================
 

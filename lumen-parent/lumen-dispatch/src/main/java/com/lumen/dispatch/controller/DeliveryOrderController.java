@@ -8,7 +8,9 @@ import com.lumen.dispatch.dto.DeliveryOrderDtos.AssignRequest;
 import com.lumen.dispatch.dto.DeliveryOrderDtos.CancelRequest;
 import com.lumen.dispatch.dto.DeliveryOrderDtos.CreateDeliveryOrderRequest;
 import com.lumen.dispatch.dto.DeliveryOrderDtos.DepartRequest;
+import com.lumen.dispatch.dto.DeliveryOrderDtos.LinkFreightOrderRequest;
 import com.lumen.dispatch.dto.DeliveryOrderDtos.LoadRequest;
+import com.lumen.dispatch.dto.DeliveryOrderDtos.OrderRefVO;
 import com.lumen.dispatch.dto.DeliveryOrderDtos.QueryDeliveryOrderRequest;
 import com.lumen.dispatch.dto.DeliveryOrderDtos.RaiseExceptionRequest;
 import com.lumen.dispatch.dto.DeliveryOrderDtos.ResolveExceptionRequest;
@@ -71,6 +73,27 @@ public class DeliveryOrderController {
     @PreAuthorize("hasAuthority('dispatch:order:list')")
     public R<List<WmsDeliveryStop>> listStops(@PathVariable Long id) {
         return R.ok(deliveryOrderService.listStops(id));
+    }
+
+    // ================================================================
+    // 4.39 显式关联委托单 (freight_order_id)
+    // ================================================================
+
+    @GetMapping("/{id}/order-ref")
+    @PreAuthorize("hasAuthority('dispatch:order:list')")
+    public R<OrderRefVO> getOrderRef(@PathVariable Long id) {
+        OrderRefVO vo = new OrderRefVO();
+        vo.setFreightOrderId(deliveryOrderService.getOrderRef(id));
+        return R.ok(vo);
+    }
+
+    @PutMapping("/{id}/order-ref")
+    @PreAuthorize("hasAuthority('dispatch:order:update')")
+    @Audit(action = "linkOrder", resource = "dispatch_order")
+    public R<WmsDeliveryOrder> linkOrderRef(@PathVariable Long id,
+                                            @RequestBody(required = false) LinkFreightOrderRequest req) {
+        Long freightOrderId = req == null ? null : req.getFreightOrderId();
+        return R.ok(deliveryOrderService.linkOrderRef(id, freightOrderId));
     }
 
     @PostMapping

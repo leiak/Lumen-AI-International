@@ -1,5 +1,7 @@
 package com.lumen.dispatch.entity;
 
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.lumen.common.entity.BaseEntity;
 import lombok.Data;
@@ -28,6 +30,15 @@ public class WmsDeliveryOrder extends BaseEntity {
     private String sourceNo;
 
     private String sourceType;
+
+    /**
+     * 显式关联的国际货运委托单 ID (Iteration 4.39; 列 {@code freight_order_id}, V55 迁移).
+     *
+     * <p>可空; {@code updateStrategy = IGNORED} 保证解除关联时 null 也能写回
+     * (MyBatis-Plus 默认 NOT_NULL 会把 null 从 UPDATE 中剔除).
+     */
+    @TableField(updateStrategy = FieldStrategy.IGNORED)
+    private Long freightOrderId;
 
     private String no;
 
