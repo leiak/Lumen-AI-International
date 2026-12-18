@@ -186,6 +186,9 @@ export const zhCN = {
       emptyTimeline: '暂无流转记录',
       cancel: '取消订单',
       notCancellable: '当前状态不可取消',
+      /** 4.39 — 城配单显式关联委托单后的段/任务只读深链。 */
+      viewSegments: '查看运输段',
+      viewHandlingTasks: '查看转运任务',
     },
   },
   /**

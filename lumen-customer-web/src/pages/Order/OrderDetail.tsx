@@ -133,6 +133,17 @@ const OrderDetail: React.FC = () => {
         <Button danger disabled={!detail.canCancel} onClick={() => setCancelOpen(true)}>
           {detail.canCancel ? zhCN.order.cancel : dt.notCancellable}
         </Button>
+        {/* 4.39 — 仅当管理端显式关联了委托单时显示只读深链；未关联不臆造。 */}
+        {typeof detail.freightOrderId === 'number' && detail.freightOrderId > 0 && (
+          <>
+            <Button onClick={() => navigate(`/segments?orderId=${detail.freightOrderId}`)}>
+              {dt.viewSegments}
+            </Button>
+            <Button onClick={() => navigate(`/handling?orderId=${detail.freightOrderId}`)}>
+              {dt.viewHandlingTasks}
+            </Button>
+          </>
+        )}
       </Space>
 
       <Card title={dt.base}>

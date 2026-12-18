@@ -2,7 +2,7 @@
  * 4.5B.3-T3.4 — OrderDetail page tests.
  */
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -32,6 +32,7 @@ function baseDetail(over: Partial<PortalOrderDetail> = {}): PortalOrderDetail {
     plannedPickupWindowStart: '2026-10-21T14:00:00',
     plannedPickupWindowEnd: '2026-10-21T18:00:00',
     canCancel: true,
+    freightOrderId: null,
     timeline: [
       {
         status: 'CREATED',
@@ -132,5 +133,27 @@ describe('OrderDetail page', () => {
 
     expect(await screen.findByText('无效的订单 ID')).toBeInTheDocument();
     expect(mockDetail).not.toHaveBeenCalled();
+  });
+
+  it('未关联委托单（freightOrderId 为空）不渲染段/任务深链按钮', async () => {
+    mockDetail.mockResolvedValue(baseDetail({ freightOrderId: null }));
+
+    renderDetail();
+
+    await waitFor(() => expect(screen.getByText('PO-0042')).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: '查看运输段' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '查看转运任务' })).toBeNull();
+  });
+
+  it('已关联委托单时显示「查看运输段/查看转运任务」，点击带 freightOrderId 导航', async () => {
+    mockDetail.mockResolvedValue(baseDetail({ freightOrderId: 900 }));
+
+    renderDetail();
+
+    await waitFor(() => expect(screen.getByText('PO-0042')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: '查看运输段' }));
+    expect(navigateMock).toHaveBeenCalledWith('/segments?orderId=900');
+    fireEvent.click(screen.getByRole('button', { name: '查看转运任务' }));
+    expect(navigateMock).toHaveBeenCalledWith('/handling?orderId=900');
   });
 });

@@ -64,6 +64,8 @@ export interface PortalOrderTimelineEvent {
 /** Order detail — GET /api/customer/order/{doId}. */
 export interface PortalOrderDetail extends PortalOrderListItem {
   canCancel: boolean;
+  /** 4.39 — 管理端显式关联的委托单 ID；null/缺省表示未关联（不显示深链入口）。 */
+  freightOrderId?: number | null;
   timeline: PortalOrderTimelineEvent[];
 }
 
