@@ -28,6 +28,8 @@ export interface WmsDeliveryOrder {
   no: string;
   sourceNo: string;
   sourceType?: string;
+  /** 4.39 显式关联的国际货运委托单 ID (可空；PUT /order-ref 维护) */
+  freightOrderId?: number | null;
   status: string;
   warehouseId: number;
   carrierId?: number;
@@ -56,6 +58,11 @@ export interface WmsDeliveryOrder {
 export type { WmsDeliveryStop } from './deliveryStop';
 
 /** Mirrors `AssignRequest`. */
+/** GET /dispatch/orders/{id}/order-ref response (4.39). */
+export interface OrderRef {
+  freightOrderId: number | null;
+}
+
 export interface AssignRequest {
   vehicleId: number;
   driverId: number;
@@ -146,6 +153,24 @@ export const deliveryOrderService = {
       request.post<R<WmsDeliveryOrder>>(
         '/dispatch/orders',
         data,
+      ),
+    ),
+
+  /** GET /dispatch/orders/{id}/order-ref — 读取显式关联的委托单 ID（4.39）. */
+  getOrderRef: (id: number): Promise<OrderRef> =>
+    asData<OrderRef>(
+      request.get<R<OrderRef>>(`/dispatch/orders/${id}/order-ref`),
+    ),
+
+  /** PUT /dispatch/orders/{id}/order-ref — 关联（正整数）或解除（null）委托单（4.39）. */
+  linkFreightOrder: (
+    id: number,
+    freightOrderId: number | null,
+  ): Promise<WmsDeliveryOrder> =>
+    asData<WmsDeliveryOrder>(
+      request.put<R<WmsDeliveryOrder>>(
+        `/dispatch/orders/${id}/order-ref`,
+        { freightOrderId },
       ),
     ),
 

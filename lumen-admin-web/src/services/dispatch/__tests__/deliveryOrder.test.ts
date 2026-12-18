@@ -104,4 +104,36 @@ describe('deliveryOrderService', () => {
       { reason: '客户拒收' },
     );
   });
+
+  it('getOrderRef() GETs /dispatch/orders/{id}/order-ref and unwraps freightOrderId', async () => {
+    vi.mocked(request.get).mockResolvedValueOnce({
+      code: 0,
+      data: { freightOrderId: 900 },
+    });
+    await deliveryOrderService.getOrderRef(7);
+
+    expect(request.get).toHaveBeenCalledWith('/dispatch/orders/7/order-ref');
+  });
+
+  it('linkFreightOrder() PUTs {freightOrderId} (incl. null to clear) to /dispatch/orders/{id}/order-ref', async () => {
+    vi.mocked(request.put).mockResolvedValueOnce({
+      code: 0,
+      data: { id: 7, freightOrderId: 900 },
+    });
+    await deliveryOrderService.linkFreightOrder(7, 900);
+    expect(request.put).toHaveBeenCalledWith(
+      '/dispatch/orders/7/order-ref',
+      { freightOrderId: 900 },
+    );
+
+    vi.mocked(request.put).mockResolvedValueOnce({
+      code: 0,
+      data: { id: 7, freightOrderId: null },
+    });
+    await deliveryOrderService.linkFreightOrder(7, null);
+    expect(request.put).toHaveBeenLastCalledWith(
+      '/dispatch/orders/7/order-ref',
+      { freightOrderId: null },
+    );
+  });
 });

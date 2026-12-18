@@ -42,13 +42,17 @@ export default function DeliveryOrderDetail() {
   const { id } = useParams<{ id: string }>();
   const nav = useNavigate();
   const access = useAccess();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const [order, setOrder] = useState<WmsDeliveryOrder | null>(null);
   const [stops, setStops] = useState<StopRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [acting, setActing] = useState(false);
   const [autoAssignOpen, setAutoAssignOpen] = useState(false);
   const [autoAssignForm] = Form.useForm();
+  // 4.39 显式关联委托单
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkSaving, setLinkSaving] = useState(false);
+  const [linkForm] = Form.useForm();
 
   const reload = async () => {
     if (!id) return;
@@ -93,6 +97,42 @@ export default function DeliveryOrderDetail() {
     }
   };
 
+  const saveLink = async () => {
+    if (!id) return;
+    const v = await linkForm.validateFields();
+    setLinkSaving(true);
+    try {
+      await deliveryOrderService.linkFreightOrder(Number(id), Number(v.freightOrderId));
+      message.success('已关联委托单');
+      setLinkOpen(false);
+      linkForm.resetFields();
+      await reload();
+    } catch {
+      // interceptor 已弹错
+    } finally {
+      setLinkSaving(false);
+    }
+  };
+
+  const unlinkOrder = () => {
+    if (!id) return;
+    modal.confirm({
+      title: '解除关联',
+      content: '确认解除该配送单与委托单的关联？',
+      okText: '解除',
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          await deliveryOrderService.linkFreightOrder(Number(id), null);
+          message.success('已解除关联');
+          await reload();
+        } catch {
+          // interceptor 已弹错
+        }
+      },
+    });
+  };
+
   if (loading || !order) {
     return <Card><Spin /></Card>;
   }
@@ -117,6 +157,7 @@ export default function DeliveryOrderDetail() {
                             && access.canRead('dispatch:order:cancel');
 
   return (
+    <>
     <Card
       title={`配送单 ${order.no}`}
       extra={
@@ -131,6 +172,54 @@ export default function DeliveryOrderDetail() {
         <Descriptions.Item label="状态"><StatusTag value={order.status} /></Descriptions.Item>
         <Descriptions.Item label="源单号">{order.sourceNo}</Descriptions.Item>
         <Descriptions.Item label="源类型">{order.sourceType ?? '—'}</Descriptions.Item>
+        <Descriptions.Item label="关联委托单" span={2}>
+          {order.freightOrderId ? (
+            <Space wrap size={8}>
+              <span>{order.freightOrderId}</span>
+              {access.canRead('order:view') && (
+                <Button size="small" onClick={() => nav(`/orders/${order.freightOrderId}`)}>
+                  查看委托单
+                </Button>
+              )}
+              {access.canRead('segment:view') && (
+                <Button
+                  size="small"
+                  onClick={() => nav(`/segment/segments?orderId=${order.freightOrderId}`)}
+                >
+                  查看运输段
+                </Button>
+              )}
+              {access.canRead('handling:view') && (
+                <Button
+                  size="small"
+                  onClick={() => nav(`/handling/tasks?orderId=${order.freightOrderId}`)}
+                >
+                  查看转运任务
+                </Button>
+              )}
+              {access.canRead('dispatch:order:update') && (
+                <Button size="small" danger onClick={unlinkOrder}>
+                  解除关联
+                </Button>
+              )}
+            </Space>
+          ) : (
+            <Space size={8}>
+              <span>—</span>
+              {access.canRead('dispatch:order:update') && (
+                <Button
+                  size="small"
+                  onClick={() => {
+                    linkForm.resetFields();
+                    setLinkOpen(true);
+                  }}
+                >
+                  关联委托单
+                </Button>
+              )}
+            </Space>
+          )}
+        </Descriptions.Item>
         <Descriptions.Item label="仓库 ID">{order.warehouseId}</Descriptions.Item>
         <Descriptions.Item label="承运人 ID">{order.carrierId ?? '—'}</Descriptions.Item>
         <Descriptions.Item label="车辆 ID">{order.vehicleId ?? '—'}</Descriptions.Item>
@@ -233,6 +322,33 @@ export default function DeliveryOrderDetail() {
         <Empty description="无站点" />
       )}
 
+      {/* 4.39 关联委托单对话框 */}
+      <Modal
+        title="关联委托单"
+        open={linkOpen}
+        onCancel={() => setLinkOpen(false)}
+        onOk={() => void saveLink()}
+        confirmLoading={linkSaving}
+        okText="确定"
+        cancelText="取消"
+        destroyOnClose
+      >
+        <Form form={linkForm} layout="vertical" preserve={false}>
+          <Form.Item
+            name="freightOrderId"
+            label="委托单 ID"
+            rules={[{ required: true, message: '请输入委托单 ID' }]}
+          >
+            <InputNumber
+              min={1}
+              precision={0}
+              style={{ width: '100%' }}
+              placeholder="请输入委托单 ID"
+            />
+          </Form.Item>
+        </Form>
+      </Modal>
+
       {/* 派车对话框（手动派车 / 自动派车 共用） */}
       <Modal
         title="派车"
@@ -256,6 +372,7 @@ export default function DeliveryOrderDetail() {
         </Form>
       </Modal>
     </Card>
+    </>
   );
 }
 
