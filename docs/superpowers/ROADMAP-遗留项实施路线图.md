@@ -79,12 +79,12 @@ tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + 
   `GET/PUT /dispatch/orders/{id}/order-ref` + 管理端关联/深链 + 客户侧按关联显示深链。
 - 原验收：有映射的单可跳转；无映射的单不臆造；归属/权限正确（IT + 前后端测试已覆盖）。
 
-### 4.40 — 客户侧段/工单/质检详情
-- 现状：`CustomerSegmentController` 只有 `byOrder`/`overall`，`CustomerHandlingController` 只有
-  `byOrder`，均**无单条详情端点**；退货无 customer 质检记录端点。
-- 范围：按「只读 + 归属校验」补 3 类详情端点（customerId/orderId 从 JWT 取），customer-web 加详情页。
-- 风险：每个新端点都要写归属测试（A 客户不能读 B 客户的段/工单/质检）。
-- 验收：列表行可点进详情；越权访问返回 404/403 且不泄露存在性。
+### 4.40 — 客户侧段/工单/质检详情（已完成，2026-12-18，§29）
+- **已完成**：按 `BlService.getOwned` 范式补 3 类只读端点 —— `GET /api/customer/segments/{segmentId}`、
+  `GET /api/customer/handling/tasks/{taskId}`、`GET /api/customer/reverse/orders/{id}/inspections`；
+  零迁移零新权限；客户侧加段/任务详情页与列表「详情」入口、退货详情内嵌质检记录表。
+- 实测订正：`get`/`inspections` 与 View 本已存在，只缺按 JWT 归属取单条；质检是记录集合不是单条详情。
+- 原验收：列表行可点进详情；越权访问返回 404/403 且不泄露存在性（IT + 契约测试 + 页面测试已覆盖）。
 
 ## 4. 批次 D — 数据与能力缺口（高风险，需数据模型/事件改动）
 
