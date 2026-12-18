@@ -1,8 +1,9 @@
 /**
  * 4.25-T4 — 客户侧退货申请详情（只读）.
  *
- * myRequest + myOrder 两个 GET；customerId 从 JWT 取，后端校验归属。
- * 客户侧没有 inspections 端点，不臆造质检记录表；也没有任何状态动作按钮。
+ * myRequest + myOrder + myInspections（4.40）三个只读 GET；customerId 从 JWT 取，后端校验归属。
+ * 质检记录按逆向单 ID 取（与 myOrder 同一条申请归属校验链路），取失败不影响主详情。
+ * 客户侧没有任何状态动作按钮。
  */
 
 import React, { useEffect, useState } from 'react';
@@ -26,10 +27,19 @@ import {
   portalReverseService,
 } from '../../services/portalReverseService';
 import type {
+  PortalInspection,
   PortalReturnItem,
   PortalReturnOrder,
   PortalReturnRequest,
 } from '../../services/portalReverseService';
+
+const inspectionColumns: ColumnsType<PortalInspection> = [
+  { title: '记录 ID', dataIndex: 'id', width: 100 },
+  { title: '质检人 ID', dataIndex: 'inspectedBy', width: 110, render: (v) => v ?? '—' },
+  { title: '结果', dataIndex: 'result', width: 110, render: (v) => v ?? '—' },
+  { title: '处置', dataIndex: 'disposition', width: 140, render: (v) => v ?? '—' },
+  { title: '备注', dataIndex: 'remark', render: (v) => v ?? '—' },
+];
 
 const itemColumns: ColumnsType<PortalReturnItem> = [
   { title: 'SKU', dataIndex: 'sku', width: 160, render: (v) => v ?? '—' },
@@ -45,6 +55,7 @@ const RequestDetail: React.FC = () => {
   const nav = useNavigate();
   const [request, setRequest] = useState<PortalReturnRequest | null>(null);
   const [order, setOrder] = useState<PortalReturnOrder | null>(null);
+  const [inspections, setInspections] = useState<PortalInspection[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -62,6 +73,18 @@ const RequestDetail: React.FC = () => {
         if (!active) return;
         setRequest(req);
         setOrder(ord);
+        // 4.40 质检记录：按逆向单 ID 取，归属由后端按 requestRef 校验；
+        // 取数失败只显示空态，不覆盖主详情的 error。
+        if (ord?.id) {
+          portalReverseService
+            .myInspections(ord.id)
+            .then((list) => {
+              if (active) setInspections(list ?? []);
+            })
+            .catch(() => {
+              if (active) setInspections([]);
+            });
+        }
       })
       .catch((e: { message?: string }) => {
         if (active) setError(e.message ?? '加载失败');
@@ -147,6 +170,16 @@ const RequestDetail: React.FC = () => {
             pagination={false}
             size="small"
             locale={{ emptyText: '暂无明细' }}
+          />
+          <Table<PortalInspection>
+            style={{ marginTop: 16 }}
+            rowKey="id"
+            title={() => '质检记录'}
+            columns={inspectionColumns}
+            dataSource={inspections}
+            pagination={false}
+            size="small"
+            locale={{ emptyText: '暂无质检记录' }}
           />
         </>
       ) : (

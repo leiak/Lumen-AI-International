@@ -24,6 +24,16 @@ describe('portalSegmentService', () => {
     expect(result).toEqual(rows);
   });
 
+  it('detail() GETs /customer/segments/{id} and unwraps data (4.40)', async () => {
+    const row = { id: 11, segmentNoLabel: 'SEG-1', segmentStatus: 'PICKED' };
+    (http.get as any).mockResolvedValue({ data: { code: 0, data: row } });
+
+    const result = await portalSegmentService.detail(11);
+
+    expect((http.get as any).mock.calls[0][0]).toBe('/customer/segments/11');
+    expect(result).toEqual(row);
+  });
+
   it('overall() GETs the derived overall endpoint', async () => {
     const overall = { orderId: 7, overallStatus: 'PARTIAL', totalSegments: 2 };
     (http.get as any).mockResolvedValue({ data: { code: 0, data: overall } });

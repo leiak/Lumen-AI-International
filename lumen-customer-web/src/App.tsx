@@ -21,7 +21,9 @@ import InvoiceList from './pages/Billing/InvoiceList';
 import PaymentList from './pages/Billing/PaymentList';
 import AdjustmentList from './pages/Billing/AdjustmentList';
 import SegmentList from './pages/Intermodal/SegmentList';
+import SegmentDetail from './pages/Intermodal/SegmentDetail';
 import TaskList from './pages/Handling/TaskList';
+import TaskDetail from './pages/Handling/TaskDetail';
 import RequestList from './pages/Reverse/RequestList';
 import RequestDetail from './pages/Reverse/RequestDetail';
 
@@ -57,7 +59,9 @@ export default function App() {
         <Route path="/adjustments" element={<RequireAuth><AdjustmentList /></RequireAuth>} />
         {/* 4.25 — 客户侧三域只读页 */}
         <Route path="/segments" element={<RequireAuth><SegmentList /></RequireAuth>} />
+        <Route path="/segments/:id" element={<RequireAuth><SegmentDetail /></RequireAuth>} />
         <Route path="/handling" element={<RequireAuth><TaskList /></RequireAuth>} />
+        <Route path="/handling/:id" element={<RequireAuth><TaskDetail /></RequireAuth>} />
         <Route path="/returns" element={<RequireAuth><RequestList /></RequireAuth>} />
         <Route path="/returns/:id" element={<RequireAuth><RequestDetail /></RequireAuth>} />
         <Route path="/" element={<Navigate to="/track" />} />

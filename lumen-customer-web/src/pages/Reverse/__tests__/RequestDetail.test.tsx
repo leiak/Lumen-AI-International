@@ -11,7 +11,9 @@ vi.mock('../../../services/portalReverseService', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../services/portalReverseService')>();
   return {
     ...actual,
-    portalReverseService: { myRequests: vi.fn(), myRequest: vi.fn(), myOrder: vi.fn() },
+    portalReverseService: {
+      myRequests: vi.fn(), myRequest: vi.fn(), myOrder: vi.fn(), myInspections: vi.fn(),
+    },
   };
 });
 
@@ -60,6 +62,7 @@ describe('Reverse/RequestDetail', () => {
     vi.clearAllMocks();
     vi.mocked(portalReverseService.myRequest).mockResolvedValue(REQUEST);
     vi.mocked(portalReverseService.myOrder).mockResolvedValue(ORDER);
+    vi.mocked(portalReverseService.myInspections).mockResolvedValue([]);
   });
 
   it(
@@ -102,6 +105,35 @@ describe('Reverse/RequestDetail', () => {
       expect(
         screen.queryByText(/^审批通过$|^退费核销$|^关单$|^提交审批$|^收货验收$/),
       ).toBeNull();
+    },
+    60000,
+  );
+
+  it(
+    '4.40 有逆向单时并行取质检记录并渲染「质检记录」表',
+    async () => {
+      vi.mocked(portalReverseService.myInspections).mockResolvedValue([
+        { id: 3, returnOrderId: 8, inspectedBy: 4, result: 'PASS', disposition: 'RESTOCKED', remark: '外观完好' },
+      ]);
+
+      renderDetail();
+
+      expect(await screen.findByText('质检记录')).toBeInTheDocument();
+      expect(screen.getByText('PASS')).toBeInTheDocument();
+      expect(screen.getByText('外观完好')).toBeInTheDocument();
+      expect(portalReverseService.myInspections).toHaveBeenCalledWith(8);
+    },
+    60000,
+  );
+
+  it(
+    '4.40 无质检记录时显示空态，不影响主详情',
+    async () => {
+      renderDetail();
+
+      expect(await screen.findByText('RTN-2026-0001')).toBeInTheDocument();
+      expect(screen.getByText('质检记录')).toBeInTheDocument();
+      expect(screen.getByText('暂无质检记录')).toBeInTheDocument();
     },
     60000,
   );

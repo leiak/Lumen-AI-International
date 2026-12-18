@@ -3,7 +3,7 @@
  * 只读：不出现任何建单/推进按钮。
  */
 
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 
@@ -35,6 +35,7 @@ function renderPage(path = '/handling?orderId=7') {
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/handling" element={<TaskList />} />
+        <Route path="/handling/:id" element={<div>handling detail</div>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -68,6 +69,18 @@ describe('Handling/TaskList', () => {
       expect(screen.getByText('2026-12-16T09:00:00')).toBeInTheDocument();
       expect(portalHandlingService.byOrder).toHaveBeenCalledWith(7);
       expect(screen.queryByText(/新建|派工|完成|取消/)).toBeNull();
+    },
+    60000,
+  );
+
+  it(
+    '4.40 行内「详情」跳 /handling/{id}',
+    async () => {
+      renderPage();
+
+      await screen.findByText('TS-2026-0001');
+      fireEvent.click(screen.getByRole('button', { name: '详情' }));
+      expect(await screen.findByText('handling detail')).toBeInTheDocument();
     },
     60000,
   );

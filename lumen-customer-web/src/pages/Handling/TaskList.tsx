@@ -8,7 +8,7 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Button, Card, Empty, InputNumber, Space, Spin, Table, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import {
   TS_MODE_LABEL,
@@ -17,7 +17,7 @@ import {
 } from '../../services/portalHandlingService';
 import type { PortalTaskView } from '../../services/portalHandlingService';
 
-const columns: ColumnsType<PortalTaskView> = [
+const buildColumns = (nav: (path: string) => void): ColumnsType<PortalTaskView> => [
   { title: '任务号', dataIndex: 'taskNo', width: 180, render: (v) => v ?? '—' },
   {
     title: '转运方式',
@@ -34,9 +34,21 @@ const columns: ColumnsType<PortalTaskView> = [
   },
   { title: '计划时间', dataIndex: 'plannedAt', width: 180, render: (v) => v ?? '—' },
   { title: '实际时间', dataIndex: 'actualAt', width: 180, render: (v) => v ?? '—' },
+  {
+    title: '操作',
+    key: 'action',
+    width: 90,
+    render: (_, row) => (
+      <Button type="link" size="small" onClick={() => nav(`/handling/${row.id}`)}>
+        详情
+      </Button>
+    ),
+  },
 ];
 
 const TaskList: React.FC = () => {
+  const nav = useNavigate();
+  const columns = buildColumns(nav);
   const [params, setParams] = useSearchParams();
   const queryOrderId = params.get('orderId');
   const [input, setInput] = useState<string>(queryOrderId ?? '');

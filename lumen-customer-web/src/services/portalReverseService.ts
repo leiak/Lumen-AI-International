@@ -4,8 +4,8 @@ import type { ApiResponse } from '../types/portal';
 /**
  * 4.25-T1 — 客户侧退货单只读 service.
  *
- * 后端 `CustomerReverseController`：myRequests / myRequest / myOrder 三个 GET，
- * customerId 只从 JWT 取；myOrder 先按 requestRef 校验申请归属再返回。
+ * 后端 `CustomerReverseController`：myRequests / myRequest / myOrder / myOrderInspections 四个 GET，
+ * customerId 只从 JWT 取；myOrder 与质检记录都先按 requestRef 校验申请归属再返回。
  * 客户侧无提交/审批/收货/退费端点，页面只读。
  */
 
@@ -42,6 +42,16 @@ export interface PortalReturnOrder {
   returnFreight?: number;
   refundAmount?: number;
   items?: PortalReturnItem[];
+}
+
+/** 4.40 — 质检处置记录（GET /customer/reverse/orders/{id}/inspections）. */
+export interface PortalInspection {
+  id: number;
+  returnOrderId?: number;
+  inspectedBy?: number | null;
+  result?: string;
+  disposition?: string;
+  remark?: string;
 }
 
 export const RETURN_TYPE_LABEL: Record<string, string> = {
@@ -88,6 +98,14 @@ export const portalReverseService = {
 
   async myOrder(id: number): Promise<PortalReturnOrder> {
     const r = await http.get<ApiResponse<PortalReturnOrder>>(`/customer/reverse/orders/${id}`);
+    return r.data.data;
+  },
+
+  /** 4.40 — 逆向单的质检处置记录；服务端按申请归属校验，跨客户返回 403。 */
+  async myInspections(orderId: number): Promise<PortalInspection[]> {
+    const r = await http.get<ApiResponse<PortalInspection[]>>(
+      `/customer/reverse/orders/${orderId}/inspections`,
+    );
     return r.data.data;
   },
 };

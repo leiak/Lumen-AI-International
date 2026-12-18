@@ -22,4 +22,14 @@ describe('portalHandlingService', () => {
     expect((http.get as any).mock.calls[0][0]).toBe('/customer/handling/orders/7');
     expect(result).toEqual(rows);
   });
+
+  it('task() GETs /customer/handling/tasks/{id} and unwraps data (4.40)', async () => {
+    const row = { id: 21, taskNo: 'TSK-1', tsStatus: 'LOADING' };
+    (http.get as any).mockResolvedValue({ data: { code: 0, data: row } });
+
+    const result = await portalHandlingService.task(21);
+
+    expect((http.get as any).mock.calls[0][0]).toBe('/customer/handling/tasks/21');
+    expect(result).toEqual(row);
+  });
 });

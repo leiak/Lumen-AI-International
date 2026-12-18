@@ -42,4 +42,14 @@ describe('portalReverseService', () => {
     expect((http.get as any).mock.calls[0][0]).toBe('/customer/reverse/orders/8');
     expect(result).toEqual(row);
   });
+
+  it('myInspections() GETs /customer/reverse/orders/{id}/inspections (4.40)', async () => {
+    const rows = [{ id: 3, returnOrderId: 8, result: 'PASS', disposition: 'RESTOCKED' }];
+    (http.get as any).mockResolvedValue({ data: { code: 0, data: rows } });
+
+    const result = await portalReverseService.myInspections(8);
+
+    expect((http.get as any).mock.calls[0][0]).toBe('/customer/reverse/orders/8/inspections');
+    expect(result).toEqual(rows);
+  });
 });

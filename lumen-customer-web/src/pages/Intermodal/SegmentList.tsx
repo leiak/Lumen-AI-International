@@ -8,7 +8,7 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Button, Card, Descriptions, Empty, InputNumber, Space, Spin, Table, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import {
   OVERALL_STATUS_LABEL,
@@ -18,7 +18,7 @@ import {
 } from '../../services/portalSegmentService';
 import type { PortalOverallView, PortalSegmentView } from '../../services/portalSegmentService';
 
-const columns: ColumnsType<PortalSegmentView> = [
+const buildColumns = (nav: (path: string) => void): ColumnsType<PortalSegmentView> => [
   { title: '段号', dataIndex: 'segmentNoLabel', width: 180, render: (v) => v ?? '—' },
   {
     title: '运输模式',
@@ -37,9 +37,21 @@ const columns: ColumnsType<PortalSegmentView> = [
     width: 110,
     render: (v: string) => <Tag color="blue">{SEGMENT_STATUS_LABEL[v] ?? v ?? '—'}</Tag>,
   },
+  {
+    title: '操作',
+    key: 'action',
+    width: 90,
+    render: (_, row) => (
+      <Button type="link" size="small" onClick={() => nav(`/segments/${row.id}`)}>
+        详情
+      </Button>
+    ),
+  },
 ];
 
 const SegmentList: React.FC = () => {
+  const nav = useNavigate();
+  const columns = buildColumns(nav);
   const [params, setParams] = useSearchParams();
   const queryOrderId = params.get('orderId');
   const [input, setInput] = useState<string>(queryOrderId ?? '');

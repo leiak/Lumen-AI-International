@@ -5,7 +5,7 @@
  * 只替换两个 GET 函数。
  */
 
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 
@@ -48,6 +48,7 @@ function renderPage(path = '/segments?orderId=7') {
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/segments" element={<SegmentList />} />
+        <Route path="/segments/:id" element={<div>segment detail</div>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -83,6 +84,18 @@ describe('Intermodal/SegmentList', () => {
       expect(screen.getByText('部分送达')).toBeInTheDocument();
       expect(portalSegmentService.byOrder).toHaveBeenCalledWith(7);
       expect(portalSegmentService.overall).toHaveBeenCalledWith(7);
+    },
+    60000,
+  );
+
+  it(
+    '4.40 行内「详情」跳 /segments/{id}',
+    async () => {
+      renderPage();
+
+      await screen.findByText('SEG-2026-0001');
+      fireEvent.click(screen.getByRole('button', { name: '详情' }));
+      expect(await screen.findByText('segment detail')).toBeInTheDocument();
     },
     60000,
   );
