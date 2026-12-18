@@ -128,8 +128,8 @@ describe('pages/Handling/List', () => {
       await waitFor(() => {
         expect(handlingService.listTasks).toHaveBeenCalled();
       });
-      const query = vi.mocked(handlingService.listTasks).mock.calls[0][0];
-      expect(query.orderId).toBeUndefined();
+      const query = vi.mocked(handlingService.listTasks).mock.calls[0]?.[0];
+      expect(query?.orderId).toBeUndefined();
     },
     60000,
   );
