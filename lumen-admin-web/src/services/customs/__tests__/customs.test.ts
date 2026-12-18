@@ -171,4 +171,32 @@ describe('customsService', () => {
       reason: '资料不全',
     });
   });
+
+  it('redraft() POSTs /{id}/redraft without body (4.41)', async () => {
+    vi.mocked(request.post).mockResolvedValueOnce({ id: 3 });
+
+    await customsService.redraft(3);
+
+    expect(request.post).toHaveBeenCalledWith('/customs/declarations/3/redraft');
+  });
+
+  it('redraft() POSTs reason when provided (4.41)', async () => {
+    vi.mocked(request.post).mockResolvedValueOnce({ id: 3 });
+
+    await customsService.redraft(3, '补充资料');
+
+    expect(request.post).toHaveBeenCalledWith('/customs/declarations/3/redraft', {
+      reason: '补充资料',
+    });
+  });
+
+  it('inspectException() POSTs /{id}/inspect-exception with reason (4.41)', async () => {
+    vi.mocked(request.post).mockResolvedValueOnce({ id: 3 });
+
+    await customsService.inspectException(3, '箱体破损');
+
+    expect(request.post).toHaveBeenCalledWith('/customs/declarations/3/inspect-exception', {
+      reason: '箱体破损',
+    });
+  });
 });

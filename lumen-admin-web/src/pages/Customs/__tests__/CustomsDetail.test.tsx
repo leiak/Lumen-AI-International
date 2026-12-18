@@ -5,9 +5,10 @@
  *   DRAFT            → 预提交（customs:submit）/ 退回（customs:create）/ 作废（customs:void）
  *   PENDING_DECLARE  → 申报（customs:submit）/ 作废
  *   DECLARED         → 查验（inspect）/ 放行（release）/ 退单（reject）/ 退关（cancel）
- *   INSPECTING       → 放行
+ *   INSPECTING       → 放行 / 查验异常（4.41 inspect_exception）
+ *   RETURNED         → 重新编辑（4.41 redraft）
  *   RELEASED         → 结关（close）/ 退关
- *   其余终态          → 无动作（redraft / inspect_exception 无端点，不臆造按钮）
+ *   其余终态          → 无动作
  *
  * antd 两字中文按钮自动插空格（「作 废」），断言一律用锚定正则，避免命中字段标签。
  */
@@ -29,6 +30,8 @@ vi.mock('@/services/customs/customs', () => ({
     cancel: vi.fn(),
     voided: vi.fn(),
     returnToDraft: vi.fn(),
+    redraft: vi.fn(),
+    inspectException: vi.fn(),
   },
   default: {},
 }));
@@ -91,6 +94,8 @@ const RELEASE = /^放\s*行$/;
 const REJECT = /^退\s*单$/;
 const CANCEL = /^退\s*关$/;
 const CLOSE = /^结\s*关$/;
+const REDRAFT = /^重\s*新\s*编\s*辑$/;
+const INSPECT_EXCEPTION = /^查\s*验\s*异\s*常$/;
 
 describe('pages/Customs/Detail', () => {
   beforeEach(() => {
@@ -105,6 +110,8 @@ describe('pages/Customs/Detail', () => {
       'cancel',
       'voided',
       'returnToDraft',
+      'redraft',
+      'inspectException',
     ]) {
       vi.mocked(customsService[fn as 'get']).mockReset();
     }
@@ -136,7 +143,8 @@ describe('pages/Customs/Detail', () => {
     { status: 'DRAFT', show: [P, RETURN, VOID], hide: [SUBMIT, RELEASE, CLOSE] },
     { status: 'PENDING_DECLARE', show: [SUBMIT, VOID], hide: [P, INSPECT, RELEASE] },
     { status: 'DECLARED', show: [INSPECT, RELEASE, REJECT, CANCEL], hide: [P, CLOSE] },
-    { status: 'INSPECTING', show: [RELEASE], hide: [REJECT, CANCEL, VOID] },
+    { status: 'INSPECTING', show: [RELEASE, INSPECT_EXCEPTION], hide: [REJECT, CANCEL, VOID, REDRAFT] },
+    { status: 'RETURNED', show: [REDRAFT], hide: [P, RETURN, VOID, INSPECT, RELEASE, INSPECT_EXCEPTION] },
     { status: 'RELEASED', show: [CLOSE, CANCEL], hide: [INSPECT, RELEASE, VOID] },
   ];
 
@@ -167,12 +175,11 @@ describe('pages/Customs/Detail', () => {
     'REJECTED',
     'CANCELLED',
     'VOIDED',
-    'RETURNED',
     'CLOSED',
     'INSPECTION_EXCEPTION',
   ]) {
     it(
-      `${status} 是终态/无端点态：除「返回列表」外无动作`,
+      `${status} 是终态：除「返回列表」外无动作`,
       async () => {
         vi.mocked(customsService.get).mockResolvedValue({ ...base, declarationStatus: status });
 
@@ -180,8 +187,9 @@ describe('pages/Customs/Detail', () => {
 
         await screen.findByText('CD-2026-0001');
         expect(screen.getByText('返回列表')).toBeInTheDocument();
-        for (const re of [P, RETURN, VOID, SUBMIT, INSPECT, RELEASE, REJECT, CANCEL, CLOSE]) {
-          expect(screen.queryByText(re)).toBeNull();
+        // 用按钮角色断言：INSPECTION_EXCEPTION 的状态 Tag 文本也是「查验异常」，用 queryByText 会误命中
+        for (const re of [P, RETURN, VOID, SUBMIT, INSPECT, RELEASE, REJECT, CANCEL, CLOSE, REDRAFT, INSPECT_EXCEPTION]) {
+          expect(screen.queryByRole('button', { name: re })).toBeNull();
         }
       },
       60000,
@@ -265,6 +273,64 @@ describe('pages/Customs/Detail', () => {
 
       await screen.findByText('CD-2026-0001');
       expect(screen.queryByText(VOID)).toBeNull();
+    },
+    60000,
+  );
+
+  it(
+    'RETURNED 点「重新编辑」调用 redraft()（4.41）',
+    async () => {
+      vi.mocked(customsService.get).mockResolvedValue({ ...base, declarationStatus: 'RETURNED' });
+      vi.mocked(customsService.redraft).mockResolvedValue({ ...base, declarationStatus: 'DRAFT' });
+
+      renderDetail();
+
+      fireEvent.click(await screen.findByText(REDRAFT));
+
+      await waitFor(() => {
+        expect(customsService.redraft).toHaveBeenCalledWith(7);
+      });
+    },
+    60000,
+  );
+
+  it(
+    'INSPECTING 点「查验异常」把原因交给 inspectException()（4.41）',
+    async () => {
+      vi.mocked(customsService.get).mockResolvedValue({ ...base, declarationStatus: 'INSPECTING' });
+      vi.mocked(customsService.inspectException).mockResolvedValue({
+        ...base,
+        declarationStatus: 'INSPECTION_EXCEPTION',
+      });
+
+      renderDetail();
+
+      fireEvent.click(await screen.findByText(INSPECT_EXCEPTION));
+      fireEvent.change(await screen.findByLabelText('异常原因'), {
+        target: { value: '箱体破损' },
+      });
+      fireEvent.click(await screen.findByText(/^确\s*定$/));
+
+      await waitFor(() => {
+        expect(customsService.inspectException).toHaveBeenCalledWith(7, '箱体破损');
+      });
+    },
+    60000,
+  );
+
+  it(
+    '无 customs:create / customs:inspect 时不显示两个 4.41 动作',
+    async () => {
+      vi.mocked(customsService.get).mockResolvedValue({ ...base, declarationStatus: 'RETURNED' });
+      const { unmount } = renderDetail(['customs:view']);
+      await screen.findByText('CD-2026-0001');
+      expect(screen.queryByText(REDRAFT)).toBeNull();
+      unmount();
+
+      vi.mocked(customsService.get).mockResolvedValue({ ...base, declarationStatus: 'INSPECTING' });
+      renderDetail(['customs:view']);
+      await screen.findByText('CD-2026-0001');
+      expect(screen.queryByText(INSPECT_EXCEPTION)).toBeNull();
     },
     60000,
   );

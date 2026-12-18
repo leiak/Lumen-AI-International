@@ -6,7 +6,8 @@
  * 此前只有按委托单查（`GET /orders/{orderId}`），管理端列表页没有数据源。
  *
  * 后端动作接参口径（`Map<String,Object>`）：`inspect` 取 `result`；
- * `reject`/`cancel`/`void`/`return` 取 `reason`；`pre-submit`/`submit`/`release`/`close` 无请求体。
+ * `reject`/`cancel`/`void`/`return`/`inspect-exception` 取 `reason`（4.41）、`redraft` 可选；
+ * `pre-submit`/`submit`/`release`/`close` 无请求体。
  * `void` 是 JS 保留字 → 方法名 `voided`，路径仍是 `/{id}/void`。
  *
  * 权限（V50）：`customs:create|view|submit|inspect|release|reject|close|cancel|void`。
@@ -170,4 +171,14 @@ export const customsService = {
   /** POST /customs/declarations/{id}/return — DRAFT → RETURNED（资料退回，权限复用 customs:create）。 */
   returnToDraft: (id: number, reason: string) =>
     request.post(`/customs/declarations/${id}/return`, { reason }) as unknown as Promise<CustomsDeclarationView>,
+
+  /** POST /customs/declarations/{id}/redraft — RETURNED → DRAFT（4.41 重新编辑，可选 reason）。 */
+  redraft: (id: number, reason?: string) =>
+    (reason
+      ? request.post(`/customs/declarations/${id}/redraft`, { reason })
+      : request.post(`/customs/declarations/${id}/redraft`)) as unknown as Promise<CustomsDeclarationView>,
+
+  /** POST /customs/declarations/{id}/inspect-exception — INSPECTING → INSPECTION_EXCEPTION（4.41）。 */
+  inspectException: (id: number, reason: string) =>
+    request.post(`/customs/declarations/${id}/inspect-exception`, { reason }) as unknown as Promise<CustomsDeclarationView>,
 };

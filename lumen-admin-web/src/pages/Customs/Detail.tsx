@@ -5,14 +5,14 @@
  *   DRAFT           → 预提交（customs:submit）/ 退回（customs:create）/ 作废（customs:void）
  *   PENDING_DECLARE → 申报（customs:submit）/ 作废（customs:void）
  *   DECLARED        → 查验（inspect，填结果）/ 放行（release）/ 退单（reject，填原因）/ 退关（cancel，填原因）
- *   INSPECTING      → 放行（release）
+ *   INSPECTING      → 放行（release）/ 查验异常（4.41 inspect-exception，填原因）
+ *   RETURNED        → 重新编辑（4.41 redraft）
  *   RELEASED        → 结关（close）/ 退关（cancel）
  *   其余状态         → 无动作
  *
- * 刻意不做：
- *   - `redraft`（RETURNED → DRAFT）V50 有转移但无端点；
- *   - `inspect_exception`（INSPECTING → INSPECTION_EXCEPTION）引擎内部化，无端点。
- * 前端只负责按钮可见性，迁移合法性由后端状态机判定。
+ * 4.41 补口：V50 已 seed `redraft` / `inspect_exception` 两条转移，后端补了对应端点，
+ * 前端按前置态 + 权限渲染按钮（RETURNED 用 customs:create、INSPECTING 用 customs:inspect）。
+ * INSPECTION_EXCEPTION 无出边，仍为终态；前端只负责按钮可见性，迁移合法性由后端状态机判定。
  */
 
 import { App, Button, Descriptions, Form, Input, Modal, Space, Spin, Table, Tag } from 'antd';
@@ -30,14 +30,15 @@ import {
   money,
 } from '@/pages/Customs/List';
 
-/** 需要填原因的四处动作；INSPECT 单独走「查验结果」弹窗。 */
-type ReasonKind = 'RETURN' | 'VOID' | 'REJECT' | 'CANCEL';
+/** 需要填原因的五处动作；INSPECT 单独走「查验结果」弹窗。 */
+type ReasonKind = 'RETURN' | 'VOID' | 'REJECT' | 'CANCEL' | 'INSPECT_EXCEPTION';
 
 const REASON_META: Record<ReasonKind, { title: string; label: string; ok: string }> = {
   RETURN: { title: '退回修改', label: '退回原因', ok: '已退回' },
   VOID: { title: '作废报关单', label: '作废原因', ok: '已作废' },
   REJECT: { title: '海关退单', label: '退单原因', ok: '已退单' },
   CANCEL: { title: '退关', label: '退关原因', ok: '已退关' },
+  INSPECT_EXCEPTION: { title: '登记查验异常', label: '异常原因', ok: '已登记查验异常' },
 };
 
 const itemColumns: ColumnsType<CustomsItemView> = [
@@ -104,8 +105,10 @@ export default function CustomsDetailPage() {
         ? () => customsService.returnToDraft(declarationId, text)
         : reasonKind === 'VOID'
           ? () => customsService.voided(declarationId, text)
-          : reasonKind === 'REJECT'
-            ? () => customsService.reject(declarationId, text)
+        : reasonKind === 'REJECT'
+          ? () => customsService.reject(declarationId, text)
+          : reasonKind === 'INSPECT_EXCEPTION'
+            ? () => customsService.inspectException(declarationId, text)
             : () => customsService.cancel(declarationId, text);
     await run(fn, REASON_META[reasonKind].ok);
     setReasonKind(null);
@@ -169,6 +172,19 @@ export default function CustomsDetailPage() {
         )}
         {status === 'DECLARED' && access.canRead('customs:inspect') && (
           <Button onClick={() => setInspectOpen(true)}>查验</Button>
+        )}
+        {status === 'INSPECTING' && access.canRead('customs:inspect') && (
+          <Button danger onClick={() => setReasonKind('INSPECT_EXCEPTION')}>
+            查验异常
+          </Button>
+        )}
+        {status === 'RETURNED' && access.canRead('customs:create') && (
+          <Button
+            loading={busy}
+            onClick={() => void run(() => customsService.redraft(declarationId), '已重新编辑')}
+          >
+            重新编辑
+          </Button>
         )}
         {(status === 'DECLARED' || status === 'INSPECTING') &&
           access.canRead('customs:release') && (
