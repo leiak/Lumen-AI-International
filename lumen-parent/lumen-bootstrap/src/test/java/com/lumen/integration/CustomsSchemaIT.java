@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** 迭代 4.16 Task 1 —— 报关与关务域库表/种子落地验收. */
@@ -44,6 +46,20 @@ class CustomsSchemaIT extends IntegrationBase {
                 + "WHERE state_machine_code='CUSTOMS' AND tenant_id=0 AND deleted=0",
             Integer.class);
         assertThat(n).isGreaterThanOrEqualTo(14);
+    }
+
+    @Test
+    @DisplayName("4.41：redraft 与 inspect_exception 两条转移已由 V50 seed（无需新迁移）")
+    void actionTransitionsSeeded() {
+        List<String> names = jdbc.queryForList(
+                "SELECT CONCAT(from_state, '>', to_state, '@', transition_name) "
+                    + "FROM t_state_transition "
+                    + "WHERE state_machine_code='CUSTOMS' AND tenant_id=0 AND deleted=0 "
+                    + "AND transition_name IN ('redraft','inspect_exception')",
+                String.class);
+        assertThat(names).containsExactlyInAnyOrder(
+                "RETURNED>DRAFT@redraft",
+                "INSPECTING>INSPECTION_EXCEPTION@inspect_exception");
     }
 
     @Test

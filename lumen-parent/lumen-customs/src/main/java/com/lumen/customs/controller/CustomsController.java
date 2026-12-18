@@ -1,6 +1,7 @@
 package com.lumen.customs.controller;
 
 import com.lumen.common.api.R;
+import com.lumen.common.audit.Audit;
 import com.lumen.common.tenant.TenantContext;
 import com.lumen.customs.CustomsErrorCode;
 import com.lumen.customs.CustomsException;
@@ -146,6 +147,24 @@ public class CustomsController {
     public R<CustomsDtos.View> returnToDraft(@PathVariable Long id,
                                              @RequestBody(required = false) Map<String, Object> body) {
         return R.ok(service.returnToDraft(tenant(), id, str(body, "reason")));
+    }
+
+    /** 4.41：RETURNED → DRAFT「重新编辑」，与 /return 语义分离，复用 customs:create. */
+    @PostMapping("/{id}/redraft")
+    @PreAuthorize("hasAuthority('customs:create')")
+    @Audit(action = "redraft", resource = "customs_declaration")
+    public R<CustomsDtos.View> redraft(@PathVariable Long id,
+                                       @RequestBody(required = false) Map<String, Object> body) {
+        return R.ok(service.redraft(tenant(), id, str(body, "reason")));
+    }
+
+    /** 4.41：INSPECTING → INSPECTION_EXCEPTION 查验异常登记，复用 customs:inspect. */
+    @PostMapping("/{id}/inspect-exception")
+    @PreAuthorize("hasAuthority('customs:inspect')")
+    @Audit(action = "inspect_exception", resource = "customs_declaration")
+    public R<CustomsDtos.View> inspectException(@PathVariable Long id,
+                                                 @RequestBody(required = false) Map<String, Object> body) {
+        return R.ok(service.inspectException(tenant(), id, str(body, "reason")));
     }
 
     static Long tenant() {

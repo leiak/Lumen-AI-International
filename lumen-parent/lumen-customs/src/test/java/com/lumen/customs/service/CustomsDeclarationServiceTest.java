@@ -182,6 +182,79 @@ class CustomsDeclarationServiceTest {
         assertThat(lastEventType()).isEqualTo("customs.closed");
     }
 
+    @Test
+    @DisplayName("redraft：RETURNED → DRAFT 并发布 customs.returned（4.41）")
+    void redraft() {
+        when(declarationMapper.selectOne(any())).thenReturn(declaration("RETURNED"));
+
+        CustomsDtos.View view = service.redraft(1L, 100L, "补充资料");
+
+        assertThat(view.declarationStatus()).isEqualTo("DRAFT");
+        verify(stateMachineEngine).assertTransition("CUSTOMS", "RETURNED", "DRAFT");
+        assertThat(lastEventType()).isEqualTo("customs.returned");
+    }
+
+    @Test
+    @DisplayName("redraft：非 RETURNED 前置态被拒且不发事件（4.41）")
+    void redraftRejectsWrongState() {
+        when(declarationMapper.selectOne(any())).thenReturn(declaration("DRAFT"));
+
+        assertThatThrownBy(() -> service.redraft(1L, 100L, "x"))
+                .isInstanceOf(CustomsException.class)
+                .hasMessageContaining("只有已退回");
+        verify(eventBus, never()).publish(any());
+        verify(stateMachineEngine, never()).assertTransition(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("redraft：CAS 未命中抛错且不发事件（4.41）")
+    void redraftRejectsCasMiss() {
+        when(declarationMapper.selectOne(any())).thenReturn(declaration("RETURNED"));
+        when(declarationMapper.update(any(), any())).thenReturn(0);
+
+        assertThatThrownBy(() -> service.redraft(1L, 100L, null))
+                .isInstanceOf(CustomsException.class);
+        verify(eventBus, never()).publish(any());
+    }
+
+    @Test
+    @DisplayName("inspectException：INSPECTING → INSPECTION_EXCEPTION 并发布 customs.inspection_exception（4.41）")
+    void inspectException() {
+        CustomsDeclaration row = declaration("INSPECTING");
+        when(declarationMapper.selectOne(any())).thenReturn(row);
+
+        CustomsDtos.View view = service.inspectException(1L, 100L, "箱体破损");
+
+        assertThat(view.declarationStatus()).isEqualTo("INSPECTION_EXCEPTION");
+        assertThat(row.getInspectionResult()).isEqualTo("箱体破损");
+        assertThat(row.getRemark()).isEqualTo("箱体破损");
+        verify(stateMachineEngine).assertTransition("CUSTOMS", "INSPECTING", "INSPECTION_EXCEPTION");
+        assertThat(lastEventType()).isEqualTo("customs.inspection_exception");
+    }
+
+    @Test
+    @DisplayName("inspectException：非 INSPECTING 前置态被拒且不发事件（4.41）")
+    void inspectExceptionRejectsWrongState() {
+        when(declarationMapper.selectOne(any())).thenReturn(declaration("DECLARED"));
+
+        assertThatThrownBy(() -> service.inspectException(1L, 100L, "x"))
+                .isInstanceOf(CustomsException.class)
+                .hasMessageContaining("只有查验中");
+        verify(eventBus, never()).publish(any());
+        verify(stateMachineEngine, never()).assertTransition(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("inspectException：CAS 未命中抛错且不发事件（4.41）")
+    void inspectExceptionRejectsCasMiss() {
+        when(declarationMapper.selectOne(any())).thenReturn(declaration("INSPECTING"));
+        when(declarationMapper.update(any(), any())).thenReturn(0);
+
+        assertThatThrownBy(() -> service.inspectException(1L, 100L, "箱体破损"))
+                .isInstanceOf(CustomsException.class);
+        verify(eventBus, never()).publish(any());
+    }
+
     private String lastEventType() {
         ArgumentCaptor<DomainEvent> captor = ArgumentCaptor.forClass(DomainEvent.class);
         verify(eventBus, times(1)).publish(captor.capture());

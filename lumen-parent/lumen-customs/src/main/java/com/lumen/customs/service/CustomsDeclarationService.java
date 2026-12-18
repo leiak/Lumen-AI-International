@@ -28,6 +28,12 @@ public interface CustomsDeclarationService {
 
     CustomsDtos.View returnToDraft(Long tenantId, Long declarationId, String reason);
 
+    /** 4.41：RETURNED → DRAFT 显式「重新编辑」入口（复用 customs.returned 事件）. */
+    CustomsDtos.View redraft(Long tenantId, Long declarationId, String reason);
+
+    /** 4.41：INSPECTING → INSPECTION_EXCEPTION 查验异常登记（发布 customs.inspection_exception）. */
+    CustomsDtos.View inspectException(Long tenantId, Long declarationId, String reason);
+
     List<CustomsDtos.View> listByOrder(Long tenantId, Long orderId);
 
     /** 管理端报关单列表（Iteration 4.23）：按状态与委托单过滤，id 倒序；空白参数忽略. */

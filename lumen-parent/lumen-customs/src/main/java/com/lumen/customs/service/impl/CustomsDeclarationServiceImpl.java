@@ -45,6 +45,7 @@ public class CustomsDeclarationServiceImpl implements CustomsDeclarationService 
     public static final String CANCELLED = "CANCELLED";
     public static final String VOIDED = "VOIDED";
     public static final String RETURNED = "RETURNED";
+    public static final String INSPECTION_EXCEPTION = "INSPECTION_EXCEPTION";
 
     private final CustomsDeclarationMapper declarationMapper;
     private final CustomsDeclarationItemMapper itemMapper;
@@ -309,6 +310,44 @@ public class CustomsDeclarationServiceImpl implements CustomsDeclarationService 
                 .set(CustomsDeclaration::getDeclarationStatus, to)
                 .set(CustomsDeclaration::getRemark, reason)));
         publish(row, CustomsEvent.RETURNED, reason);
+        return toView(row);
+    }
+
+    @Override
+    @Transactional
+    public CustomsDtos.View redraft(Long tenantId, Long declarationId, String reason) {
+        CustomsDeclaration row = require(tenantId, declarationId);
+        if (!RETURNED.equals(row.getDeclarationStatus())) {
+            throw new CustomsException(CustomsErrorCode.STATE_TRANSITION_INVALID, "只有已退回可重新编辑");
+        }
+        row.setRemark(reason);
+        transition(row, RETURNED, DRAFT);
+        requireUpdated(declarationMapper.update(null, new LambdaUpdateWrapper<CustomsDeclaration>()
+                .eq(CustomsDeclaration::getId, row.getId())
+                .eq(CustomsDeclaration::getDeclarationStatus, RETURNED)
+                .set(CustomsDeclaration::getDeclarationStatus, DRAFT)
+                .set(CustomsDeclaration::getRemark, reason)));
+        publish(row, CustomsEvent.RETURNED, reason);
+        return toView(row);
+    }
+
+    @Override
+    @Transactional
+    public CustomsDtos.View inspectException(Long tenantId, Long declarationId, String reason) {
+        CustomsDeclaration row = require(tenantId, declarationId);
+        if (!INSPECTING.equals(row.getDeclarationStatus())) {
+            throw new CustomsException(CustomsErrorCode.STATE_TRANSITION_INVALID, "只有查验中可登记查验异常");
+        }
+        row.setInspectionResult(reason);
+        row.setRemark(reason);
+        transition(row, INSPECTING, INSPECTION_EXCEPTION);
+        requireUpdated(declarationMapper.update(null, new LambdaUpdateWrapper<CustomsDeclaration>()
+                .eq(CustomsDeclaration::getId, row.getId())
+                .eq(CustomsDeclaration::getDeclarationStatus, INSPECTING)
+                .set(CustomsDeclaration::getDeclarationStatus, INSPECTION_EXCEPTION)
+                .set(CustomsDeclaration::getInspectionResult, reason)
+                .set(CustomsDeclaration::getRemark, reason)));
+        publish(row, CustomsEvent.INSPECTION_EXCEPTION, reason);
         return toView(row);
     }
 
