@@ -48,6 +48,8 @@ export const enUS: Record<ZhKey, string> = {
   'menu.finance.closing': 'Monthly Closing',
   'menu.finance.reconciliation': 'Reconciliation',
   'menu.finance.reports': 'Financial Reports',
+  // Iteration 4.45 — supplier payables
+  'menu.finance.payables': 'Supplier Payables',
   // Iteration 4.21 — procurement domain
   'menu.procurement': 'Procurement',
   'menu.procurement.suppliers': 'Suppliers',

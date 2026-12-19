@@ -98,6 +98,8 @@ const FinancePaymentList = lazy(() => import('@/pages/Finance/Payments/List'));
 const FinanceClosingList = lazy(() => import('@/pages/Finance/Closing/List'));
 const FinanceReconciliationList = lazy(() => import('@/pages/Finance/Reconciliation/List'));
 const FinanceReportSummary = lazy(() => import('@/pages/Finance/Reports/Summary'));
+// Finance (Iteration 4.45) — supplier payables.
+const FinancePayableList = lazy(() => import('@/pages/Finance/Payables/List'));
 // 采购供应域 — Iteration 4.21（对应 4.20 后端的 24 个端点）。
 const ProcurementSupplierList = lazy(() => import('@/pages/Procurement/Supplier/List'));
 const ProcurementContractList = lazy(() => import('@/pages/Procurement/Contract/List'));
@@ -379,6 +381,11 @@ function App() {
                     <Route
                       path="/finance/reports"
                       element={<Suspense fallback={pageFallback}><FinanceReportSummary /></Suspense>}
+                    />
+                    {/* Finance — Iteration 4.45 (supplier payables) */}
+                    <Route
+                      path="/finance/payables"
+                      element={<Suspense fallback={pageFallback}><FinancePayableList /></Suspense>}
                     />
                     {/* 采购供应域 — Iteration 4.21 */}
                     <Route

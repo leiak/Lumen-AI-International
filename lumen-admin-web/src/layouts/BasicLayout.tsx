@@ -251,6 +251,8 @@ export default function BasicLayout() {
             { path: '/finance/closing',       name: t('menu.finance.closing'),       perm: 'finance:closing:view' },
             { path: '/finance/reconciliation', name: t('menu.finance.reconciliation'), perm: 'finance:reconciliation:view' },
             { path: '/finance/reports',       name: t('menu.finance.reports'),       perm: 'finance:report:view' },
+            // Iteration 4.45 — supplier payables
+            { path: '/finance/payables',      name: t('menu.finance.payables'),      perm: 'finance:payable:view' },
           ],
         },
       ],
