@@ -140,6 +140,15 @@ tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + 
   新增配置契约测试钉住这些值。实测 `npm test`（无 CLI 覆盖）连续 2 次 104 文件 / 504 条 0 失败，
   后端全量并行 269 类 / 1602 条 0 失败；详见 `2026-12-19-iteration-4.44-verification.md`。
 
+### 4.45 — 管理端供应商应付页面（已完成，2026-12-19，§34）
+- 用户「导出的功能先暂停，先做其它业务」，选定本片（4.43 spec 原标不做，后端已就绪）。
+- 范围：纯前端接线 —— `financePayableService`（5 端点）+ `SupplierPayableList`（ProTable +
+  状态/供应商筛选 + 按状态的操作按钮 + 取消原因弹窗）+ 页面 wrapper + `/finance/payables` 路由 +
+  菜单（perm `finance:payable:view`）+ 中英 i18n。零后端改动、零迁移、零 RBAC。
+- 验收：T1 RED 2 文件 → GREEN 11 条全绿；tsc 0 错误、build 成功；admin-web 全量
+  106 文件 / 515 条 0 失败（4.44 基线 104/504 + 2 文件/11 条）；后端全量并行 269 类 / 1602 条 0 失败。
+  详见 `2026-12-19-iteration-4.45-verification.md`。
+
 ## 6. 建议执行顺序与依赖
 
 ```
