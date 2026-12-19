@@ -160,6 +160,16 @@ tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + 
   后端全量 272 类 / 1619 条 0 失败（bootstrap 330）；admin-web 全量 106 文件 / 520 条 0 失败；
   详见 `2026-12-19-iteration-4.46-verification.md`。
 
+### 4.47 — 需求预测建议订阅（已完成，2026-12-19，§36）
+- 用户「需求预测订阅也接着做」。仓库只有文档 22、无 forecast 代码模块/表/事件源，
+  故不建完整预测模块，只落地「预测建议 → 采购申请」联动链路。
+- 后端：第 12 个采购事件键 `pu.demandSuggested` + `DemandSuggested` 子类（独立构造器携带明细）；
+  `DemandSuggestionService.suggest` 校验 + 确定性 requestId + 事务内发事件；
+  `DemandSuggestedListener` 订阅 → 幂等建 DRAFT 采购申请（reqType=MATERIAL）。
+  零迁移、零新权限、零 RBAC 快照。
+- 验收：T1 单测 4 条 + 6 类 IT 16 条全绿；后端全量 275 类 / 1625 条 0 失败（bootstrap 331）；
+  admin-web 全量 106 文件 / 520 条 0 失败；详见 `2026-12-19-iteration-4.47-verification.md`。
+
 ## 6. 建议执行顺序与依赖
 
 ```
