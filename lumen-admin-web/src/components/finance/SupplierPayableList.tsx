@@ -42,6 +42,14 @@ export default function SupplierPayableList() {
   const [cancelTarget, setCancelTarget] = useState<SupplierPayable | null>(null);
   const [cancelReason, setCancelReason] = useState('');
 
+  const canReverse = access.canRead('finance:payable:reverse');
+  const canRedFlush = access.canRead('finance:payable:redflush');
+  const [reverseTarget, setReverseTarget] = useState<SupplierPayable | null>(null);
+  const [reverseReason, setReverseReason] = useState('');
+  const [redTarget, setRedTarget] = useState<SupplierPayable | null>(null);
+  const [redAmount, setRedAmount] = useState('');
+  const [redReason, setRedReason] = useState('');
+
   const run = async (id: number, action: 'approve' | 'pay', label: string) => {
     try {
       await financePayableService[action](id);
@@ -62,6 +70,38 @@ export default function SupplierPayableList() {
       actionRef.current?.reload();
     } catch {
       antMessage.error('取消失败');
+    }
+  };
+
+  const confirmReverse = async () => {
+    if (!reverseTarget) return;
+    try {
+      await financePayableService.reverse(reverseTarget.id, reverseReason.trim() || undefined);
+      antMessage.success('冲销成功');
+      setReverseTarget(null);
+      setReverseReason('');
+      actionRef.current?.reload();
+    } catch {
+      antMessage.error('冲销失败');
+    }
+  };
+
+  const confirmRedFlush = async () => {
+    if (!redTarget) return;
+    const amount = Number(redAmount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      antMessage.error('红冲金额必须大于 0');
+      return;
+    }
+    try {
+      await financePayableService.redFlush(redTarget.id, amount, redReason.trim() || undefined);
+      antMessage.success('红冲成功');
+      setRedTarget(null);
+      setRedAmount('');
+      setRedReason('');
+      actionRef.current?.reload();
+    } catch {
+      antMessage.error('红冲失败');
     }
   };
 
@@ -157,6 +197,39 @@ export default function SupplierPayableList() {
             </Button>,
           );
         }
+        if (r.status === 'PAID') {
+          if (canReverse) {
+            actions.push(
+              <Button
+                key="reverse"
+                type="link"
+                size="small"
+                onClick={() => {
+                  setReverseTarget(r);
+                  setReverseReason('');
+                }}
+              >
+                冲销
+              </Button>,
+            );
+          }
+          if (canRedFlush) {
+            actions.push(
+              <Button
+                key="redflush"
+                type="link"
+                size="small"
+                onClick={() => {
+                  setRedTarget(r);
+                  setRedAmount('');
+                  setRedReason('');
+                }}
+              >
+                红冲
+              </Button>,
+            );
+          }
+        }
         return actions.length ? <Space size={0}>{actions}</Space> : null;
       },
     },
@@ -193,6 +266,44 @@ export default function SupplierPayableList() {
           maxLength={255}
           onChange={(e) => setCancelReason(e.target.value)}
           rows={3}
+        />
+      </Modal>
+      <Modal
+        title="整单冲销"
+        open={reverseTarget != null}
+        onOk={confirmReverse}
+        onCancel={() => setReverseTarget(null)}
+        okText="确认"
+        cancelText="返回"
+      >
+        <Input.TextArea
+          placeholder="请填写冲销原因"
+          value={reverseReason}
+          maxLength={255}
+          onChange={(e) => setReverseReason(e.target.value)}
+          rows={3}
+        />
+      </Modal>
+      <Modal
+        title="部分红冲"
+        open={redTarget != null}
+        onOk={confirmRedFlush}
+        onCancel={() => setRedTarget(null)}
+        okText="确认"
+        cancelText="返回"
+      >
+        <Input
+          placeholder="红冲金额"
+          value={redAmount}
+          onChange={(e) => setRedAmount(e.target.value)}
+        />
+        <Input.TextArea
+          placeholder="请填写红冲原因"
+          value={redReason}
+          maxLength={255}
+          onChange={(e) => setRedReason(e.target.value)}
+          rows={3}
+          style={{ marginTop: 12 }}
         />
       </Modal>
     </>

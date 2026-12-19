@@ -84,4 +84,34 @@ describe('financePayableService', () => {
     });
     expect(res.status).toBe('CANCELLED');
   });
+
+  it('4.46 reverse() POSTs /{id}/reverse with reason', async () => {
+    vi.mocked(request.post).mockResolvedValueOnce({
+      id: 9, reversalNo: 'PRV-001', sourcePayableId: 1, direction: 'REVERSE',
+      amount: 12500.5, currencyCode: 'CNY', reason: '重复付款', operatorId: 7,
+      createdAt: '2026-12-19T10:00:00',
+    });
+    const res = await financePayableService.reverse(1, '重复付款');
+    expect(request.post).toHaveBeenCalledWith('/finance/payables/1/reverse', { reason: '重复付款' });
+    expect(res.direction).toBe('REVERSE');
+  });
+
+  it('4.46 redFlush() POSTs /{id}/red-flush with amount + reason', async () => {
+    vi.mocked(request.post).mockResolvedValueOnce({
+      id: 10, reversalNo: 'PRV-002', sourcePayableId: 1, direction: 'RED',
+      amount: 30, currencyCode: 'CNY', reason: '短款', operatorId: 7,
+      createdAt: '2026-12-19T10:00:00',
+    });
+    const res = await financePayableService.redFlush(1, 30, '短款');
+    expect(request.post).toHaveBeenCalledWith('/finance/payables/1/red-flush', {
+      amount: 30, reason: '短款',
+    });
+    expect(res.direction).toBe('RED');
+  });
+
+  it('4.46 listReversals() GETs /{id}/reversals', async () => {
+    vi.mocked(request.get).mockResolvedValueOnce([]);
+    await financePayableService.listReversals(1);
+    expect(request.get).toHaveBeenCalledWith('/finance/payables/1/reversals');
+  });
 });

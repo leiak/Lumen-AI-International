@@ -57,6 +57,9 @@ vi.mock('@/services/finance/financePayableService', () => ({
     approve: vi.fn(),
     pay: vi.fn(),
     cancel: vi.fn(),
+    reverse: vi.fn(),
+    redFlush: vi.fn(),
+    listReversals: vi.fn(),
   },
 }));
 
@@ -110,6 +113,16 @@ describe('SupplierPayableList', () => {
     vi.mocked(financePayableService.approve).mockReset().mockResolvedValue(row({ status: 'APPROVED' }));
     vi.mocked(financePayableService.pay).mockReset().mockResolvedValue(row({ status: 'PAID' }));
     vi.mocked(financePayableService.cancel).mockReset().mockResolvedValue(row({ status: 'CANCELLED' }));
+    vi.mocked(financePayableService.reverse).mockReset().mockResolvedValue({
+      id: 9, reversalNo: 'PRV-001', sourcePayableId: 1, direction: 'REVERSE',
+      amount: 12500.5, currencyCode: 'CNY', reason: '重复付款', operatorId: 7,
+      createdAt: '2026-12-19T10:00:00',
+    });
+    vi.mocked(financePayableService.redFlush).mockReset().mockResolvedValue({
+      id: 10, reversalNo: 'PRV-002', sourcePayableId: 1, direction: 'RED',
+      amount: 30, currencyCode: 'CNY', reason: '短款', operatorId: 7,
+      createdAt: '2026-12-19T10:00:00',
+    });
   });
 
   it('renders payable rows and status tags', async () => {
@@ -163,6 +176,40 @@ describe('SupplierPayableList', () => {
     await userEvent.click(confirm);
     await waitFor(() => {
       expect(financePayableService.cancel).toHaveBeenCalledWith(1, '采购单已取消');
+    });
+  }, 180000);
+
+  it('4.46 PAID 行显示冲销/红冲按钮，红冲弹窗带金额与原因', async () => {
+    vi.mocked(financePayableService.list).mockResolvedValue([row({ status: 'PAID' })]);
+    const Wrapper = makeWrapper([...ALL_PERMS, 'finance:payable:reverse', 'finance:payable:redflush']);
+    render(<Wrapper><SupplierPayableList /></Wrapper>);
+
+    const redBtn = await screen.findByRole('button', { name: /红\s*冲/ }, { timeout: 15000 });
+    await userEvent.click(redBtn);
+    const amountInput = await screen.findByPlaceholderText('红冲金额', {}, { timeout: 15000 });
+    const reasonInput = await screen.findByPlaceholderText('请填写红冲原因', {}, { timeout: 15000 });
+    await userEvent.type(amountInput, '30');
+    await userEvent.type(reasonInput, '短款');
+    const confirm = await screen.findByRole('button', { name: /确\s*认/ }, { timeout: 15000 });
+    await userEvent.click(confirm);
+    await waitFor(() => {
+      expect(financePayableService.redFlush).toHaveBeenCalledWith(1, 30, '短款');
+    });
+  }, 180000);
+
+  it('4.46 冲销按钮调用 reverse 并带原因', async () => {
+    vi.mocked(financePayableService.list).mockResolvedValue([row({ status: 'PAID' })]);
+    const Wrapper = makeWrapper([...ALL_PERMS, 'finance:payable:reverse', 'finance:payable:redflush']);
+    render(<Wrapper><SupplierPayableList /></Wrapper>);
+
+    const revBtn = await screen.findByRole('button', { name: /冲\s*销/ }, { timeout: 15000 });
+    await userEvent.click(revBtn);
+    const reasonInput = await screen.findByPlaceholderText('请填写冲销原因', {}, { timeout: 15000 });
+    await userEvent.type(reasonInput, '重复付款');
+    const confirm = await screen.findByRole('button', { name: /确\s*认/ }, { timeout: 15000 });
+    await userEvent.click(confirm);
+    await waitFor(() => {
+      expect(financePayableService.reverse).toHaveBeenCalledWith(1, '重复付款');
     });
   }, 180000);
 

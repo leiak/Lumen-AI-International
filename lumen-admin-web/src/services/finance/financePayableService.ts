@@ -46,6 +46,19 @@ export interface ListPayablesParams {
   supplierId?: number;
 }
 
+/** Mirrors `com.lumen.finance.dto.PayableReversalDtos.View` (4.46). */
+export interface PayableReversal {
+  id: number;
+  reversalNo: string;
+  sourcePayableId: number;
+  direction: 'REVERSE' | 'RED' | string;
+  amount: number;
+  currencyCode: string;
+  reason?: string | null;
+  operatorId?: number | null;
+  createdAt?: string;
+}
+
 export const financePayableService = {
   /** GET /finance/payables — flat list (backend returns List<View>). */
   list: (params: ListPayablesParams = {}): Promise<SupplierPayable[]> =>
@@ -77,5 +90,25 @@ export const financePayableService = {
       request.post<R<SupplierPayable>>(`/finance/payables/${id}/cancel`, {
         reason,
       }),
+    ),
+
+  // ====== 4.46 — 应付冲销 / 红冲 ======
+
+  /** POST /finance/payables/{id}/reverse — 整单冲销（PAID → REVERSED）。 */
+  reverse: (id: number, reason?: string): Promise<PayableReversal> =>
+    asData<PayableReversal>(
+      request.post<R<PayableReversal>>(`/finance/payables/${id}/reverse`, { reason }),
+    ),
+
+  /** POST /finance/payables/{id}/red-flush — 部分红冲。 */
+  redFlush: (id: number, amount: number, reason?: string): Promise<PayableReversal> =>
+    asData<PayableReversal>(
+      request.post<R<PayableReversal>>(`/finance/payables/${id}/red-flush`, { amount, reason }),
+    ),
+
+  /** GET /finance/payables/{id}/reversals — 冲销/红冲流水。 */
+  listReversals: (id: number): Promise<PayableReversal[]> =>
+    asData<PayableReversal[]>(
+      request.get<R<PayableReversal[]>>(`/finance/payables/${id}/reversals`),
     ),
 };
