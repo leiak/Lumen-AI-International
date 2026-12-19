@@ -149,6 +149,17 @@ tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + 
   106 文件 / 515 条 0 失败（4.44 基线 104/504 + 2 文件/11 条）；后端全量并行 269 类 / 1602 条 0 失败。
   详见 `2026-12-19-iteration-4.45-verification.md`。
 
+### 4.46 — 应付冲销与红冲（PAID 逆向）（已完成，2026-12-19，§35）
+- 用户「财务冲销和红冲也一起做」。4.43 应付单 PAID 是终态、无逆向出口，本片补上。
+- 后端：V59 `t_payable_reversal` + PRV 编号 + `PAID→REVERSED@reverse` + 权限 294/295 +
+  绑定 615..618；`PayableEvent` 加 ap.reversed/ap.red_flushed；`PayableReversalService(Impl)` 整单冲销
+  （幂等优先，金额=原单−已红冲，原单→REVERSED）与部分红冲（可多次，累计≤原单，状态不变）；
+  `PayableController` 加 3 端点。
+- 前端：service 加 reverse/redFlush/listReversals；应付列表 PAID 行按新权限显示冲销/红冲按钮与弹窗。
+- 验收：T1 单测 15 条 + 4 IT 类 22 条全绿；T2 前端 2 文件全绿、tsc 0、build 成功；
+  后端全量 272 类 / 1619 条 0 失败（bootstrap 330）；admin-web 全量 106 文件 / 520 条 0 失败；
+  详见 `2026-12-19-iteration-4.46-verification.md`。
+
 ## 6. 建议执行顺序与依赖
 
 ```
