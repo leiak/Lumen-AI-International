@@ -16,7 +16,9 @@ public class FinanceEventTypeRegistrar implements DomainEventTypeRegistrar {
                 Map.entry(PayableEvent.AP_CREATED, PayableEvent.Created.class),
                 Map.entry(PayableEvent.AP_APPROVED, PayableEvent.Approved.class),
                 Map.entry(PayableEvent.AP_PAID, PayableEvent.Paid.class),
-                Map.entry(PayableEvent.AP_CANCELLED, PayableEvent.Cancelled.class)
+                Map.entry(PayableEvent.AP_CANCELLED, PayableEvent.Cancelled.class),
+                Map.entry(PayableEvent.AP_REVERSED, PayableEvent.Reversed.class),
+                Map.entry(PayableEvent.AP_RED_FLUSHED, PayableEvent.RedFlushed.class)
         );
     }
 }

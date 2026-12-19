@@ -88,7 +88,7 @@ class PayableSchemaIT extends IntegrationBase {
                 "SELECT COUNT(*) FROM t_state_transition "
                         + "WHERE state_machine_code='SUPPLIER_PAYABLE' AND tenant_id=0 AND deleted=0",
                 Integer.class);
-        assertThat(n).isEqualTo(4);
+        assertThat(n).isEqualTo(5);
 
         String transitions = jdbc.queryForObject(
                 "SELECT GROUP_CONCAT(CONCAT(from_state,'>',to_state,'@',transition_name) "
@@ -96,7 +96,7 @@ class PayableSchemaIT extends IntegrationBase {
                         + "WHERE state_machine_code='SUPPLIER_PAYABLE' AND tenant_id=0 AND deleted=0",
                 String.class);
         assertThat(transitions).isEqualTo(
-                "OPEN>APPROVED@approve,OPEN>CANCELLED@cancel,APPROVED>PAID@pay,APPROVED>CANCELLED@cancel");
+                "OPEN>APPROVED@approve,OPEN>CANCELLED@cancel,APPROVED>PAID@pay,APPROVED>CANCELLED@cancel,PAID>REVERSED@reverse");
 
         Integer guards = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM t_state_transition t "

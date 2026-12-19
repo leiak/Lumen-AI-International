@@ -4,7 +4,9 @@ import com.lumen.common.api.R;
 import com.lumen.common.audit.Audit;
 import com.lumen.common.tenant.TenantContext;
 import com.lumen.finance.dto.PayableDtos;
+import com.lumen.finance.dto.PayableReversalDtos;
 import com.lumen.finance.service.PayableService;
+import com.lumen.finance.service.PayableReversalService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -34,13 +36,14 @@ import static org.mockito.Mockito.when;
 class PayableControllerTest {
 
     @Mock private PayableService payableService;
+    @Mock private PayableReversalService payableReversalService;
 
     private PayableController controller;
 
     @BeforeEach
     void setUp() {
         TenantContext.set(1L);
-        controller = new PayableController(payableService);
+        controller = new PayableController(payableService, payableReversalService);
     }
 
     @AfterEach
@@ -88,6 +91,45 @@ class PayableControllerTest {
         verify(payableService).approve(1L, 5L, null);
         verify(payableService).pay(1L, 5L, null);
         verify(payableService).cancel(1L, 5L, "重复下单", null);
+    }
+
+    @Test
+    @DisplayName("4.46 reversals / reverse / red-flush：委托并透传参数")
+    void reversalActions_delegate() {
+        PayableReversalDtos.View rv = new PayableReversalDtos.View(9L, "PRV-001", 5L, "REVERSE",
+                BigDecimal.TEN, "CNY", "重复付款", 7L, LocalDateTime.now());
+        when(payableReversalService.list(1L, 5L)).thenReturn(List.of(rv));
+        when(payableReversalService.reverse(1L, 5L, "重复付款", null)).thenReturn(rv);
+        when(payableReversalService.redFlush(1L, 5L, new BigDecimal("30"), "短款", null)).thenReturn(rv);
+
+        assertThat(controller.reversals(5L).getData()).hasSize(1);
+        assertThat(controller.reverse(5L, Map.of("reason", "重复付款")).getCode()).isZero();
+        assertThat(controller.redFlush(5L, Map.of("amount", "30", "reason", "短款")).getCode()).isZero();
+
+        verify(payableReversalService).list(1L, 5L);
+        verify(payableReversalService).reverse(1L, 5L, "重复付款", null);
+        verify(payableReversalService).redFlush(1L, 5L, new BigDecimal("30"), "短款", null);
+    }
+
+    @Test
+    @DisplayName("4.46 端点权限：reversals=view / reverse=reverse / red-flush=redflush")
+    void reversalEndpoints_annotations() throws Exception {
+        Method reversals = PayableController.class.getMethod("reversals", Long.class);
+        assertThat(reversals.getAnnotation(GetMapping.class).value()).containsExactly("/{id}/reversals");
+        assertThat(reversals.getAnnotation(PreAuthorize.class).value())
+                .isEqualTo("hasAuthority('finance:payable:view')");
+
+        Method reverse = PayableController.class.getMethod("reverse", Long.class, Map.class);
+        assertThat(reverse.getAnnotation(PostMapping.class).value()).containsExactly("/{id}/reverse");
+        assertThat(reverse.getAnnotation(PreAuthorize.class).value())
+                .isEqualTo("hasAuthority('finance:payable:reverse')");
+        assertThat(reverse.getAnnotation(Audit.class).action()).isEqualTo("reverse");
+
+        Method redFlush = PayableController.class.getMethod("redFlush", Long.class, Map.class);
+        assertThat(redFlush.getAnnotation(PostMapping.class).value()).containsExactly("/{id}/red-flush");
+        assertThat(redFlush.getAnnotation(PreAuthorize.class).value())
+                .isEqualTo("hasAuthority('finance:payable:redflush')");
+        assertThat(redFlush.getAnnotation(Audit.class).action()).isEqualTo("red_flush");
     }
 
     @Test

@@ -76,7 +76,11 @@ public enum FinanceErrorCode implements ErrorCode {
     // ====== 4.43 — 供应商应付域 (t_payable) ======
     PAYABLE_NOT_FOUND                 (404_008, "供应商应付单未找到 (Supplier payable not found)", 404),
     PAYABLE_AMOUNT_INVALID            (400_024, "应付金额非法 (Payable amount must be >= 0)", 400),
-    PAYABLE_STATE_INVALID             (409_006, "应付单当前状态不可执行该操作 (Supplier payable state invalid)", 409);
+    PAYABLE_STATE_INVALID             (409_006, "应付单当前状态不可执行该操作 (Supplier payable state invalid)", 409),
+    // ====== 4.46 — 应付冲销 / 红冲 (t_payable_reversal) ======
+    REVERSAL_AMOUNT_INVALID           (400_025, "冲销/红冲金额必须 > 0 (Reversal amount must be > 0)", 400),
+    REVERSAL_EXCEEDS_ORIGINAL         (400_026, "累计冲销/红冲金额超过原应付单金额 (Reversal exceeds original)", 400),
+    PAYABLE_ALREADY_REVERSED          (409_007, "应付单已整单冲销 (Supplier payable already reversed)", 409);
 
     private final int code;
     private final String message;

@@ -5,6 +5,8 @@ import com.lumen.common.audit.Audit;
 import com.lumen.common.security.SecurityUtil;
 import com.lumen.common.tenant.TenantContext;
 import com.lumen.finance.dto.PayableDtos;
+import com.lumen.finance.dto.PayableReversalDtos;
+import com.lumen.finance.service.PayableReversalService;
 import com.lumen.finance.service.PayableService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -35,6 +38,7 @@ import java.util.Map;
 public class PayableController {
 
     private final PayableService payableService;
+    private final PayableReversalService payableReversalService;
 
     @GetMapping
     @PreAuthorize("hasAuthority('finance:payable:view')")
@@ -71,5 +75,35 @@ public class PayableController {
         Object raw = body == null ? null : body.get("reason");
         String reason = raw == null ? null : String.valueOf(raw);
         return R.ok(payableService.cancel(TenantContext.require(), id, reason, SecurityUtil.getCurrentUserId()));
+    }
+
+    // ====== 4.46 — 应付冲销 / 红冲 ======
+
+    @GetMapping("/{id}/reversals")
+    @PreAuthorize("hasAuthority('finance:payable:view')")
+    public R<List<PayableReversalDtos.View>> reversals(@PathVariable Long id) {
+        return R.ok(payableReversalService.list(TenantContext.require(), id));
+    }
+
+    @PostMapping("/{id}/reverse")
+    @PreAuthorize("hasAuthority('finance:payable:reverse')")
+    @Audit(action = "reverse", resource = "supplier_payable")
+    public R<PayableReversalDtos.View> reverse(@PathVariable Long id,
+                                               @RequestBody(required = false) Map<String, Object> body) {
+        Object raw = body == null ? null : body.get("reason");
+        return R.ok(payableReversalService.reverse(TenantContext.require(), id,
+                raw == null ? null : String.valueOf(raw), SecurityUtil.getCurrentUserId()));
+    }
+
+    @PostMapping("/{id}/red-flush")
+    @PreAuthorize("hasAuthority('finance:payable:redflush')")
+    @Audit(action = "red_flush", resource = "supplier_payable")
+    public R<PayableReversalDtos.View> redFlush(@PathVariable Long id,
+                                                @RequestBody Map<String, Object> body) {
+        Object rawAmount = body == null ? null : body.get("amount");
+        BigDecimal amount = rawAmount == null ? null : new BigDecimal(String.valueOf(rawAmount));
+        Object rawReason = body == null ? null : body.get("reason");
+        return R.ok(payableReversalService.redFlush(TenantContext.require(), id, amount,
+                rawReason == null ? null : String.valueOf(rawReason), SecurityUtil.getCurrentUserId()));
     }
 }
