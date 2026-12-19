@@ -25,6 +25,8 @@ public abstract class ProcurementEvent extends DomainEvent {
     public static final String PO_PARTIAL = "po.partial";
     public static final String PO_RECEIVED = "po.received";
     public static final String PO_CLOSED = "po.closed";
+    // 需求预测建议（4.47）
+    public static final String PU_DEMAND_SUGGESTED = "pu.demandSuggested";
 
     private final Long tenantId;
     private final Long aggregateId;
@@ -62,6 +64,8 @@ public abstract class ProcurementEvent extends DomainEvent {
             case PO_PARTIAL -> new OrderPartial(tenantId, aggregateId, type, status, amount, reason);
             case PO_RECEIVED -> new OrderReceived(tenantId, aggregateId, type, status, amount, reason);
             case PO_CLOSED -> new OrderClosed(tenantId, aggregateId, type, status, amount, reason);
+            case PU_DEMAND_SUGGESTED -> throw new ProcurementException(ProcurementErrorCode.PARAM_INVALID,
+                    "pu.demandSuggested 请用 DemandSuggested 构造器（携带建议明细）");
             default -> throw new ProcurementException(ProcurementErrorCode.PARAM_INVALID,
                     "未知事件类型: " + eventType);
         };
@@ -170,5 +174,51 @@ public abstract class ProcurementEvent extends DomainEvent {
             super(t, a, at, s, am, r);
         }
         @Override public String eventType() { return PO_CLOSED; }
+    }
+
+    /**
+     * 需求预测建议（4.47）— 携带生成采购申请所需的完整明细。
+     * <p>基类字段复用：{@code aggregateId} 存建议单号字符串（非数值，故覆盖 aggregateId()）；
+     * {@code reason} 存建议说明。独立字段存 sku / 数量 / 单价 / 币种 / 申请人。
+     */
+    public static class DemandSuggested extends ProcurementEvent {
+        private final String requestId;
+        private final String sku;
+        private final String itemName;
+        private final BigDecimal qty;
+        private final BigDecimal unitPrice;
+        private final String currencyCode;
+        private final Long requestedBy;
+
+        @JsonCreator
+        public DemandSuggested(@JsonProperty("tenantId") Long tenantId,
+                               @JsonProperty("requestId") String requestId,
+                               @JsonProperty("sku") String sku,
+                               @JsonProperty("status") String status,
+                               @JsonProperty("itemName") String itemName,
+                               @JsonProperty("qty") BigDecimal qty,
+                               @JsonProperty("unitPrice") BigDecimal unitPrice,
+                               @JsonProperty("currencyCode") String currencyCode,
+                               @JsonProperty("requestedBy") Long requestedBy) {
+            super(tenantId, 0L, "PURCHASE_REQUEST", status,
+                    qty == null || unitPrice == null ? null : qty.multiply(unitPrice), requestId);
+            this.requestId = requestId;
+            this.sku = sku;
+            this.itemName = itemName;
+            this.qty = qty;
+            this.unitPrice = unitPrice;
+            this.currencyCode = currencyCode;
+            this.requestedBy = requestedBy;
+        }
+
+        @Override public String eventType() { return PU_DEMAND_SUGGESTED; }
+        @Override public String aggregateId() { return requestId; }
+        public String getRequestId() { return requestId; }
+        public String getSku() { return sku; }
+        public String getItemName() { return itemName; }
+        public BigDecimal getQty() { return qty; }
+        public BigDecimal getUnitPrice() { return unitPrice; }
+        public String getCurrencyCode() { return currencyCode; }
+        public Long getRequestedBy() { return requestedBy; }
     }
 }
