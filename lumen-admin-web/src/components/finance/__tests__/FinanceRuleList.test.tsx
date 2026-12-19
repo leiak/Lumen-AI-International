@@ -140,7 +140,7 @@ describe('FinanceRuleList', () => {
     // because the user only has view perms). Use getAllByText to assert
     // at least one match — both surfaces are intentional.
     expect(screen.getAllByText('启用').length).toBeGreaterThan(0);
-  });
+  }, 180000);
 
   it('clicking 启用 calls financeRuleService.activate', async () => {
     vi.mocked(financeRuleService.list).mockResolvedValue(asList([baseRule]));
@@ -162,5 +162,5 @@ describe('FinanceRuleList', () => {
     await waitFor(() => {
       expect(financeRuleService.activate).toHaveBeenCalledWith(11);
     });
-  });
+  }, 180000);
 });

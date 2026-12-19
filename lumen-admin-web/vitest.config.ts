@@ -17,6 +17,13 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/setupTests.ts'],
     css: false,
+    // 4.44 超时假红治理：antd/ProTable 重用例在并行负载下会超过 vitest 默认 5s；
+    // 显式写在 it() 第三参数上的超时不受这里影响，见 6 个重用例文件（统一 180000）。
+    testTimeout: 120000,
+    hookTimeout: 60000,
+    teardownTimeout: 30000,
+    maxWorkers: 2,
+    minWorkers: 1,
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
     exclude: ['node_modules', 'dist'],
     coverage: {

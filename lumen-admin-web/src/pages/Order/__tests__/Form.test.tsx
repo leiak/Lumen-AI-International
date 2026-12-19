@@ -244,7 +244,7 @@ describe('pages/Order/Form', () => {
     // 行本身还在 —— 剥的只是 id, 不是整行。
     expect(payload.cargo[0].cargoNameCn).toBe('陶瓷杯');
     expect(payload.serviceItems[0].feeName).toBe('海运费');
-  }, 90000);
+  }, 180000);
 
   it('三个布尔字段提交的是 boolean, 不是视图侧的 Integer', async () => {
     const { payload } = await submitEditForm();
@@ -263,7 +263,7 @@ describe('pages/Order/Form', () => {
     // 头部的 isOversized 也是 boolean (视图侧是 Integer 0)。
     expect(typeof payload.isOversized).toBe('boolean');
     expect(payload.isOversized).toBe(false);
-  }, 90000);
+  }, 180000);
 
   /**
    * 回归: 两个 `Form.List` 里同一行的 key 不能同时挂在 `<Space>` 和它内部的
@@ -296,7 +296,7 @@ describe('pages/Order/Form', () => {
     } finally {
       errorSpy.mockRestore();
     }
-  }, 90000);
+  }, 180000);
 
   /**
    * 两个 `Form.List` 各自**至少一行** —— 后端 `OrderServiceImpl.requireCargo` /
@@ -335,7 +335,7 @@ describe('pages/Order/Form', () => {
     expect(screen.getByText('请至少添加一行服务项')).toBeInTheDocument();
     // 一个必被后端拒绝的 payload 都没发出去。
     expect(orderService.update).not.toHaveBeenCalled();
-  }, 90000);
+  }, 180000);
 
   /**
    * 「超限」**不能被清空** —— 后端 `OrderServiceImpl.applyUpdateOverrides` 对
@@ -364,7 +364,7 @@ describe('pages/Order/Form', () => {
     expect(
       allSelects.filter((el) => el.className.includes('ant-select-allow-clear')).length,
     ).toBeGreaterThan(0);
-  }, 90000);
+  }, 180000);
 
   /**
    * 「结算币种」在编辑模式必须**说清楚「留空 = 保留原值」** —— 后端对 null /
@@ -382,7 +382,7 @@ describe('pages/Order/Form', () => {
     expect(screen.getByText(/留空 = 保留原值/)).toBeInTheDocument();
     // 编辑模式下这一栏回填的是库里的值 (CNY)。
     expect((screen.getByLabelText('结算币种') as HTMLInputElement).value).toBe('CNY');
-  }, 90000);
+  }, 180000);
 
   /**
    * 编辑提交的 payload 里**没有 customerId** —— 客户归属不是可编辑字段。
@@ -395,7 +395,7 @@ describe('pages/Order/Form', () => {
     const { payload } = await submitEditForm();
 
     expect('customerId' in payload).toBe(false);
-  }, 90000);
+  }, 180000);
 
   /**
    * 编辑态的「客户 ID」输入框是**只读**的 —— 界面上不能给一个服务端不认的可编辑字段。
@@ -413,5 +413,5 @@ describe('pages/Order/Form', () => {
 
     // 回填的是 42 (detail().customerId) —— 编辑态必须锁住。
     expect(screen.getByDisplayValue('42')).toBeDisabled();
-  }, 90000);
+  }, 180000);
 });

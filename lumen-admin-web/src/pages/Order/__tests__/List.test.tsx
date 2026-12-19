@@ -146,7 +146,7 @@ describe('pages/Order/List', () => {
     // 状态列渲染的是 OrderStatusTag, 不是原始 code。
     expect(screen.getByText('草稿')).toBeInTheDocument();
     expect(orderService.page).toHaveBeenCalled();
-  }, 20000);
+  }, 180000);
 
   it('搜索表单的「状态」列值传给 service 的 status 参数, 并带上 current + size', async () => {
     const Wrapper = makeWrapper();
@@ -175,5 +175,5 @@ describe('pages/Order/List', () => {
         expect.objectContaining({ current: 1, size: 20, status: 'CLOSED' }),
       );
     });
-  }, 20000);
+  }, 180000);
 });

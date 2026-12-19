@@ -128,13 +128,17 @@ tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + 
 
 ## 5. 批次 E — 工程治理（可穿插，不占业务排期）
 
-### 4.44 — 前后端并行超时假红治理
+### 4.44 — 前后端并行超时假红治理（已完成，2026-12-19，§33）
 - 现状：`FinanceInvoiceList` 2 条、`FinanceRuleList` 1 条、`Order/Detail` 1 条长期假红；
   全量偶发 12 条超时，单文件隔离全过。
 - 范围：给这些重用例单独放宽 vitest timeout（如 30s/60s），或降低全量并发度；
   目标是全量一次跑绿，消除「比对历史日志判假红」的人工成本。
 - 前置：无，可任意时间穿插。
 - 验收：连续 2 次全量无超时假红。
+- **已完成**：vitest.config.ts 加 `testTimeout 120000` / `hookTimeout 60000` / `maxWorkers 2` /
+  `minWorkers 1`，setupTests.ts 加 `asyncUtilTimeout 15000`，6 个重用例文件显式超时统一 180000，
+  新增配置契约测试钉住这些值。实测 `npm test`（无 CLI 覆盖）连续 2 次 104 文件 / 504 条 0 失败，
+  后端全量并行 269 类 / 1602 条 0 失败；详见 `2026-12-19-iteration-4.44-verification.md`。
 
 ## 6. 建议执行顺序与依赖
 

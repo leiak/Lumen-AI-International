@@ -201,7 +201,7 @@ describe('FinanceInvoiceList', () => {
       // emits.
       expect(financeInvoiceService.l1Approve).toHaveBeenCalledWith(1);
     });
-  }, 15000);
+  }, 180000);
 
   // Diagnostic helper — verifies the mock is wired up correctly so a
   // failure elsewhere in this file isn't blamed on the click handler.

@@ -168,7 +168,7 @@ describe('FinanceAdjustmentList — 商家异议', () => {
     // formatCurrency(-12, 'CNY') → "¥-12.00"
     expect(screen.getByText(/有异议/)).toBeInTheDocument();
     expect(screen.getByText(/-12\.00/)).toBeInTheDocument();
-  }, 15000);
+  }, 180000);
 
   it('disputeAmount 为 null 时不崩 —— 只质疑不主张金额是正常业务值', async () => {
     vi.mocked(financeAdjustmentService.listAdjustments).mockResolvedValue({
@@ -185,7 +185,7 @@ describe('FinanceAdjustmentList — 商家异议', () => {
     // 关键: 这一行渲染出来了, 说明 formatCurrency 没吃到 null。
     // (null 传进 formatCurrency 会抛 TypeError → 整页白屏)
     expect(screen.getByText(/有异议/)).toBeInTheDocument();
-  }, 15000);
+  }, 180000);
 
   it('只质疑不主张金额时表格**不得**显示金额 —— 不能显示 ¥0.00', async () => {
     vi.mocked(financeAdjustmentService.listAdjustments).mockResolvedValue({
@@ -205,7 +205,7 @@ describe('FinanceAdjustmentList — 商家异议', () => {
     // "0 是'既不认同也不主张' …… 只会让财务多一条没意义的审批单")。
     expect(screen.getByText(/^有异议$/)).toBeInTheDocument();
     expect(screen.queryByText(/¥0\.00/)).not.toBeInTheDocument();
-  }, 15000);
+  }, 180000);
 
   it('没有商家异议时显示「无」', async () => {
     vi.mocked(financeAdjustmentService.listAdjustments).mockResolvedValue({
@@ -220,7 +220,7 @@ describe('FinanceAdjustmentList — 商家异议', () => {
       expect(screen.getByText('ADJ-1-33')).toBeInTheDocument();
     });
     expect(screen.getByText('无')).toBeInTheDocument();
-  }, 15000);
+  }, 180000);
 
   it('抽屉里显示商家异议理由原文 / 主张金额 / 异议时间', async () => {
     vi.mocked(financeAdjustmentService.listAdjustments).mockResolvedValue({
@@ -254,7 +254,7 @@ describe('FinanceAdjustmentList — 商家异议', () => {
     expect(drawerRowText('异议时间')).toContain('2026-09-01 10:00:00');
     // 超时要放宽: ProTable 首次挂载 + antd Drawer 的进出场动画在 jsdom 里
     // 要 5 秒上下, 默认的 5000ms 会让这条用例随机红。
-  }, 20000);
+  }, 180000);
 
   it('抽屉里 disputeAmount 为 null 时显示「未主张金额 (仅质疑)」而不是崩', async () => {
     vi.mocked(financeAdjustmentService.listAdjustments).mockResolvedValue({
@@ -277,7 +277,7 @@ describe('FinanceAdjustmentList — 商家异议', () => {
     await waitFor(() => {
       expect(drawerRowText('商家主张金额')).toContain('未主张金额 (仅质疑)');
     });
-  }, 20000);
+  }, 180000);
 
   it('没有商家异议时抽屉里三项都显示「—」—— 不能是空白', async () => {
     vi.mocked(financeAdjustmentService.listAdjustments).mockResolvedValue({
@@ -304,7 +304,7 @@ describe('FinanceAdjustmentList — 商家异议', () => {
     });
     // 「没有」和「渲染坏了」在财务眼里必须分得开 —— 所以是 '—' 而不是空白。
     // 断言锚住**整行** (标签 + 值), 只锚尾部的写法挡不住 "¥-12.00 —" 这类值。
-  }, 20000);
+  }, 180000);
 
   it('筛选下拉不选时 disputed 必须是 undefined —— false 会让默认就变成过滤', async () => {
     vi.mocked(financeAdjustmentService.listAdjustments).mockResolvedValue({
@@ -327,7 +327,7 @@ describe('FinanceAdjustmentList — 商家异议', () => {
     for (const call of calls) {
       expect(call[0].disputed).toBeUndefined();
     }
-  }, 15000);
+  }, 180000);
 
   it('搜索区「有无异议」到后端参数的映射: true / false / 不选 三条路', () => {
     // 单独抽出来单测, 因为 ProTable 的搜索下拉在 jsdom 里落在折叠区

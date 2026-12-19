@@ -178,7 +178,7 @@ describe('pages/Order/Detail', () => {
     // antd 的 Button 会给两个汉字之间插空格 (autoInsertSpaceInButton),
     // 所以可访问名是「确 认」, 用正则匹配。
     expect(screen.getByRole('button', { name: /确\s*认/ })).toBeInTheDocument();
-  }, 20000);
+  }, 180000);
 
   it('allowedNextStates 不含 CONFIRMED → 不渲染「确认」按钮', async () => {
     vi.mocked(orderService.get).mockResolvedValue(
@@ -194,7 +194,7 @@ describe('pages/Order/Detail', () => {
     expect(screen.queryByRole('button', { name: /确\s*认/ })).toBeNull();
     // 但 allowedNextStates 里有的 PENDING_CONFIRM 对应的「提交」必须在。
     expect(screen.getByRole('button', { name: /提\s*交/ })).toBeInTheDocument();
-  }, 20000);
+  }, 180000);
 
   it('需要原因的动作弹原因框, 不需要原因的动作直接执行且不弹框', async () => {
     vi.mocked(orderService.get).mockResolvedValue(
@@ -225,7 +225,7 @@ describe('pages/Order/Detail', () => {
     expect(screen.getByText(/取\s*消\s*—\s*请填写原因/)).toBeInTheDocument();
     // 只弹了框, 还没调后端。
     expect(orderService.cancel).not.toHaveBeenCalled();
-  }, 20000);
+  }, 180000);
 
   it('渲染「含危险品」项与「流转记录」卡片', async () => {
     vi.mocked(orderService.get).mockResolvedValue(detail([]));
@@ -246,7 +246,7 @@ describe('pages/Order/Detail', () => {
     // 「流转记录」卡片 + 提交时间 (DateTimeColumn 格式化成 'YYYY-MM-DD HH:mm:ss')。
     expect(screen.getByText('流转记录')).toBeInTheDocument();
     expect(screen.getByText('2026-11-11 09:00:00')).toBeInTheDocument();
-  }, 20000);
+  }, 180000);
 
   it('九个动作逐个验: 退回/取消/作废/关闭归档弹原因框, 其余五个不弹', async () => {
     // 9 个目标状态全放开 + 9 个动作的权限全给 → 每个按钮都渲染出来。
@@ -332,7 +332,7 @@ describe('pages/Order/Detail', () => {
     expect(orderService.voidOrder).not.toHaveBeenCalled();
     expect(orderService.close).not.toHaveBeenCalled();
     expect(orderService.returnToDraft).not.toHaveBeenCalled();
-  }, 60000);
+  }, 180000);
 });
 
 describe('pages/Order/Detail 4.38 段/任务深链', () => {
@@ -387,7 +387,7 @@ describe('pages/Order/Detail 4.38 段/任务深链', () => {
     });
     fireEvent.click(screen.getAllByRole('button', { name: /查看转运任务/ })[0]);
     expect(await screen.findByText('任务列表落地')).toBeInTheDocument();
-  }, 60000);
+  }, 180000);
 
   it('缺权限时不渲染对应入口', async () => {
     renderDeepLink(['order:view'], 'CONFIRMED');
@@ -397,7 +397,7 @@ describe('pages/Order/Detail 4.38 段/任务深链', () => {
     });
     expect(screen.queryByRole('button', { name: /查看运输段/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /查看转运任务/ })).toBeNull();
-  }, 60000);
+  }, 180000);
 
   it('CANCELLED 单也渲染两入口（只读导航与状态无关）', async () => {
     renderDeepLink(['segment:view', 'handling:view'], 'CANCELLED');
@@ -407,5 +407,5 @@ describe('pages/Order/Detail 4.38 段/任务深链', () => {
     });
     expect(screen.getByRole('button', { name: /查看运输段/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /查看转运任务/ })).toBeInTheDocument();
-  }, 60000);
+  }, 180000);
 });
