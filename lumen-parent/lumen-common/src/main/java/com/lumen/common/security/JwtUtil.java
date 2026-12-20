@@ -125,6 +125,14 @@ public class JwtUtil {
         return Long.valueOf(v.toString());
     }
 
+    /** 4.48 供应商门户：{@code active_supplier_id} claim；非 supplier token 返回 null. */
+    public Long getActiveSupplierId(String token) {
+        Object v = parse(token).get("active_supplier_id");
+        if (v == null) return null;
+        if (v instanceof Number n) return n.longValue();
+        return Long.valueOf(v.toString());
+    }
+
     public long getAccessTtl() { return accessTtlSeconds; }
     public long getRefreshTtl() { return refreshTtlSeconds; }
 }

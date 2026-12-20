@@ -89,7 +89,8 @@ class OrderSchemaIT extends IntegrationBase {
                     + "16-255,16-265,16-266,16-267,16-268,16-271,16-272,16-273,16-275,17-172,17-178,17-179,17-188,17-189,17-195,17-197,"
                     + "17-198,17-208,17-214,17-215,17-218,17-222,17-226,17-228,17-233,17-240,17-242,17-243,17-247,17-249,17-252,17-254,"
                     + "17-257,17-260,17-261,17-266,17-268,17-269,17-272,17-274,17-278,17-279,17-280,17-285,17-286,17-289,17-290,17-291,"
-                    + "18-283,18-284,18-285,18-287,18-288,18-289";
+                    + "18-283,18-284,18-285,18-287,18-288,18-289,"
+                    + "19-296,19-297,19-298";
 
     /** V42 seed 的 15 条状态转换 (from>to@guard_expression), 按 sort_order 升序。 */
     private static final String EXPECTED_TRANSITIONS =
@@ -298,15 +299,15 @@ class OrderSchemaIT extends IntegrationBase {
         // 覆盖「谁碰了 V42..V49 新权限 (172..252)」+「谁碰了新角色 (8/9/10/15/16/17)」两个方向 ——
         // 只查其中一边会漏掉「新角色绑到旧权限」这种越权。
         //
-        // ⚠️ permission_id 的上界必须跟着最新迁移走 (V59 → 295)。上界停在 293 时, V59 的权限绑定会整段失守。
+        // ⚠️ permission_id 的上界必须跟着最新迁移走 (V60 → 298)。上界停在 295 时, V60 的权限绑定会整段失守。
         // ⚠️ 本快照超过 MySQL group_concat_max_len 默认 1024，必须先调大会话变量，否则比较串会被截断。
         jdbc.execute("SET SESSION group_concat_max_len = 10000");
         String bindings = jdbc.queryForObject(
                 "SELECT GROUP_CONCAT(CONCAT(role_id, '-', permission_id) ORDER BY role_id, permission_id SEPARATOR ',') "
                         + "FROM sys_role_permission "
-                        + "WHERE permission_id BETWEEN 172 AND 295 OR role_id IN (8, 9, 10, 15, 16, 17, 18)",
+                        + "WHERE permission_id BETWEEN 172 AND 298 OR role_id IN (8, 9, 10, 15, 16, 17, 18, 19)",
                 String.class);
-        assertThat(bindings).as("V42+V43+V46+V48+V49+V50+V51+V52+V53+V54+V56+V57+V59 的 sys_role_permission (role_id, permission_id) 集合")
+        assertThat(bindings).as("V42+V43+V46+V48+V49+V50+V51+V52+V53+V54+V56+V57+V59+V60 的 sys_role_permission (role_id, permission_id) 集合")
                 .isEqualTo(EXPECTED_BINDINGS);
 
         // SUPER_ADMIN 必须显式绑到 10 个 order:* 权限 —— 不绑 admin 登录后拿不到 order:*

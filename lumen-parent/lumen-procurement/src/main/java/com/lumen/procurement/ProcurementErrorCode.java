@@ -26,7 +26,8 @@ public enum ProcurementErrorCode implements ErrorCode {
     ORDER_NOT_FOUND(31016, "采购订单不存在", 404),
     ORDER_STATE_INVALID(31017, "采购订单状态不允许该操作", 409),
     RECEIVE_QTY_EXCEEDED(31018, "收货数量超出订单数量", 400),
-    QUALITY_STATUS_INVALID(31019, "质量状态无效", 400);
+    QUALITY_STATUS_INVALID(31019, "质量状态无效", 400),
+    SUPPLIER_PORTAL_FORBIDDEN(31020, "无权访问该供应商数据", 404);
 
     private final int code;
     private final String message;

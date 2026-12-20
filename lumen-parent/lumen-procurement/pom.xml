@@ -24,6 +24,12 @@
             <groupId>com.lumen</groupId>
             <artifactId>lumen-extension</artifactId>
         </dependency>
+        <!-- 4.48 供应商门户：复用 finance 的应付只读 service -->
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-finance</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <dependency>
             <groupId>com.lumen</groupId>
             <artifactId>lumen-numbering</artifactId>

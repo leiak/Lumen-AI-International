@@ -120,9 +120,16 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
      * an admin surface and requires {@code aud=admin}.
      */
     private void enforceAudienceRoute(String path, String audience) {
+        // 4.48 供应商门户：supplier token 只能访问 /api/auth/supplier/** 与 /api/supplier/**。
+        // 必须排在 isApiPath 分支之前，否则会被当成 admin 面拒绝。
+        boolean isSupplierPath = path.startsWith("/api/auth/supplier") || path.startsWith("/api/supplier/");
         boolean isPortalPath = path.startsWith("/api/auth/portal") || path.startsWith("/api/customer/");
         boolean isApiPath = path.startsWith("/api/");
-        if (isPortalPath) {
+        if (isSupplierPath) {
+            if (!"supplier".equals(audience)) {
+                throw new AuthException(ERR_AUDIENCE_MISMATCH, "需要 supplier token (aud=supplier)");
+            }
+        } else if (isPortalPath) {
             if (!"portal".equals(audience)) {
                 throw new AuthException(ERR_AUDIENCE_MISMATCH, "需要 portal token (aud=portal)");
             }

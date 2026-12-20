@@ -48,7 +48,8 @@ public class SecurityConfig {
      */
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http,
-                                           @Qualifier("customerContextFilter") Filter customerContextFilter) throws Exception {
+                                           @Qualifier("customerContextFilter") Filter customerContextFilter,
+                                           @Qualifier("supplierContextFilter") org.springframework.beans.factory.ObjectProvider<Filter> supplierFilter) throws Exception {
         http
             .csrf(c -> c.disable())
             .cors(c -> {})
@@ -60,6 +61,9 @@ public class SecurityConfig {
                                  // (userId comes from request body, not from a Bearer token).
                                  // Mirror /login + /refresh permit semantics.
                                  "/api/auth/portal/select-customer",
+                                 // 4.48 供应商门户认证入口 (与 portal 同语义: 登录/刷新/选择供应商无 Bearer)
+                                 "/api/auth/supplier/login", "/api/auth/supplier/refresh",
+                                 "/api/auth/supplier/select-supplier",
                                  "/api/v1/health", "/v3/api-docs/**", "/swagger-ui/**",
                                  "/swagger-ui.html", "/actuator/health").permitAll()
                 .anyRequest().authenticated())
@@ -68,6 +72,12 @@ public class SecurityConfig {
                 .accessDeniedHandler((req, res, e) -> writeJson(res, 403, R.fail(CommonErrorCode.FORBIDDEN.getCode(), "无权限"))))
             .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
             .addFilterAfter(customerContextFilter, JwtAuthenticationFilter.class);
+        // 4.48 supplierContextFilter 由 lumen-procurement 定义；用带 qualifier 的 ObjectProvider
+        // 可选取，避免不含 procurement 的测试上下文 (如 lumen-wms) 因缺 bean 启动失败。
+        Filter supplier = supplierFilter.getIfAvailable(() -> null);
+        if (supplier != null) {
+            http.addFilterAfter(supplier, JwtAuthenticationFilter.class);
+        }
         return http.build();
     }
 
