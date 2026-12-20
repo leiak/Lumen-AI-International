@@ -170,6 +170,16 @@ tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + 
 - 验收：T1 单测 4 条 + 6 类 IT 16 条全绿；后端全量 275 类 / 1625 条 0 失败（bootstrap 331）；
   admin-web 全量 106 文件 / 520 条 0 失败；详见 `2026-12-19-iteration-4.47-verification.md`。
 
+### 4.48 — 轻量只读供应商门户（已完成，2026-12-20，§37）
+- 用户「导出暂停、继续做其它业务」，从候选中选定「轻量只读门户」。
+- 后端：V60 建 `t_supplier_user_link` + supplier 角色(19) + 权限 296/297/298 + 绑定 619..621；
+  JWT `aud=supplier` 路由 + `active_supplier_id` claim + SupplierContext 链；认证服务 + 5 只读端点
+  （合同/订单/应付，supplierId 从上下文强制取，详情越权 404）。零写操作、零新业务表。
+- 前端：新建 lumen-supplier-web 轻量工程（登录/多供应商选择 + 合同/订单/应付三只读列表）。
+- 验收：T1 单测 14 条 + IT 16 条全绿；后端空库全量 279 类 / 1645 条 0 失败（bootstrap 337）；
+  admin-web 520 条、supplier-web 7 条全绿；customer-web 27 条超时假红（9 文件隔离复验全绿）。
+  详见 `2026-12-19-iteration-4.48-verification.md`。
+
 ## 6. 建议执行顺序与依赖
 
 ```
