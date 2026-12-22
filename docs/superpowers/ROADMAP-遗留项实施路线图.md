@@ -184,6 +184,16 @@ tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + 
   admin-web 520 条、supplier-web 7 条全绿；customer-web 27 条超时假红（9 文件隔离复验全绿）。
   详见 `2026-12-19-iteration-4.48-verification.md`。
 
+### 4.49 — customer-web 超时假红治理（已完成，2026-12-22，§39）
+- 用户「先做 customer-web 超时假红治理」。4.44 只治理了 admin-web，4.48 三前端并行全量中
+  customer-web 27 条 5s 超时假红（9 文件隔离复验全绿，非回归）。
+- 交付：`vite.config.ts` 加 testTimeout 120000 / hookTimeout 60000 / teardownTimeout 30000 /
+  maxWorkers 2 / minWorkers 1；`test-setup.ts` 加 `configure({ asyncUtilTimeout: 15000 })`；
+  8 个重用例文件 51 处显式超时 → 180000；新增配置契约测试（3 条）防回退。零业务代码改动。
+- 验收：`npm test` 连续 2 次全量均 **33 文件 / 223 条 0 失败**（第一次与后端并行负载复现 4.48 场景）；
+  后端全量 279 类 / 1645 条 0 失败（零后端改动）。治理前需人工比对基线 + 9 文件隔离复验，
+  治理后直接跑绿。详见 `2026-12-22-iteration-4.49-verification.md`。
+
 ## 6. 建议执行顺序与依赖
 
 ```
