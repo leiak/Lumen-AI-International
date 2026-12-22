@@ -159,7 +159,7 @@ describe('FreightOrder 下单页', () => {
     expect(payload.tradeDirection).toBe('EXPORT');
     expect(payload.incoterms).toBe('FOB');
     expect(payload.serviceType).toBe('D2D');
-  }, 90000);
+  }, 180000);
 
   it('提交失败时显示后端给的真实原因, 而不是一句「下单失败」', async () => {
     // 后端 400_106 (ENUM_VALUE_INVALID) —— 兜底文案「下单失败, 请稍后重试」
@@ -189,7 +189,7 @@ describe('FreightOrder 下单页', () => {
         'feeType 取值非法: FREIGHT_X (合法取值: OCEAN_FREIGHT / AIR_FREIGHT / BAF / THC / DOC_FEE / CUSTOMS / DELIVERY / OTHER)'
       )
     ).toBeInTheDocument();
-  }, 90000);
+  }, 180000);
 
   it('一行货物明细都不加就提交 → 不发请求, 并提示至少加一行货物明细', async () => {
     renderCreate();
@@ -203,7 +203,7 @@ describe('FreightOrder 下单页', () => {
       expect(screen.getByText('请至少添加一行货物明细')).toBeInTheDocument();
     });
     expect(mockCreate).not.toHaveBeenCalled();
-  }, 90000);
+  }, 180000);
 
   it('加了货物明细但没加服务项就提交 → 不发请求, 并提示至少加一行服务项', async () => {
     renderCreate();
@@ -217,7 +217,7 @@ describe('FreightOrder 下单页', () => {
       expect(screen.getByText('请至少添加一行服务项')).toBeInTheDocument();
     });
     expect(mockCreate).not.toHaveBeenCalled();
-  }, 90000);
+  }, 180000);
 
   it('货物明细与服务项各加一行后提交 → payload 里 cargo / serviceItems 都非空', async () => {
     renderCreate();
@@ -235,7 +235,7 @@ describe('FreightOrder 下单页', () => {
     expect(payload.cargo[0].cargoNameCn).toBe('锂电池');
     expect(payload.serviceItems).toHaveLength(1);
     expect(payload.serviceItems[0].feeName).toBe('海运费');
-  }, 90000);
+  }, 180000);
 
   it('勾了危险品但没填 UN 编号 → 不发请求, 并提示「危险品必须填 UN 编号」', async () => {
     renderCreate();
@@ -252,7 +252,7 @@ describe('FreightOrder 下单页', () => {
       expect(screen.getByText('危险品必须填 UN 编号')).toBeInTheDocument();
     }, { timeout: 30000 });
     expect(mockCreate).not.toHaveBeenCalled();
-  }, 90000);
+  }, 180000);
 
   it('勾了危险品并填了 UN 编号与类别 → payload 带 isDangerous / unNo / dangerClass', async () => {
     renderCreate();
@@ -286,7 +286,7 @@ describe('FreightOrder 下单页', () => {
     // 后端 `CargoRequest.unNo` 只有 `@Size(max = 16)`, 不校验格式)。
     expect(payload.cargo[0].unNo).toBe('UN3480');
     expect(payload.cargo[0].dangerClass).toBe('9');
-  }, 90000);
+  }, 180000);
 
   it('勾了危险品填了 UN 编号 → 又取消勾选 → payload 不带 UN 编号 / 类别', async () => {
     renderCreate();
@@ -323,7 +323,7 @@ describe('FreightOrder 下单页', () => {
     // 「`is_dangerous = 0` 但 `un_no = 'UN3480'`」的自相矛盾的行。
     expect(payload.cargo[0].unNo).toBeNull();
     expect(payload.cargo[0].dangerClass).toBeNull();
-  }, 90000);
+  }, 180000);
 
   it('服务项的 feeType / calcBasis 取自受控词表并随 payload 提交', async () => {
     renderCreate();
@@ -341,7 +341,7 @@ describe('FreightOrder 下单页', () => {
     expect(payload.serviceItems[0].feeType).toBe('OCEAN_FREIGHT');
     expect(payload.serviceItems[0].calcBasis).toBe('PER_SHIPMENT');
     expect(payload.serviceItems[0].feeName).toBe('海运费');
-  }, 90000);
+  }, 180000);
 
   it('受控下拉的取值与后端 OrderConstants 的受控词表全集一致', () => {
     // 业务类型 —— OrderConstants.BUSINESS_TYPES

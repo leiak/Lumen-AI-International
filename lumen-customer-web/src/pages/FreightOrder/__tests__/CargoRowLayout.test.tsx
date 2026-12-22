@@ -121,5 +121,5 @@ describe('货物明细行的对齐结构', () => {
     expect(delLabel.textContent?.trim()).toBe(''); // 不露字
     expect(delLabel.innerHTML).toContain('aria-hidden="true"');
     expect(delLabel.innerHTML).toContain('visibility: hidden');
-  }, 90000);
+  }, 180000);
 });

@@ -99,7 +99,7 @@ describe('FreightOrder 详情页', () => {
     expect(screen.getByRole('button', { name: '确认委托' })).toBeInTheDocument();
     // allowedNextStates 只有 CONFIRMED —— 不该出现取消按钮。
     expect(screen.queryByRole('button', { name: '取消委托' })).toBeNull();
-  }, 30000);
+  }, 180000);
 
   it('allowedNextStates 不含 CONFIRMED 时不渲染「确认委托」按钮', async () => {
     mockDetail.mockResolvedValue(makeDetail(['CANCELLED']));
@@ -111,7 +111,7 @@ describe('FreightOrder 详情页', () => {
     });
     expect(screen.queryByRole('button', { name: '确认委托' })).toBeNull();
     expect(screen.getByRole('button', { name: '取消委托' })).toBeInTheDocument();
-  }, 30000);
+  }, 180000);
 
   it('allowedNextStates 含 CANCELLED 时渲染「取消委托」按钮', async () => {
     mockDetail.mockResolvedValue(makeDetail(['CANCELLED']));
@@ -122,7 +122,7 @@ describe('FreightOrder 详情页', () => {
       expect(screen.getByText('FO-2026-0001')).toBeInTheDocument();
     });
     expect(screen.getByRole('button', { name: '取消委托' })).toBeInTheDocument();
-  }, 30000);
+  }, 180000);
 
   it('点「确认委托」调用 confirm 端点, 并带上当前委托单 id', async () => {
     mockDetail.mockResolvedValue(makeDetail(['CONFIRMED']));
@@ -138,7 +138,7 @@ describe('FreightOrder 详情页', () => {
     await waitFor(() => {
       expect(mockConfirm).toHaveBeenCalledWith(123);
     });
-  }, 30000);
+  }, 180000);
 
   it('取消原因不足 5 个字时不发取消请求, 并给出错误提示', async () => {
     mockDetail.mockResolvedValue(makeDetail(['CANCELLED']));
@@ -167,7 +167,7 @@ describe('FreightOrder 详情页', () => {
       expect(screen.getByText('取消原因至少 5 个字')).toBeInTheDocument();
     });
     expect(mockCancel).not.toHaveBeenCalled();
-  }, 30000);
+  }, 180000);
 
   /**
    * 4.7 / 4.8 — 「编辑」按钮的显隐由**后端返回的 `editable`** 决定, 不是前端自己判状态。
@@ -185,7 +185,7 @@ describe('FreightOrder 详情页', () => {
       expect(screen.getByText('FO-2026-0001')).toBeInTheDocument();
     });
     expect(buttonByText('编辑')).not.toBeNull();
-  }, 30000);
+  }, 180000);
 
   it('editable 缺省 (老后端没给这个字段) 时不渲染「编辑」按钮', async () => {
     mockDetail.mockResolvedValue(makeDetail(['CANCELLED']));
@@ -196,7 +196,7 @@ describe('FreightOrder 详情页', () => {
       expect(screen.getByText('FO-2026-0001')).toBeInTheDocument();
     });
     expect(buttonByText('编辑')).toBeNull();
-  }, 30000);
+  }, 180000);
 
   /**
    * 4.8 — 「我方代建」的单: **不渲染编辑按钮** + **渲染提示文案**。
@@ -219,7 +219,7 @@ describe('FreightOrder 详情页', () => {
     });
     expect(buttonByText('编辑')).toBeNull();
     expect(screen.getByText('本委托单由我方代建，如需修改请联系客服')).toBeInTheDocument();
-  }, 30000);
+  }, 180000);
 
   /**
    * 门户自建的单 (或老后端没给 createdChannel) ⇒ **不渲染**提示 ——
@@ -234,7 +234,7 @@ describe('FreightOrder 详情页', () => {
       expect(screen.getByText('FO-2026-0001')).toBeInTheDocument();
     });
     expect(screen.queryByText('本委托单由我方代建，如需修改请联系客服')).toBeNull();
-  }, 30000);
+  }, 180000);
 
   /**
    * 4.8 — 门户自建但**状态不允许** (editable=false 且 createdChannel=PORTAL) ⇒
@@ -258,7 +258,7 @@ describe('FreightOrder 详情页', () => {
       expect(screen.getByText('FO-2026-0001')).toBeInTheDocument();
     });
     expect(screen.queryByText('本委托单由我方代建，如需修改请联系客服')).toBeNull();
-  }, 30000);
+  }, 180000);
 
   /**
    * 4.7 Task 7 —— 货物明细表的**危险品列**。
@@ -287,7 +287,7 @@ describe('FreightOrder 详情页', () => {
     });
     expect(screen.getByText('-')).toBeInTheDocument();
     expect(screen.queryByText('已申报危险品')).toBeNull();
-  }, 30000);
+  }, 180000);
 
   it('货物明细里是危险品但 UN 编号与类别都空 → 渲染兜底文案「已申报危险品」', async () => {
     mockDetail.mockResolvedValue(
@@ -308,7 +308,7 @@ describe('FreightOrder 详情页', () => {
       expect(screen.getByText('FO-2026-0001')).toBeInTheDocument();
     });
     expect(screen.getByText('已申报危险品')).toBeInTheDocument();
-  }, 30000);
+  }, 180000);
 
   it('货物明细里是危险品且填了 UN 编号与类别 → 原样展示, 不补 "UN " 前缀', async () => {
     mockDetail.mockResolvedValue(
@@ -330,7 +330,7 @@ describe('FreightOrder 详情页', () => {
     });
     // 原样展示 —— 补前缀会渲染成 `UN UN3480`
     expect(screen.getByText('UN3480 · 9')).toBeInTheDocument();
-  }, 30000);
+  }, 180000);
 
   it('危险品列只认 1 —— isDangerous 是非法值 2 时不当成「是危险品」', async () => {
     mockDetail.mockResolvedValue(
@@ -353,5 +353,5 @@ describe('FreightOrder 详情页', () => {
     // 2 不是 1 → 不是危险品 → 渲染 '-', 不能把 UN 编号露出来
     expect(screen.getByText('-')).toBeInTheDocument();
     expect(screen.queryByText('UN3480 · 9')).toBeNull();
-  }, 30000);
+  }, 180000);
 });

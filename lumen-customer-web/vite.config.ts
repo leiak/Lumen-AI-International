@@ -10,5 +10,11 @@ export default defineConfig({
     globals: true,
     environment: 'jsdom',
     setupFiles: './src/test-setup.ts',
+    // 4.49 超时治理（仿 4.44 admin-web）：全量不再靠人工比对基线判假红。
+    testTimeout: 120000,
+    hookTimeout: 60000,
+    teardownTimeout: 30000,
+    maxWorkers: 2,
+    minWorkers: 1,
   },
 });

@@ -1,6 +1,10 @@
 import '@testing-library/jest-dom';
 import { afterEach } from 'vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
+
+// 4.49 超时治理：waitFor/findBy* 默认 1s 在并行负载下先抛 TestingLibraryElementError，
+// 放宽到 15s 与全局 testTimeout 配套（与 4.44 admin-web 同款）。
+configure({ asyncUtilTimeout: 15000 });
 
 /**
  * 4.5A.4-T4.4 — Vitest global setup.

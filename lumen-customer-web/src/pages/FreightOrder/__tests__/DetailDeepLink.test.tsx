@@ -83,7 +83,7 @@ describe('FreightOrder 详情深链', () => {
     });
     expect(buttonByText('查看运输段')).not.toBeNull();
     expect(buttonByText('查看转运任务')).not.toBeNull();
-  }, 30000);
+  }, 180000);
 
   it('点「查看运输段」导航到 /segments?orderId=123', async () => {
     mockDetail.mockResolvedValue(makeDetail('CONFIRMED'));
@@ -96,7 +96,7 @@ describe('FreightOrder 详情深链', () => {
     fireEvent.click(buttonByText('查看运输段')!);
 
     expect(navigateMock).toHaveBeenCalledWith('/segments?orderId=123');
-  }, 30000);
+  }, 180000);
 
   it('点「查看转运任务」导航到 /handling?orderId=123', async () => {
     mockDetail.mockResolvedValue(makeDetail('CONFIRMED'));
@@ -109,7 +109,7 @@ describe('FreightOrder 详情深链', () => {
     fireEvent.click(buttonByText('查看转运任务')!);
 
     expect(navigateMock).toHaveBeenCalledWith('/handling?orderId=123');
-  }, 30000);
+  }, 180000);
 
   it('CANCELLED 单同样渲染两个入口（只读导航无状态守卫）', async () => {
     mockDetail.mockResolvedValue(makeDetail('CANCELLED'));
@@ -121,5 +121,5 @@ describe('FreightOrder 详情深链', () => {
     });
     expect(buttonByText('查看运输段')).not.toBeNull();
     expect(buttonByText('查看转运任务')).not.toBeNull();
-  }, 30000);
+  }, 180000);
 });

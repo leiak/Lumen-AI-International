@@ -133,7 +133,7 @@ describe('FreightOrder 编辑页', () => {
     expect(screen.getByDisplayValue('上海')).toBeInTheDocument();
     expect(screen.getByDisplayValue('洛杉矶')).toBeInTheDocument();
     expect(screen.getByDisplayValue('海运费')).toBeInTheDocument();
-  }, 90000);
+  }, 180000);
 
   it('提交调 update(id, payload), 且明细行不带 id', async () => {
     mockDetail.mockResolvedValue(makeDetail(true));
@@ -156,7 +156,7 @@ describe('FreightOrder 编辑页', () => {
     // 明细行的 id 不能提交 —— 请求侧没有 id 这个字段
     expect('id' in payload.cargo[0]).toBe(false);
     expect(payload.cargo[0].cargoNameCn).toBe('陶瓷杯');
-  }, 90000);
+  }, 180000);
 
   it('编辑提交时保留表单没暴露的字段 —— 不能把管理端填的货物信息悄悄抹掉', async () => {
     mockDetail.mockResolvedValue(makeDetail(true));
@@ -178,7 +178,7 @@ describe('FreightOrder 编辑页', () => {
     expect(payload.cargo[0].cargoValue).toBe(50000);
     // id 仍然不能提交 (请求侧没这个字段)
     expect('id' in payload.cargo[0]).toBe(false);
-  }, 90000);
+  }, 180000);
 
   it('后端说 editable=false 时不渲染编辑表单', async () => {
     mockDetail.mockResolvedValue(makeDetail(false));
@@ -190,7 +190,7 @@ describe('FreightOrder 编辑页', () => {
     });
     // 表单没渲染出来 —— 品名输入框不存在
     expect(screen.queryByDisplayValue('陶瓷杯')).toBeNull();
-  }, 90000);
+  }, 180000);
 
   it('详情加载失败 → 只显示错误, 不渲染表单 —— 不能让人在空表单上提交出破坏性的 PUT', async () => {
     mockDetail.mockRejectedValue(new Error('boom'));
@@ -215,7 +215,7 @@ describe('FreightOrder 编辑页', () => {
     fireEvent.click(buttonByText('返回列表'));
     // 点完确实跳到了列表页 (renderEdit 配了 /freight-orders 占位路由)
     expect(await screen.findByText('委托单列表')).toBeInTheDocument();
-  }, 90000);
+  }, 180000);
 
   it('路由参数不是数字 → 回列表, 不能拿 NaN 去请求后端', async () => {
     mockDetail.mockResolvedValue(makeDetail(true));
@@ -228,7 +228,7 @@ describe('FreightOrder 编辑页', () => {
     // NaN 一次都不该发出去 (后端会收到 /customer/freight-order/NaN)
     expect(mockDetail).not.toHaveBeenCalled();
     expect(mockUpdate).not.toHaveBeenCalled();
-  }, 90000);
+  }, 180000);
 
   it('响应侧的 Integer 布尔字段提交时转成 Boolean (1 → true)', async () => {
     mockDetail.mockResolvedValue(makeDetail(true, 1));
@@ -250,7 +250,7 @@ describe('FreightOrder 编辑页', () => {
     // 转换并不是我们以为的 0/1 语义)。
     expect(payload.cargo[0].isStackable).toBe(true);
     expect(payload.serviceItems[0].isMandatory).toBe(true);
-  }, 90000);
+  }, 180000);
 
   it('响应侧的 Integer 布尔字段提交时转成 Boolean (0 → false)', async () => {
     mockDetail.mockResolvedValue(makeDetail(true, 0));
@@ -268,7 +268,7 @@ describe('FreightOrder 编辑页', () => {
     });
     const payload = mockUpdate.mock.calls[0][1];
     expect(payload.cargo[0].isStackable).toBe(false);
-  }, 90000);
+  }, 180000);
 
   it('响应侧出现非法的布尔值 2 → 提交 null, 不能悄悄当成 true', async () => {
     mockDetail.mockResolvedValue(makeDetail(true, 2));
@@ -289,7 +289,7 @@ describe('FreightOrder 编辑页', () => {
     // (猜错就是替客户改了货)。后端 replaceChildren 写库时会把 null 归一成 1
     // (`OrderServiceImpl`: `r.isStackable() == null ? 1 : ...`)。
     expect(payload.cargo[0].isStackable).toBeNull();
-  }, 90000);
+  }, 180000);
 
   /**
    * 4.7 Task 7 —— **危险品申报的回填路径**。
@@ -323,7 +323,7 @@ describe('FreightOrder 编辑页', () => {
     expect(payload.cargo[0].isDangerous).toBe(true);
     expect(payload.cargo[0].unNo).toBe('UN3480');
     expect(payload.cargo[0].dangerClass).toBe('9');
-  }, 90000);
+  }, 180000);
 
   it('提交失败时显示后端给的真实原因, 而不是一句「更新失败」', async () => {
     mockDetail.mockResolvedValue(makeDetail(true));
@@ -343,5 +343,5 @@ describe('FreightOrder 编辑页', () => {
 
     // 后端的话要原样显示 —— 客户才知道该刷新还是该联系销售。
     expect(await screen.findByText('当前状态 DRAFT 不可自助编辑')).toBeInTheDocument();
-  }, 90000);
+  }, 180000);
 });

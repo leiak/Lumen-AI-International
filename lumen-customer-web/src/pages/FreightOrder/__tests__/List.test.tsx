@@ -129,7 +129,7 @@ describe('FreightOrder 列表页', () => {
     await waitFor(() => {
       expect(screen.getAllByText('暂无数据').length).toBeGreaterThanOrEqual(1);
     });
-  }, 90000);
+  }, 180000);
 
   it('渲染委托单号与状态标签文案', async () => {
     mockList.mockResolvedValue({
@@ -148,7 +148,7 @@ describe('FreightOrder 列表页', () => {
     // 状态标签走 FreightOrderStatusTag —— 文案来自 zhCN.freightOrder.status。
     expect(screen.getByText('待确认')).toBeInTheDocument();
     expect(screen.getByText('已确认')).toBeInTheDocument();
-  }, 90000);
+  }, 180000);
 
   it('按状态过滤时带上 status / current / size 三个查询参数', async () => {
     mockList.mockResolvedValue({
@@ -172,7 +172,7 @@ describe('FreightOrder 列表页', () => {
         size: 20,
       });
     });
-  }, 90000);
+  }, 180000);
 
   /**
    * 4.7 — 门户端支持按单号检索 (后端 `orderNo` 走 **LIKE 模糊匹配**)。
@@ -205,7 +205,7 @@ describe('FreightOrder 列表页', () => {
         size: 20,
       });
     });
-  }, 90000);
+  }, 180000);
 
   /**
    * 4.7 — 单号输入框**只填空格**时, 请求里**不能带** orderNo。
@@ -262,7 +262,7 @@ describe('FreightOrder 列表页', () => {
       .filter(([, v]) => v !== undefined)
       .map(([k]) => k);
     expect(sentKeys).not.toContain('orderNo');
-  }, 90000);
+  }, 180000);
 
   /**
    * 筛选变了 → 必须回到第 1 页。
@@ -299,7 +299,7 @@ describe('FreightOrder 列表页', () => {
         size: 20,
       });
     });
-  }, 90000);
+  }, 180000);
 
   /**
    * 请求失败**不能**被静默吞掉 —— 商家要看到「加载失败」和重试入口,
@@ -318,7 +318,7 @@ describe('FreightOrder 列表页', () => {
     expect(screen.queryByText('暂无数据')).toBeNull();
     // 有重试入口 —— 商家能原地重试, 不用刷新浏览器。
     expect(screen.getByRole('button', { name: /重\s*试/ })).toBeInTheDocument();
-  }, 90000);
+  }, 180000);
 
   it('点「重试」→ 重新请求, 成功后错误提示消失', async () => {
     mockList.mockRejectedValueOnce(new Error('boom'));
@@ -339,5 +339,5 @@ describe('FreightOrder 列表页', () => {
       expect(screen.getByText('FO-2026-0001')).toBeInTheDocument();
     });
     expect(screen.queryByText('加载失败, 请稍后重试')).toBeNull();
-  }, 90000);
+  }, 180000);
 });

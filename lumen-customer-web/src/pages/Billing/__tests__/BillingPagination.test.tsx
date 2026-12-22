@@ -162,7 +162,7 @@ describe('商家门户列表分页', () => {
     await waitFor(() => expect(mockRecons).toHaveBeenLastCalledWith(undefined, 1, 50));
     // 超时放宽 —— 这一条要走完整的 antd 下拉交互 (打开 + 选中),
     // jsdom + antd 一次 userEvent.click 要 1 秒以上, 默认 5 秒不够。
-  }, 30000);
+  }, 180000);
 
   it('ReconList: 翻页失败 → 显示错误提示且表格里没有上一页的数据', async () => {
     mockRecons.mockResolvedValueOnce({ records: [RECON_ROW], total: 40, page: 1, size: 20 });
