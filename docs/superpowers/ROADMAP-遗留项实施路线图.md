@@ -204,6 +204,17 @@ tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + 
   **283 类 / 1662 条 0 失败**（bootstrap 342）；admin-web 108 / 533、customer-web 33 / 223、
   supplier-web 2 / 7 全 0 失败。详见 `2026-12-23-iteration-4.50-verification.md`。
 
+### 4.51 — 采购合同电子签与版本化（已完成，2026-12-23，§41）
+- 用户「继续推进业务」，从 4.20 最后 2 项遗留中选定合同电子签与版本化，补上
+  「双签凭据 + 合同变更历史 + 转单守卫」闭环。
+- 后端：V62 建 t_contract_version / t_contract_signature + CONTRACT_VERSION 7 态 +
+  权限 301/302 + 绑定 626..629；10 端点 + 4 事件键 + 错误码 31026–31030；
+  SHA-256 签署摘要防错版，PR→PO 转单仅对版本化合同强制 ACTIVE 且双签（存量零回归）。
+- 前端：contractVersionService.ts + ContractVersionList.tsx + /procurement/contract-versions 路由/菜单/i18n。
+- 验收：T1 单测 28 + IT 20、前端 13 条全绿，tsc 0 / build 成功；后端空库全量
+  **287 类 / 1675 条 0 失败**（bootstrap 347）；admin-web 110 / 546、customer-web 33 / 223、
+  supplier-web 2 / 7 全 0 失败。详见 `2026-12-23-iteration-4.51-verification.md`。
+
 ## 6. 建议执行顺序与依赖
 
 ```
