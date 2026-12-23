@@ -132,6 +132,7 @@ export default function BasicLayout() {
             { path: '/procurement/requests', name: t('menu.procurement.requests'), perm: 'purchase:view' },
             { path: '/procurement/orders', name: t('menu.procurement.orders'), perm: 'purchase:view' },
             { path: '/procurement/quality-claims', name: t('menu.procurement.qualityClaims'), perm: 'purchase:quality_claim:view' },
+            { path: '/procurement/contract-versions', name: t('menu.procurement.contractVersions'), perm: 'purchase:contract_version:view' },
           ],
         },
         // ---------------------------------------------------------------
