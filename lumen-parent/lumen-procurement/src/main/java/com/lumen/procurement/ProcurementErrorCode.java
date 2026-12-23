@@ -27,7 +27,12 @@ public enum ProcurementErrorCode implements ErrorCode {
     ORDER_STATE_INVALID(31017, "采购订单状态不允许该操作", 409),
     RECEIVE_QTY_EXCEEDED(31018, "收货数量超出订单数量", 400),
     QUALITY_STATUS_INVALID(31019, "质量状态无效", 400),
-    SUPPLIER_PORTAL_FORBIDDEN(31020, "无权访问该供应商数据", 404);
+    SUPPLIER_PORTAL_FORBIDDEN(31020, "无权访问该供应商数据", 404),
+    QUALITY_CLAIM_NOT_FOUND(31021, "质量扣款单不存在", 404),
+    QUALITY_CLAIM_NOT_ELIGIBLE(31022, "质检合格的明细行不可发起质量扣款", 400),
+    QUALITY_CLAIM_STATE_INVALID(31023, "质量扣款单当前状态不允许该操作", 409),
+    QUALITY_CLAIM_PENALTY_INVALID(31024, "扣款比例须在 (0, 1] 之间", 400),
+    QUALITY_CLAIM_SETTLE_FAILED(31025, "质量扣款结算失败", 409);
 
     private final int code;
     private final String message;

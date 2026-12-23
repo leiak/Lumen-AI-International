@@ -27,6 +27,12 @@ public abstract class ProcurementEvent extends DomainEvent {
     public static final String PO_CLOSED = "po.closed";
     // 需求预测建议（4.47）
     public static final String PU_DEMAND_SUGGESTED = "pu.demandSuggested";
+    // 质量扣款（4.50）
+    public static final String PU_QUALITY_CLAIM_CREATED = "pu.qualityClaimCreated";
+    public static final String PU_QUALITY_CLAIM_SUBMITTED = "pu.qualityClaimSubmitted";
+    public static final String PU_QUALITY_CLAIM_APPROVED = "pu.qualityClaimApproved";
+    public static final String PU_QUALITY_CLAIM_REJECTED = "pu.qualityClaimRejected";
+    public static final String PU_QUALITY_CLAIM_SETTLED = "pu.qualityClaimSettled";
 
     private final Long tenantId;
     private final Long aggregateId;
@@ -66,6 +72,11 @@ public abstract class ProcurementEvent extends DomainEvent {
             case PO_CLOSED -> new OrderClosed(tenantId, aggregateId, type, status, amount, reason);
             case PU_DEMAND_SUGGESTED -> throw new ProcurementException(ProcurementErrorCode.PARAM_INVALID,
                     "pu.demandSuggested 请用 DemandSuggested 构造器（携带建议明细）");
+            case PU_QUALITY_CLAIM_CREATED -> new QualityClaimCreated(tenantId, aggregateId, type, status, amount, reason);
+            case PU_QUALITY_CLAIM_SUBMITTED -> new QualityClaimSubmitted(tenantId, aggregateId, type, status, amount, reason);
+            case PU_QUALITY_CLAIM_APPROVED -> new QualityClaimApproved(tenantId, aggregateId, type, status, amount, reason);
+            case PU_QUALITY_CLAIM_REJECTED -> new QualityClaimRejected(tenantId, aggregateId, type, status, amount, reason);
+            case PU_QUALITY_CLAIM_SETTLED -> new QualityClaimSettled(tenantId, aggregateId, type, status, amount, reason);
             default -> throw new ProcurementException(ProcurementErrorCode.PARAM_INVALID,
                     "未知事件类型: " + eventType);
         };
@@ -77,6 +88,11 @@ public abstract class ProcurementEvent extends DomainEvent {
                 || PO_PARTIAL.equals(eventType) || PO_RECEIVED.equals(eventType)
                 || PO_CLOSED.equals(eventType)) {
             return "PURCHASE_ORDER";
+        }
+        if (PU_QUALITY_CLAIM_CREATED.equals(eventType) || PU_QUALITY_CLAIM_SUBMITTED.equals(eventType)
+                || PU_QUALITY_CLAIM_APPROVED.equals(eventType) || PU_QUALITY_CLAIM_REJECTED.equals(eventType)
+                || PU_QUALITY_CLAIM_SETTLED.equals(eventType)) {
+            return "QUALITY_CLAIM";
         }
         return "PURCHASE_REQUEST";
     }
@@ -174,6 +190,38 @@ public abstract class ProcurementEvent extends DomainEvent {
             super(t, a, at, s, am, r);
         }
         @Override public String eventType() { return PO_CLOSED; }
+    }
+
+    // ---------------------------- 质量扣款（4.50） ----------------------------
+    public static class QualityClaimCreated extends Common {
+        @JsonCreator public QualityClaimCreated(@JsonProperty("tenantId") Long t, @JsonProperty("aggregateId") Long a,
+                @JsonProperty("aggregateType") String at, @JsonProperty("status") String s,
+                @JsonProperty("amount") BigDecimal am, @JsonProperty("reason") String r) { super(t, a, at, s, am, r); }
+        @Override public String eventType() { return PU_QUALITY_CLAIM_CREATED; }
+    }
+    public static class QualityClaimSubmitted extends Common {
+        @JsonCreator public QualityClaimSubmitted(@JsonProperty("tenantId") Long t, @JsonProperty("aggregateId") Long a,
+                @JsonProperty("aggregateType") String at, @JsonProperty("status") String s,
+                @JsonProperty("amount") BigDecimal am, @JsonProperty("reason") String r) { super(t, a, at, s, am, r); }
+        @Override public String eventType() { return PU_QUALITY_CLAIM_SUBMITTED; }
+    }
+    public static class QualityClaimApproved extends Common {
+        @JsonCreator public QualityClaimApproved(@JsonProperty("tenantId") Long t, @JsonProperty("aggregateId") Long a,
+                @JsonProperty("aggregateType") String at, @JsonProperty("status") String s,
+                @JsonProperty("amount") BigDecimal am, @JsonProperty("reason") String r) { super(t, a, at, s, am, r); }
+        @Override public String eventType() { return PU_QUALITY_CLAIM_APPROVED; }
+    }
+    public static class QualityClaimRejected extends Common {
+        @JsonCreator public QualityClaimRejected(@JsonProperty("tenantId") Long t, @JsonProperty("aggregateId") Long a,
+                @JsonProperty("aggregateType") String at, @JsonProperty("status") String s,
+                @JsonProperty("amount") BigDecimal am, @JsonProperty("reason") String r) { super(t, a, at, s, am, r); }
+        @Override public String eventType() { return PU_QUALITY_CLAIM_REJECTED; }
+    }
+    public static class QualityClaimSettled extends Common {
+        @JsonCreator public QualityClaimSettled(@JsonProperty("tenantId") Long t, @JsonProperty("aggregateId") Long a,
+                @JsonProperty("aggregateType") String at, @JsonProperty("status") String s,
+                @JsonProperty("amount") BigDecimal am, @JsonProperty("reason") String r) { super(t, a, at, s, am, r); }
+        @Override public String eventType() { return PU_QUALITY_CLAIM_SETTLED; }
     }
 
     /**
