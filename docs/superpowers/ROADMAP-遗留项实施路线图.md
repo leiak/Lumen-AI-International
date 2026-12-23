@@ -194,6 +194,16 @@ tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + 
   后端全量 279 类 / 1645 条 0 失败（零后端改动）。治理前需人工比对基线 + 9 文件隔离复验，
   治理后直接跑绿。详见 `2026-12-22-iteration-4.49-verification.md`。
 
+### 4.50 — 采购质量扣款与退换索赔（已完成，2026-12-23，§40）
+- 用户「下一片先做，你帮我定方向」，从 4.20 遗留 3 项中选定质量扣款/退换，补上
+  「质检差异 → 扣款审批 → 应付部分红冲」闭环。
+- 后端：V61 建 `t_quality_claim` + QCL 编号 + `QUALITY_CLAIM` 5 态 + 权限 299/300 +
+  绑定 622..625；7 端点 + 5 事件键 + 错误码 31021–31025；结算调 4.46 `redFlush`（仅 PAID）。
+- 前端：`qualityClaim.ts` + `QualityClaimList.tsx` + `/procurement/quality-claims` 路由/菜单/i18n。
+- 验收：T1 单测 14 + IT 5、前端 13 条全绿，tsc 0 / build 成功；后端空库全量
+  **283 类 / 1662 条 0 失败**（bootstrap 342）；admin-web 108 / 533、customer-web 33 / 223、
+  supplier-web 2 / 7 全 0 失败。详见 `2026-12-23-iteration-4.50-verification.md`。
+
 ## 6. 建议执行顺序与依赖
 
 ```
