@@ -56,6 +56,7 @@ class PurchaseOrderServiceTest {
     @Mock private EventBus eventBus;
     @Mock private InventoryReceiptPort inventoryReceiptPort;
     @Mock private PayablePort payablePort;
+    @Mock private ContractVersionService contractVersionService;
 
     private PurchaseOrderService service;
 
@@ -63,7 +64,7 @@ class PurchaseOrderServiceTest {
     void setUp() {
         service = new PurchaseOrderServiceImpl(mapper, itemMapper, requestMapper, requestItemMapper,
                 supplierMapper, contractMapper, numberGenerator, stateMachineEngine, eventBus,
-                inventoryReceiptPort, payablePort);
+                inventoryReceiptPort, payablePort, contractVersionService);
     }
 
     @Test

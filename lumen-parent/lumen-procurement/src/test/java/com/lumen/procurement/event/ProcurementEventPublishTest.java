@@ -21,7 +21,7 @@ class ProcurementEventPublishTest {
     @DisplayName("全部事件键逐键注册且工厂类型一致")
     void everyEventKeyHasItsOwnRegisteredClass() throws Exception {
         Set<String> keys = eventKeys();
-        assertThat(keys).as("事件键数量").hasSize(17);
+        assertThat(keys).as("事件键数量").hasSize(21);
 
         Map<String, Class<? extends DomainEvent>> registered =
                 new ProcurementEventTypeRegistrar().registeredTypes();

@@ -29,7 +29,11 @@ public class ProcurementEventTypeRegistrar implements DomainEventTypeRegistrar {
                 Map.entry(ProcurementEvent.PU_QUALITY_CLAIM_SUBMITTED, ProcurementEvent.QualityClaimSubmitted.class),
                 Map.entry(ProcurementEvent.PU_QUALITY_CLAIM_APPROVED, ProcurementEvent.QualityClaimApproved.class),
                 Map.entry(ProcurementEvent.PU_QUALITY_CLAIM_REJECTED, ProcurementEvent.QualityClaimRejected.class),
-                Map.entry(ProcurementEvent.PU_QUALITY_CLAIM_SETTLED, ProcurementEvent.QualityClaimSettled.class)
+                Map.entry(ProcurementEvent.PU_QUALITY_CLAIM_SETTLED, ProcurementEvent.QualityClaimSettled.class),
+                Map.entry(ProcurementEvent.PU_CONTRACT_VERSION_CREATED, ProcurementEvent.ContractVersionCreated.class),
+                Map.entry(ProcurementEvent.PU_CONTRACT_VERSION_SUBMITTED, ProcurementEvent.ContractVersionSubmitted.class),
+                Map.entry(ProcurementEvent.PU_CONTRACT_SIGNED, ProcurementEvent.ContractSigned.class),
+                Map.entry(ProcurementEvent.PU_CONTRACT_VERSION_ACTIVATED, ProcurementEvent.ContractVersionActivated.class)
         );
     }
 }

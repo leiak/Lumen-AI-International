@@ -32,7 +32,12 @@ public enum ProcurementErrorCode implements ErrorCode {
     QUALITY_CLAIM_NOT_ELIGIBLE(31022, "质检合格的明细行不可发起质量扣款", 400),
     QUALITY_CLAIM_STATE_INVALID(31023, "质量扣款单当前状态不允许该操作", 409),
     QUALITY_CLAIM_PENALTY_INVALID(31024, "扣款比例须在 (0, 1] 之间", 400),
-    QUALITY_CLAIM_SETTLE_FAILED(31025, "质量扣款结算失败", 409);
+    QUALITY_CLAIM_SETTLE_FAILED(31025, "质量扣款结算失败", 409),
+    CONTRACT_VERSION_NOT_FOUND(31026, "合同版本不存在", 404),
+    CONTRACT_VERSION_STATE_INVALID(31027, "合同版本当前状态不允许该操作", 409),
+    CONTRACT_NOT_SIGNED(31028, "合同未完成双签，不可用于采购转单", 409),
+    CONTRACT_SIGNATURE_INVALID(31029, "签署角色或版本摘要无效", 400),
+    CONTRACT_VERSION_ACTIVE_EXISTS(31030, "合同已存在生效版本", 409);
 
     private final int code;
     private final String message;

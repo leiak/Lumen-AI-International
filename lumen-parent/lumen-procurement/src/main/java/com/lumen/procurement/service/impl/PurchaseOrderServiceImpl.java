@@ -21,6 +21,7 @@ import com.lumen.procurement.mapper.PurchaseOrderMapper;
 import com.lumen.procurement.mapper.PurchaseRequestItemMapper;
 import com.lumen.procurement.mapper.PurchaseRequestMapper;
 import com.lumen.procurement.mapper.PurchaseSupplierMapper;
+import com.lumen.procurement.service.ContractVersionService;
 import com.lumen.procurement.service.InventoryReceiptPort;
 import com.lumen.procurement.service.PayablePort;
 import com.lumen.procurement.service.PurchaseOrderService;
@@ -56,6 +57,7 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
     private final EventBus eventBus;
     private final InventoryReceiptPort inventoryReceiptPort;
     private final PayablePort payablePort;
+    private final ContractVersionService contractVersionService;
 
     @Override
     @Transactional
@@ -329,6 +331,8 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
                 || contract.getValidTo() != null && today.isAfter(contract.getValidTo())) {
             throw new ProcurementException(ProcurementErrorCode.CONTRACT_INACTIVE, "合同不在有效期内");
         }
+        // 4.51：版本化合同须有生效且双签齐备的版本；存量无版本合同放行。
+        contractVersionService.assertActiveSigned(tenantId, contractId);
     }
 
     private List<PurchaseRequestItem> requestItemsOf(Long tenantId, Long requestId) {

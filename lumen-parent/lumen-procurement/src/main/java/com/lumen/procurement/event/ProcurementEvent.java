@@ -33,6 +33,11 @@ public abstract class ProcurementEvent extends DomainEvent {
     public static final String PU_QUALITY_CLAIM_APPROVED = "pu.qualityClaimApproved";
     public static final String PU_QUALITY_CLAIM_REJECTED = "pu.qualityClaimRejected";
     public static final String PU_QUALITY_CLAIM_SETTLED = "pu.qualityClaimSettled";
+    // 合同电子签与版本化（4.51）
+    public static final String PU_CONTRACT_VERSION_CREATED = "pu.contractVersionCreated";
+    public static final String PU_CONTRACT_VERSION_SUBMITTED = "pu.contractVersionSubmitted";
+    public static final String PU_CONTRACT_SIGNED = "pu.contractSigned";
+    public static final String PU_CONTRACT_VERSION_ACTIVATED = "pu.contractVersionActivated";
 
     private final Long tenantId;
     private final Long aggregateId;
@@ -77,6 +82,10 @@ public abstract class ProcurementEvent extends DomainEvent {
             case PU_QUALITY_CLAIM_APPROVED -> new QualityClaimApproved(tenantId, aggregateId, type, status, amount, reason);
             case PU_QUALITY_CLAIM_REJECTED -> new QualityClaimRejected(tenantId, aggregateId, type, status, amount, reason);
             case PU_QUALITY_CLAIM_SETTLED -> new QualityClaimSettled(tenantId, aggregateId, type, status, amount, reason);
+            case PU_CONTRACT_VERSION_CREATED -> new ContractVersionCreated(tenantId, aggregateId, type, status, amount, reason);
+            case PU_CONTRACT_VERSION_SUBMITTED -> new ContractVersionSubmitted(tenantId, aggregateId, type, status, amount, reason);
+            case PU_CONTRACT_SIGNED -> new ContractSigned(tenantId, aggregateId, type, status, amount, reason);
+            case PU_CONTRACT_VERSION_ACTIVATED -> new ContractVersionActivated(tenantId, aggregateId, type, status, amount, reason);
             default -> throw new ProcurementException(ProcurementErrorCode.PARAM_INVALID,
                     "未知事件类型: " + eventType);
         };
@@ -93,6 +102,10 @@ public abstract class ProcurementEvent extends DomainEvent {
                 || PU_QUALITY_CLAIM_APPROVED.equals(eventType) || PU_QUALITY_CLAIM_REJECTED.equals(eventType)
                 || PU_QUALITY_CLAIM_SETTLED.equals(eventType)) {
             return "QUALITY_CLAIM";
+        }
+        if (PU_CONTRACT_VERSION_CREATED.equals(eventType) || PU_CONTRACT_VERSION_SUBMITTED.equals(eventType)
+                || PU_CONTRACT_SIGNED.equals(eventType) || PU_CONTRACT_VERSION_ACTIVATED.equals(eventType)) {
+            return "CONTRACT_VERSION";
         }
         return "PURCHASE_REQUEST";
     }
@@ -222,6 +235,32 @@ public abstract class ProcurementEvent extends DomainEvent {
                 @JsonProperty("aggregateType") String at, @JsonProperty("status") String s,
                 @JsonProperty("amount") BigDecimal am, @JsonProperty("reason") String r) { super(t, a, at, s, am, r); }
         @Override public String eventType() { return PU_QUALITY_CLAIM_SETTLED; }
+    }
+
+    // ---------------------------- 合同电子签与版本化（4.51） ----------------------------
+    public static class ContractVersionCreated extends Common {
+        @JsonCreator public ContractVersionCreated(@JsonProperty("tenantId") Long t, @JsonProperty("aggregateId") Long a,
+                @JsonProperty("aggregateType") String at, @JsonProperty("status") String s,
+                @JsonProperty("amount") BigDecimal am, @JsonProperty("reason") String r) { super(t, a, at, s, am, r); }
+        @Override public String eventType() { return PU_CONTRACT_VERSION_CREATED; }
+    }
+    public static class ContractVersionSubmitted extends Common {
+        @JsonCreator public ContractVersionSubmitted(@JsonProperty("tenantId") Long t, @JsonProperty("aggregateId") Long a,
+                @JsonProperty("aggregateType") String at, @JsonProperty("status") String s,
+                @JsonProperty("amount") BigDecimal am, @JsonProperty("reason") String r) { super(t, a, at, s, am, r); }
+        @Override public String eventType() { return PU_CONTRACT_VERSION_SUBMITTED; }
+    }
+    public static class ContractSigned extends Common {
+        @JsonCreator public ContractSigned(@JsonProperty("tenantId") Long t, @JsonProperty("aggregateId") Long a,
+                @JsonProperty("aggregateType") String at, @JsonProperty("status") String s,
+                @JsonProperty("amount") BigDecimal am, @JsonProperty("reason") String r) { super(t, a, at, s, am, r); }
+        @Override public String eventType() { return PU_CONTRACT_SIGNED; }
+    }
+    public static class ContractVersionActivated extends Common {
+        @JsonCreator public ContractVersionActivated(@JsonProperty("tenantId") Long t, @JsonProperty("aggregateId") Long a,
+                @JsonProperty("aggregateType") String at, @JsonProperty("status") String s,
+                @JsonProperty("amount") BigDecimal am, @JsonProperty("reason") String r) { super(t, a, at, s, am, r); }
+        @Override public String eventType() { return PU_CONTRACT_VERSION_ACTIVATED; }
     }
 
     /**
