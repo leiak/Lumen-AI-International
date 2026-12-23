@@ -56,6 +56,8 @@ export const zhCN = {
   'menu.procurement.contracts': '采购合同',
   'menu.procurement.requests': '采购申请',
   'menu.procurement.orders': '采购订单',
+  // Iteration 4.50 — 采购质量扣款
+  'menu.procurement.qualityClaims': '质量扣款',
   // Iteration 4.22 — 报价与订舱域
   'menu.quotation': '报价管理',
   'menu.quotation.inquiries': '询价单',

@@ -107,6 +107,8 @@ const ProcurementRequestList = lazy(() => import('@/pages/Procurement/Request/Li
 const ProcurementRequestDetail = lazy(() => import('@/pages/Procurement/Request/Detail'));
 const ProcurementOrderList = lazy(() => import('@/pages/Procurement/Order/List'));
 const ProcurementOrderDetail = lazy(() => import('@/pages/Procurement/Order/Detail'));
+// 采购质量扣款 — Iteration 4.50
+const ProcurementQualityClaimList = lazy(() => import('@/pages/Procurement/QualityClaim/List'));
 // 报价域 — Iteration 4.22（对应 4.13 后端的询价 8 端点 + 报价 8 端点）。
 const QuotationInquiryList = lazy(() => import('@/pages/Quotation/Inquiry/List'));
 const QuotationInquiryDetail = lazy(() => import('@/pages/Quotation/Inquiry/Detail'));
@@ -407,6 +409,11 @@ function App() {
                     <Route
                       path="/procurement/orders"
                       element={<Suspense fallback={pageFallback}><ProcurementOrderList /></Suspense>}
+                    />
+                    {/* 采购质量扣款 — Iteration 4.50 */}
+                    <Route
+                      path="/procurement/quality-claims"
+                      element={<Suspense fallback={pageFallback}><ProcurementQualityClaimList /></Suspense>}
                     />
                     <Route
                       path="/procurement/orders/:id"
