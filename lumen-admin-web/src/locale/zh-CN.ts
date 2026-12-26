@@ -60,6 +60,8 @@ export const zhCN = {
   'menu.procurement.qualityClaims': '质量扣款',
   // Iteration 4.51 — 采购合同电子签与版本化
   'menu.procurement.contractVersions': '合同版本与签署',
+  // Iteration 4.52 — 采购询比价与多轮报价
+  'menu.procurement.rfqs': '询比价',
   // Iteration 4.22 — 报价与订舱域
   'menu.quotation': '报价管理',
   'menu.quotation.inquiries': '询价单',

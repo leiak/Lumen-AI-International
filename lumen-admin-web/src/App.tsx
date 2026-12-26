@@ -111,6 +111,8 @@ const ProcurementOrderDetail = lazy(() => import('@/pages/Procurement/Order/Deta
 const ProcurementQualityClaimList = lazy(() => import('@/pages/Procurement/QualityClaim/List'));
 // 采购合同电子签与版本化 — Iteration 4.51
 const ProcurementContractVersionList = lazy(() => import('@/pages/Procurement/ContractVersion/List'));
+// 采购询比价与多轮报价 — Iteration 4.52
+const ProcurementRfqList = lazy(() => import('@/pages/Procurement/Rfq/List'));
 // 报价域 — Iteration 4.22（对应 4.13 后端的询价 8 端点 + 报价 8 端点）。
 const QuotationInquiryList = lazy(() => import('@/pages/Quotation/Inquiry/List'));
 const QuotationInquiryDetail = lazy(() => import('@/pages/Quotation/Inquiry/Detail'));
@@ -421,6 +423,11 @@ function App() {
                     <Route
                       path="/procurement/contract-versions"
                       element={<Suspense fallback={pageFallback}><ProcurementContractVersionList /></Suspense>}
+                    />
+                    {/* 采购询比价与多轮报价 — Iteration 4.52 */}
+                    <Route
+                      path="/procurement/rfqs"
+                      element={<Suspense fallback={pageFallback}><ProcurementRfqList /></Suspense>}
                     />
                     <Route
                       path="/procurement/orders/:id"

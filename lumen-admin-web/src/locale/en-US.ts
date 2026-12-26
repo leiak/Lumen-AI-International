@@ -60,6 +60,8 @@ export const enUS: Record<ZhKey, string> = {
   'menu.procurement.qualityClaims': 'Quality Claims',
   // Iteration 4.51 — contract e-sign & versioning
   'menu.procurement.contractVersions': 'Contract Versions',
+  // Iteration 4.52 — RFQ & multi-round quotation
+  'menu.procurement.rfqs': 'RFQs',
   // Iteration 4.22 — quotation & booking domains
   'menu.quotation': 'Quotation',
   'menu.quotation.inquiries': 'Inquiries',
