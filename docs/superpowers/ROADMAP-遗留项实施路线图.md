@@ -215,6 +215,17 @@ tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + 
   **287 类 / 1675 条 0 失败**（bootstrap 347）；admin-web 110 / 546、customer-web 33 / 223、
   supplier-web 2 / 7 全 0 失败。详见 `2026-12-23-iteration-4.51-verification.md`。
 
+### 4.52 — 采购询比价与多轮报价（已完成，2026-12-26，§42）
+- 用户「继续开发」；PM 4.20 最后一项遗留收口，补齐「询价 → 多轮报价 → 比价 → 授标 → 转 PO」。
+- 后端：V63 建 5 张 RFQ 表 + RFQ 编号 id=21 + RFQ 7 转换 / RFQ_QUOTE 3 转换 +
+  权限 303/304 + 绑定 630..633；13 端点 + 8 事件键 + 错误码 31031–31042；
+  授标生成 DRAFT 采购订单（po_id 回写、幂等）。
+- 前端：rfq.ts + RfqList.tsx + /procurement/rfqs 路由/菜单/i18n。
+- 验收：T1 单测 21 + 定向 IT 22、前端 17 条全绿，tsc 0 / build 成功；后端空库全量
+  **291 类 / 1701 条 0 失败**（bootstrap 354）；admin-web 112 / 563（1 条既有超时假红，
+  隔离复跑 4/4 绿）、customer-web 33 / 223、supplier-web 2 / 7。
+  详见 `2026-12-26-iteration-4.52-verification.md`。
+
 ## 6. 建议执行顺序与依赖
 
 ```
