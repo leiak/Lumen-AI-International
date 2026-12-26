@@ -59,13 +59,13 @@ class ProcurementSchemaIT extends IntegrationBase {
     }
 
     @Test
-    @DisplayName("11 个采购权限与角色 18 已 seed（4.50 + 4.51 各增 2 个）")
+    @DisplayName("13 个采购权限与角色 18 已 seed（4.50/4.51/4.52 各增 2 个）")
     void permissionsSeeded() {
         Integer perms = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM sys_permission WHERE code LIKE 'purchase:%'", Integer.class);
         Integer role = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM sys_role WHERE id=18 AND code='purchase_officer'", Integer.class);
-        assertThat(perms).isEqualTo(11);
+        assertThat(perms).isEqualTo(13);
         assertThat(role).isEqualTo(1);
     }
 

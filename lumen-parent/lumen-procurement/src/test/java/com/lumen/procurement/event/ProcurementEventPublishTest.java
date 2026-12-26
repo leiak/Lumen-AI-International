@@ -14,14 +14,14 @@ import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 12 个采购事件键必须逐键一类、逐键注册、工厂类型与键一致（4.47 起含 demandSuggested）. */
+/** 29 个采购事件键必须逐键一类、逐键注册、工厂类型与键一致（4.52 起含询比价 8 键）. */
 class ProcurementEventPublishTest {
 
     @Test
     @DisplayName("全部事件键逐键注册且工厂类型一致")
     void everyEventKeyHasItsOwnRegisteredClass() throws Exception {
         Set<String> keys = eventKeys();
-        assertThat(keys).as("事件键数量").hasSize(21);
+        assertThat(keys).as("事件键数量").hasSize(29);
 
         Map<String, Class<? extends DomainEvent>> registered =
                 new ProcurementEventTypeRegistrar().registeredTypes();

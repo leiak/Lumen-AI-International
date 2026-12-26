@@ -38,6 +38,15 @@ public abstract class ProcurementEvent extends DomainEvent {
     public static final String PU_CONTRACT_VERSION_SUBMITTED = "pu.contractVersionSubmitted";
     public static final String PU_CONTRACT_SIGNED = "pu.contractSigned";
     public static final String PU_CONTRACT_VERSION_ACTIVATED = "pu.contractVersionActivated";
+    // 采购询比价与多轮报价（4.52）
+    public static final String PU_RFQ_CREATED = "pu.rfqCreated";
+    public static final String PU_RFQ_OPENED = "pu.rfqOpened";
+    public static final String PU_RFQ_ROUND_CLOSED = "pu.rfqRoundClosed";
+    public static final String PU_RFQ_QUOTE_SUBMITTED = "pu.rfqQuoteSubmitted";
+    public static final String PU_RFQ_QUOTE_WITHDRAWN = "pu.rfqQuoteWithdrawn";
+    public static final String PU_RFQ_AWARDED = "pu.rfqAwarded";
+    public static final String PU_RFQ_CANCELLED = "pu.rfqCancelled";
+    public static final String PU_RFQ_CONVERTED = "pu.rfqConverted";
 
     private final Long tenantId;
     private final Long aggregateId;
@@ -86,6 +95,14 @@ public abstract class ProcurementEvent extends DomainEvent {
             case PU_CONTRACT_VERSION_SUBMITTED -> new ContractVersionSubmitted(tenantId, aggregateId, type, status, amount, reason);
             case PU_CONTRACT_SIGNED -> new ContractSigned(tenantId, aggregateId, type, status, amount, reason);
             case PU_CONTRACT_VERSION_ACTIVATED -> new ContractVersionActivated(tenantId, aggregateId, type, status, amount, reason);
+            case PU_RFQ_CREATED -> new RfqCreated(tenantId, aggregateId, type, status, amount, reason);
+            case PU_RFQ_OPENED -> new RfqOpened(tenantId, aggregateId, type, status, amount, reason);
+            case PU_RFQ_ROUND_CLOSED -> new RfqRoundClosed(tenantId, aggregateId, type, status, amount, reason);
+            case PU_RFQ_QUOTE_SUBMITTED -> new RfqQuoteSubmitted(tenantId, aggregateId, type, status, amount, reason);
+            case PU_RFQ_QUOTE_WITHDRAWN -> new RfqQuoteWithdrawn(tenantId, aggregateId, type, status, amount, reason);
+            case PU_RFQ_AWARDED -> new RfqAwarded(tenantId, aggregateId, type, status, amount, reason);
+            case PU_RFQ_CANCELLED -> new RfqCancelled(tenantId, aggregateId, type, status, amount, reason);
+            case PU_RFQ_CONVERTED -> new RfqConverted(tenantId, aggregateId, type, status, amount, reason);
             default -> throw new ProcurementException(ProcurementErrorCode.PARAM_INVALID,
                     "未知事件类型: " + eventType);
         };
@@ -106,6 +123,14 @@ public abstract class ProcurementEvent extends DomainEvent {
         if (PU_CONTRACT_VERSION_CREATED.equals(eventType) || PU_CONTRACT_VERSION_SUBMITTED.equals(eventType)
                 || PU_CONTRACT_SIGNED.equals(eventType) || PU_CONTRACT_VERSION_ACTIVATED.equals(eventType)) {
             return "CONTRACT_VERSION";
+        }
+        if (PU_RFQ_QUOTE_SUBMITTED.equals(eventType) || PU_RFQ_QUOTE_WITHDRAWN.equals(eventType)) {
+            return "RFQ_QUOTE";
+        }
+        if (PU_RFQ_CREATED.equals(eventType) || PU_RFQ_OPENED.equals(eventType)
+                || PU_RFQ_ROUND_CLOSED.equals(eventType) || PU_RFQ_AWARDED.equals(eventType)
+                || PU_RFQ_CANCELLED.equals(eventType) || PU_RFQ_CONVERTED.equals(eventType)) {
+            return "RFQ";
         }
         return "PURCHASE_REQUEST";
     }
@@ -261,6 +286,56 @@ public abstract class ProcurementEvent extends DomainEvent {
                 @JsonProperty("aggregateType") String at, @JsonProperty("status") String s,
                 @JsonProperty("amount") BigDecimal am, @JsonProperty("reason") String r) { super(t, a, at, s, am, r); }
         @Override public String eventType() { return PU_CONTRACT_VERSION_ACTIVATED; }
+    }
+
+    // ---------------------------- 询比价与多轮报价（4.52） ----------------------------
+    public static class RfqCreated extends Common {
+        @JsonCreator public RfqCreated(@JsonProperty("tenantId") Long t, @JsonProperty("aggregateId") Long a,
+                @JsonProperty("aggregateType") String at, @JsonProperty("status") String s,
+                @JsonProperty("amount") BigDecimal am, @JsonProperty("reason") String r) { super(t, a, at, s, am, r); }
+        @Override public String eventType() { return PU_RFQ_CREATED; }
+    }
+    public static class RfqOpened extends Common {
+        @JsonCreator public RfqOpened(@JsonProperty("tenantId") Long t, @JsonProperty("aggregateId") Long a,
+                @JsonProperty("aggregateType") String at, @JsonProperty("status") String s,
+                @JsonProperty("amount") BigDecimal am, @JsonProperty("reason") String r) { super(t, a, at, s, am, r); }
+        @Override public String eventType() { return PU_RFQ_OPENED; }
+    }
+    public static class RfqRoundClosed extends Common {
+        @JsonCreator public RfqRoundClosed(@JsonProperty("tenantId") Long t, @JsonProperty("aggregateId") Long a,
+                @JsonProperty("aggregateType") String at, @JsonProperty("status") String s,
+                @JsonProperty("amount") BigDecimal am, @JsonProperty("reason") String r) { super(t, a, at, s, am, r); }
+        @Override public String eventType() { return PU_RFQ_ROUND_CLOSED; }
+    }
+    public static class RfqQuoteSubmitted extends Common {
+        @JsonCreator public RfqQuoteSubmitted(@JsonProperty("tenantId") Long t, @JsonProperty("aggregateId") Long a,
+                @JsonProperty("aggregateType") String at, @JsonProperty("status") String s,
+                @JsonProperty("amount") BigDecimal am, @JsonProperty("reason") String r) { super(t, a, at, s, am, r); }
+        @Override public String eventType() { return PU_RFQ_QUOTE_SUBMITTED; }
+    }
+    public static class RfqQuoteWithdrawn extends Common {
+        @JsonCreator public RfqQuoteWithdrawn(@JsonProperty("tenantId") Long t, @JsonProperty("aggregateId") Long a,
+                @JsonProperty("aggregateType") String at, @JsonProperty("status") String s,
+                @JsonProperty("amount") BigDecimal am, @JsonProperty("reason") String r) { super(t, a, at, s, am, r); }
+        @Override public String eventType() { return PU_RFQ_QUOTE_WITHDRAWN; }
+    }
+    public static class RfqAwarded extends Common {
+        @JsonCreator public RfqAwarded(@JsonProperty("tenantId") Long t, @JsonProperty("aggregateId") Long a,
+                @JsonProperty("aggregateType") String at, @JsonProperty("status") String s,
+                @JsonProperty("amount") BigDecimal am, @JsonProperty("reason") String r) { super(t, a, at, s, am, r); }
+        @Override public String eventType() { return PU_RFQ_AWARDED; }
+    }
+    public static class RfqCancelled extends Common {
+        @JsonCreator public RfqCancelled(@JsonProperty("tenantId") Long t, @JsonProperty("aggregateId") Long a,
+                @JsonProperty("aggregateType") String at, @JsonProperty("status") String s,
+                @JsonProperty("amount") BigDecimal am, @JsonProperty("reason") String r) { super(t, a, at, s, am, r); }
+        @Override public String eventType() { return PU_RFQ_CANCELLED; }
+    }
+    public static class RfqConverted extends Common {
+        @JsonCreator public RfqConverted(@JsonProperty("tenantId") Long t, @JsonProperty("aggregateId") Long a,
+                @JsonProperty("aggregateType") String at, @JsonProperty("status") String s,
+                @JsonProperty("amount") BigDecimal am, @JsonProperty("reason") String r) { super(t, a, at, s, am, r); }
+        @Override public String eventType() { return PU_RFQ_CONVERTED; }
     }
 
     /**

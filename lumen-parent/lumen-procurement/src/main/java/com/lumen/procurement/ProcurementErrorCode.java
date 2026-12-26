@@ -37,7 +37,19 @@ public enum ProcurementErrorCode implements ErrorCode {
     CONTRACT_VERSION_STATE_INVALID(31027, "合同版本当前状态不允许该操作", 409),
     CONTRACT_NOT_SIGNED(31028, "合同未完成双签，不可用于采购转单", 409),
     CONTRACT_SIGNATURE_INVALID(31029, "签署角色或版本摘要无效", 400),
-    CONTRACT_VERSION_ACTIVE_EXISTS(31030, "合同已存在生效版本", 409);
+    CONTRACT_VERSION_ACTIVE_EXISTS(31030, "合同已存在生效版本", 409),
+    RFQ_NOT_FOUND(31031, "询比价单不存在", 404),
+    RFQ_STATE_INVALID(31032, "询比价单当前状态或截止时间不允许该操作", 409),
+    RFQ_ITEMS_INVALID(31033, "询价需求明细无效", 400),
+    RFQ_SUPPLIERS_INVALID(31034, "受邀供应商无效", 400),
+    RFQ_SUPPLIER_NOT_INVITED(31035, "供应商未被邀请参与本询价", 400),
+    RFQ_QUOTE_NOT_FOUND(31036, "报价不存在", 404),
+    RFQ_QUOTE_STATE_INVALID(31037, "报价当前状态不允许该操作", 409),
+    RFQ_QUOTE_ITEMS_INVALID(31038, "报价明细与原询价不一致或单价无效", 400),
+    RFQ_NO_QUOTES(31039, "本轮无有效报价，不可截止", 409),
+    RFQ_QUOTE_NOT_AWARDABLE(31040, "该报价不可授标", 409),
+    RFQ_NOT_AWARDED(31041, "询比价单未授标，不可转采购订单", 409),
+    RFQ_PR_INVALID(31042, "关联采购申请不存在或未审批通过", 400);
 
     private final int code;
     private final String message;

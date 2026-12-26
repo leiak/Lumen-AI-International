@@ -6,7 +6,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.Map;
 
-/** 采购供应域事件注册：11 个 pu 与 po 事件键逐键一个子类. */
+/** 采购供应域事件注册：29 个 pu/po 事件键逐键一个子类. */
 @Component
 public class ProcurementEventTypeRegistrar implements DomainEventTypeRegistrar {
 
@@ -33,7 +33,15 @@ public class ProcurementEventTypeRegistrar implements DomainEventTypeRegistrar {
                 Map.entry(ProcurementEvent.PU_CONTRACT_VERSION_CREATED, ProcurementEvent.ContractVersionCreated.class),
                 Map.entry(ProcurementEvent.PU_CONTRACT_VERSION_SUBMITTED, ProcurementEvent.ContractVersionSubmitted.class),
                 Map.entry(ProcurementEvent.PU_CONTRACT_SIGNED, ProcurementEvent.ContractSigned.class),
-                Map.entry(ProcurementEvent.PU_CONTRACT_VERSION_ACTIVATED, ProcurementEvent.ContractVersionActivated.class)
+                Map.entry(ProcurementEvent.PU_CONTRACT_VERSION_ACTIVATED, ProcurementEvent.ContractVersionActivated.class),
+                Map.entry(ProcurementEvent.PU_RFQ_CREATED, ProcurementEvent.RfqCreated.class),
+                Map.entry(ProcurementEvent.PU_RFQ_OPENED, ProcurementEvent.RfqOpened.class),
+                Map.entry(ProcurementEvent.PU_RFQ_ROUND_CLOSED, ProcurementEvent.RfqRoundClosed.class),
+                Map.entry(ProcurementEvent.PU_RFQ_QUOTE_SUBMITTED, ProcurementEvent.RfqQuoteSubmitted.class),
+                Map.entry(ProcurementEvent.PU_RFQ_QUOTE_WITHDRAWN, ProcurementEvent.RfqQuoteWithdrawn.class),
+                Map.entry(ProcurementEvent.PU_RFQ_AWARDED, ProcurementEvent.RfqAwarded.class),
+                Map.entry(ProcurementEvent.PU_RFQ_CANCELLED, ProcurementEvent.RfqCancelled.class),
+                Map.entry(ProcurementEvent.PU_RFQ_CONVERTED, ProcurementEvent.RfqConverted.class)
         );
     }
 }
