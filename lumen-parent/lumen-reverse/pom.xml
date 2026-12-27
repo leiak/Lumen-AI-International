@@ -40,6 +40,11 @@
             <artifactId>lumen-customer</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- 4.53: 订阅派送拒签事件 (delivery_exception.state_changed) -->
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-dispatch</artifactId>
+        </dependency>
         <dependency>
             <groupId>com.baomidou</groupId>
             <artifactId>mybatis-plus-spring-boot3-starter</artifactId>

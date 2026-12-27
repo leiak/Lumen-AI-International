@@ -58,8 +58,17 @@ public class ReturnClosureServiceImpl implements ReturnClosureService {
     }
 
     @Override
+    @Transactional
     public void onReject(Long tenantId, Long requestId, String reason) {
         ReturnRequest row = require(tenantId, requestId);
+        String status = row.getRequestStatus();
+        if ("CLOSED".equals(status) || "REJECTED".equals(status)) {
+            throw new ReverseException(ReverseErrorCode.STATE_TRANSITION_INVALID,
+                    "已关单/已驳回申请不可拒签退运: " + status);
+        }
+        if (row.getOrderId() == null) {
+            throw new ReverseException(ReverseErrorCode.PARAM_INVALID, "退货申请未关联委托单");
+        }
         rejectionPort.triggerReturnShipment(tenantId, row.getId(), row.getOrderId(), reason);
     }
 

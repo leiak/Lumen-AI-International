@@ -76,9 +76,29 @@ class DeliveryExceptionStateChangedEventListenerTest {
         listener.onStateChanged(ev);
 
         ArgumentCaptor<String> typeCap = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> severityCap = ArgumentCaptor.forClass(String.class);
         verify(slaEventService).record(eq(TENANT), eq(EXCEPTION_ID), typeCap.capture(),
-            any(), any(), any(), any());
+            any(), severityCap.capture(), any(), any());
         assertThat(typeCap.getValue()).isEqualTo("L1_RESPONSE_DUE");
+        assertThat(severityCap.getValue()).as("t_sla_event.severity 非空，须按异常类型派生")
+            .isEqualTo("HIGH");
+    }
+
+    @Test
+    @DisplayName("REJECTED → severity=MEDIUM（4.53 修复 severity 传 null 导致事件死信）")
+    void rejected_derivesMediumSeverity() throws Exception {
+        DeliveryExceptionStateChangedEvent ev = new DeliveryExceptionStateChangedEvent(
+            TENANT, EXCEPTION_ID, 99L, "REJECTED",
+            null, DispatchConstants.EX_OPEN, "create",
+            null, "客户拒签", "actor"
+        );
+
+        listener.onStateChanged(ev);
+
+        ArgumentCaptor<String> severityCap = ArgumentCaptor.forClass(String.class);
+        verify(slaEventService).record(eq(TENANT), eq(EXCEPTION_ID), eq("L1_RESPONSE_DUE"),
+            any(), severityCap.capture(), any(), any());
+        assertThat(severityCap.getValue()).isEqualTo("MEDIUM");
     }
 
     @Test

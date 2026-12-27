@@ -105,6 +105,30 @@ class ReturnClosureServiceTest {
         verify(eventBus, times(0)).publish(any());
     }
 
+    @Test
+    @DisplayName("拒签退运：终态申请（CLOSED/REJECTED）拒绝触发")
+    void onRejectClosedRejected() {
+        when(mapper.selectOne(any())).thenReturn(row("CLOSED"));
+        assertThatThrownBy(() -> service.onReject(1L, 5L, "拒签"))
+                .isInstanceOf(ReverseException.class)
+                .extracting(e -> ((ReverseException) e).getErrorCode().getCode())
+                .isEqualTo(ReverseErrorCode.STATE_TRANSITION_INVALID.getCode());
+        verify(rejectionPort, times(0)).triggerReturnShipment(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("拒签退运：未关联委托单的申请拒绝触发")
+    void onRejectWithoutOrder() {
+        ReturnRequest r = row("EXECUTING");
+        r.setOrderId(null);
+        when(mapper.selectOne(any())).thenReturn(r);
+        assertThatThrownBy(() -> service.onReject(1L, 5L, "拒签"))
+                .isInstanceOf(ReverseException.class)
+                .extracting(e -> ((ReverseException) e).getErrorCode().getCode())
+                .isEqualTo(ReverseErrorCode.PARAM_INVALID.getCode());
+        verify(rejectionPort, times(0)).triggerReturnShipment(any(), any(), any(), any());
+    }
+
     private static ReturnRequest row(String status) {
         ReturnRequest r = new ReturnRequest();
         r.setId(5L);

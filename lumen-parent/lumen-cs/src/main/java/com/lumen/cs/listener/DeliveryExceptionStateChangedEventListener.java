@@ -75,15 +75,16 @@ public class DeliveryExceptionStateChangedEventListener {
                     e.getExceptionId(), e.getToState(), e.getTenantId());
                 return;
             }
-            // 默认 level=L1; listener 不做 level 推断 (那是 EscalationService 的职责)
-            // severity 不传 (PR6 简化版, 写表时由数据库默认 NULL 即可; 后续 PR 可
-            // 通过反向 join t_sla_config 或 outbox 携带 severity).
+            // 默认 level=L1; listener 不做 level 推断 (那是 EscalationService 的职责).
+            // 4.53 实测订正: t_sla_event.severity 为 NOT NULL, 原先传 null 使每次
+            // delivery_exception.state_changed 事件派发都抛 DataIntegrityViolation 进死信;
+            // 现按既有 type → severity 口径派生 (与 EscalationServiceImpl 一致).
             slaEventService.record(
                 e.getTenantId(),
                 e.getExceptionId(),
                 slaEventType,
                 CsConstants.LEVEL_L1,
-                null,
+                com.lumen.cs.service.impl.ExceptionSlaAggregationService.deriveSeverity(e.getType()),
                 e.getOccurredAt(),
                 null
             );
