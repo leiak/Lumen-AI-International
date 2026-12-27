@@ -20,3 +20,5 @@
 - Docker 不可用；IT 走本地 MySQL/Redis 复用模式：`-Dlumen.test.reuse-containers=true -Dlumen.test.mysql.port=3306`。
 - 固定排除：Docker 依赖测试（`BillingRuleMapperTest`/`MasterDataIT`/`WmsInventoryServiceTest`）与本地时区冲突的 `OutboxDeliverySemanticsIT#claim_refreshesUpdatedAt_withDbClock`。
 - Maven 本地仓：`-Dmaven.repo.local=D:/repository`。
+- 全量 `mvn test` 下 bootstrap 的 IT 由 surefire 执行，统计类/条数以本次日志逐类汇总或 `target/surefire-reports` 为准；`target/failsafe-reports` 可能残留定向 `mvn verify` 的旧报告造成多计。
+- 跨模块事件监听器一律用 `@EventListener` 并自行保存/设置/恢复 `TenantContext`；`delivery_exception.state_changed` 的 `type/fromState/toState` 需先过滤（如 REJECTED 仅处理 `fromState==null && toState==OPEN` 新建事件）防重放/重复联动。
