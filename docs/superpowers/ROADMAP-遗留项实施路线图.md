@@ -251,3 +251,16 @@ tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + 
 4. 失败判定：比对历史全量日志 + 单文件隔离，确认 ⊆ 基线才可收尾
 5. 记录：回填 plan 执行记录 + PM 新增章节 + 当日工作日志
 6. 提交文档 → `git push origin main` → 核验 `HEAD == origin/main`、工作区干净
+
+### 4.53 — 拒签/退关事件驱动退运与段/转运状态联动（已完成，2026-12-27，§43）
+- 补 4.19 遗留闭环：派送异常 `REJECTED` 新建事件（`delivery_exception.state_changed`）→ 自动
+  幂等建退运申请 `EXECUTING`（`REJECT-DLV:{exceptionId}`、`REJECT`/`DELIVERY_REJECT`、系统审批
+  `approverId=0`）+ 逆向单 `PENDING_RECEIVE` + 段取消/异常 + 转运异常；零迁移/零新键/零新权限。
+- 后端：`lumen-reverse` 加 `lumen-dispatch`；`RejectShipmentService` 按当前态续跑；
+  `ReverseDeliveryRejectListener` 仅处理新建事件并维护 `TenantContext`；bootstrap `@Primary`
+  `ReverseRejectionAdapter` 驱动 `SEGMENT`（`PENDING→CANCELLED`、`PICKED/IN_TRANSIT/ARRIVED→EXCEPTION`）
+  与 `TS`（`PENDING/ARRIVED/LOADING→EXCEPTION`）；`onReject` 加事务与终态/无委托单守卫。
+- 顺带修复：CS SLA 监听器 `severity=null` 致派送异常事件死信 → 按既有口径派生。
+- 验收：T1 单测 33、定向 IT 4 全绿；后端空库全量 **295 类 / 1725 条 0 失败**（bootstrap 362）；
+  前端零改动。详见 `2026-12-27-iteration-4.53-verification.md`。
+- 前端：无改动。
