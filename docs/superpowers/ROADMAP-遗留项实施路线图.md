@@ -264,3 +264,18 @@ tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + 
 - 验收：T1 单测 33、定向 IT 4 全绿；后端空库全量 **295 类 / 1725 条 0 失败**（bootstrap 362）；
   前端零改动。详见 `2026-12-27-iteration-4.53-verification.md`。
 - 前端：无改动。
+
+### 4.54 — WMS 库内作业：移库 / 盘点 / 波次拣货（已完成，2026-12-29，§44）
+- 新迁移 V64：6 表（`wms_move_order/wms_move_line`、`wms_stock_count/wms_stock_count_line`、
+  `wms_pick_wave/wms_pick_task`）+ 编号规则 22–24（`WMS_WAVE:WV`/`WMS_MOVE:MV`/`WMS_COUNT:SC`）
+  + 11 状态转换（`WMS_MOVE`/`WMS_PICK_WAVE`/`WMS_STOCK_COUNT`）+ 17 权限（`wms:wave:*`/`wms:move:*`/`wms:count:*`）
+  + 57 角色绑定；3 个新 outbox 事件键（`wms.wave.completed`/`wms.move.completed`/`wms.count.adjusted`）。
+- 后端 `lumen-wms`：`InventoryMoveService`（DRAFT 维护、执行原子转移发事件、取消）、
+  `StockCountService`（按 qty>0 快照/补行/录数/算差异/差异调整发事件/零差异关闭/取消）、
+  `PickWaveService`（PICKING 出库单行生成任务、拣货委托 `OutboundService.pickLine`、波次完成发事件、PENDING 取消）
+  + 3 控制器 22 端点（`/wms/move-orders`、`/wms/stock-counts`、`/wms/pick-waves`）。
+- 前端：WMS 服务 3 个（`wave/move/stockCount`，`asData<T>` 收窄）+ 3 页面（波次/移库/盘点，弹窗/抽屉/按状态动作）
+  + 路由/菜单/i18n。
+- 验收：后端空库全量 **302 类 / 1778 条** 0 失败（bootstrap 377）；前端 118 文件 / 602 条全绿，tsc 0，build 成功。
+  详见 `2026-12-28-iteration-4.54-verification.md`。
+- 遗留：盘点不冻结库存、差异调整未接审批阈值、波次未做 SKU 聚合/拣货路径、不支持单任务取消。
