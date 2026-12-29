@@ -79,6 +79,10 @@ export default function BasicLayout() {
         { path: '/wms/outbound-notes', name: t('menu.wms.outbound'), perm: 'wms:outbound:list' },
         // WMS inventory adjust notes (PR5-T5.2).
         { path: '/wms/inventory-adjusts', name: t('menu.wms.adjust'), perm: 'wms:adjust:list' },
+        // WMS in-house operations (Iteration 4.54).
+        { path: '/wms/pick-waves', name: t('menu.wms.wave'), perm: 'wms:wave:list' },
+        { path: '/wms/move-orders', name: t('menu.wms.move'), perm: 'wms:move:list' },
+        { path: '/wms/stock-counts', name: t('menu.wms.stockCount'), perm: 'wms:count:list' },
         // ---------------------------------------------------------------
         // 货运委托单 (Iteration 4.6)
         //   FE route prefix 是 /orders/*; 后端 API 在 /api/v1/orders

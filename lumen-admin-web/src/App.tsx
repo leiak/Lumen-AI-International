@@ -62,6 +62,10 @@ const WmsOutboundDetail = lazy(() => import('@/pages/Wms/Outbound/Detail'));
 // WMS inventory adjust notes — PR5-T5.2 (DRAFT → (PENDING_APPROVAL →) APPROVED → DONE / REJECTED / CANCELLED).
 const WmsAdjustList = lazy(() => import('@/pages/Wms/Adjust/List'));
 const WmsAdjustDetail = lazy(() => import('@/pages/Wms/Adjust/Detail'));
+// WMS in-house operations — Iteration 4.54（移库 / 盘点 / 波次拣货）.
+const WmsPickWaveList = lazy(() => import('@/pages/Wms/Wave/List'));
+const WmsMoveList = lazy(() => import('@/pages/Wms/Move/List'));
+const WmsStockCountList = lazy(() => import('@/pages/Wms/StockCount/List'));
 // Dispatch masterdata — Iteration 4.1 PR3 (vehicle / driver / carrier).
 const DispatchVehicleList = lazy(() => import('@/pages/Wms/Vehicle/List'));
 const DispatchVehicleForm = lazy(() => import('@/pages/Wms/Vehicle/Form'));
@@ -251,6 +255,18 @@ function App() {
                     <Route
                       path="/wms/inventory-adjusts/:id"
                       element={<Suspense fallback={pageFallback}><WmsAdjustDetail /></Suspense>}
+                    />
+                    <Route
+                      path="/wms/pick-waves"
+                      element={<Suspense fallback={pageFallback}><WmsPickWaveList /></Suspense>}
+                    />
+                    <Route
+                      path="/wms/move-orders"
+                      element={<Suspense fallback={pageFallback}><WmsMoveList /></Suspense>}
+                    />
+                    <Route
+                      path="/wms/stock-counts"
+                      element={<Suspense fallback={pageFallback}><WmsStockCountList /></Suspense>}
                     />
                     <Route
                       path="/dispatch/vehicles"
