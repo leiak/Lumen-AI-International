@@ -86,6 +86,8 @@ export const zhCN = {
   'menu.handling.resources': '枢纽与资源',
   'menu.reverse': '逆向物流',
   'menu.reverse.requests': '退货申请',
+  'menu.forecast': '需求预测',
+  'menu.forecast.runs': '预测批次',
 
   // Common
   'common.search': '搜索',

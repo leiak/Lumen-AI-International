@@ -29,7 +29,7 @@
 import { ProLayout } from '@ant-design/pro-components';
 import type { MenuDataItem } from '@ant-design/pro-components';
 import {CarOutlined, ContainerOutlined, CustomerServiceOutlined, DeploymentUnitOutlined, EnvironmentOutlined, FileProtectOutlined, FileTextOutlined,
-  RollbackOutlined, ShoppingCartOutlined, ToolOutlined,
+  LineChartOutlined, RollbackOutlined, ShoppingCartOutlined, ToolOutlined,
 } from '@ant-design/icons';
 import { useMemo } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -216,6 +216,17 @@ export default function BasicLayout() {
           icon: <RollbackOutlined />,
           children: [
             { path: '/reverse/requests', name: t('menu.reverse.requests'), perm: 'reverse:view' },
+          ],
+        },
+        // ---------------------------------------------------------------
+        // Demand forecast (Iteration 4.55) — forecast runs + volume forecast.
+        // ---------------------------------------------------------------
+        {
+          path: '/forecast',
+          name: t('menu.forecast'),
+          icon: <LineChartOutlined />,
+          children: [
+            { path: '/forecast/runs', name: t('menu.forecast.runs'), perm: 'forecast:run:list' },
           ],
         },
         // ---------------------------------------------------------------

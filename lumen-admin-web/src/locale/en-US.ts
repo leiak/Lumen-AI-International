@@ -86,6 +86,8 @@ export const enUS: Record<ZhKey, string> = {
   'menu.handling.resources': 'Hubs & Resources',
   'menu.reverse': 'Reverse Logistics',
   'menu.reverse.requests': 'Return Requests',
+  'menu.forecast': 'Demand Forecast',
+  'menu.forecast.runs': 'Forecast Runs',
 
   'common.search': 'Search',
   'common.add': 'Add',

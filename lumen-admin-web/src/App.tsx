@@ -66,6 +66,8 @@ const WmsAdjustDetail = lazy(() => import('@/pages/Wms/Adjust/Detail'));
 const WmsPickWaveList = lazy(() => import('@/pages/Wms/Wave/List'));
 const WmsMoveList = lazy(() => import('@/pages/Wms/Move/List'));
 const WmsStockCountList = lazy(() => import('@/pages/Wms/StockCount/List'));
+// Demand forecast — Iteration 4.55（预测批次 / 货量预测 / 偏差校准）.
+const ForecastRunList = lazy(() => import('@/pages/Forecast/Runs/List'));
 // Dispatch masterdata — Iteration 4.1 PR3 (vehicle / driver / carrier).
 const DispatchVehicleList = lazy(() => import('@/pages/Wms/Vehicle/List'));
 const DispatchVehicleForm = lazy(() => import('@/pages/Wms/Vehicle/Form'));
@@ -529,6 +531,10 @@ function App() {
                     <Route
                       path="/reverse/requests/:id"
                       element={<Suspense fallback={pageFallback}><ReverseDetail /></Suspense>}
+                    />
+                    <Route
+                      path="/forecast/runs"
+                      element={<Suspense fallback={pageFallback}><ForecastRunList /></Suspense>}
                     />
                   </Route>
 
