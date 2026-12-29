@@ -279,3 +279,18 @@ tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + 
 - 验收：后端空库全量 **302 类 / 1778 条** 0 失败（bootstrap 377）；前端 118 文件 / 602 条全绿，tsc 0，build 成功。
   详见 `2026-12-28-iteration-4.54-verification.md`。
 - 遗留：盘点不冻结库存、差异调整未接审批阈值、波次未做 SKU 聚合/拣货路径、不支持单任务取消。
+
+### 4.55 — 需求预测：预测批次 / 货量预测 / 偏差校准（已完成，2026-12-29，§45）
+- 新迁移 V65：2 表（`t_forecast_run`、`t_forecast_item`）+ 编号规则 25（`FORECAST_RUN:FC-yyyyMMdd-0001`）
+  + 4 状态转换（`FORECAST_RUN`：PENDING→RUNNING→COMPLETED/FAILED、COMPLETED→RECALIBRATED）
+  + 5 权限（`forecast:run:{list,view,create,execute,recalibrate}`，322–326）+ 16 绑定（691–706）；
+  4 个新 outbox 事件键（`forecast.completed`/`forecast.failed`/`forecast.recalibrated`/`demand.alert`）。
+- 后端新模块 `lumen-forecast`：SMA + 置信区间计算器（z 表 80/90/95/99、下限截 0、4 位 HALF_UP）、
+  维度 GLOBAL / CUSTOMER / ROUTE、粒度 DAY/WEEK/MONTH、`t_order` 非 CANCELLED/VOID 按创建时间归期聚合；
+  `ForecastRunService`（create/execute/recalibrate，执行失败落 FAILED 不抛 5xx，校准算 MAPE 无实际 `RUN_NO_ACTUAL`）
+  + 控制器 5 端点（`/api/v1/forecast/runs`）。
+- 前端：`services/forecast/forecast.ts` + `pages/Forecast/Runs/List.tsx`（列表/新建/详情/执行/校准）+ 路由/菜单/i18n。
+- 验收：后端空库全量 **308 类 / 1817 条** 0 失败（bootstrap 390）；前端 120 文件 / 615 条全绿，tsc 0，build 成功。
+  详见 `2026-12-29-iteration-4.55-verification.md`。
+- 遗留：仅货量预测（未做运力/库存/采购预测与模型训练）；`demand.alert` 未自动转采购申请；不支持批次取消/重跑；
+  小样本区间偏宽、无趋势/季节项。
