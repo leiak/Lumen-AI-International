@@ -70,6 +70,8 @@
         <module>lumen-reverse</module>
         <!-- 4.20: 采购供应域 -->
         <module>lumen-procurement</module>
+        <!-- 4.55: 需求预测域 -->
+        <module>lumen-forecast</module>
         <module>lumen-bootstrap</module>
     </modules>
 
