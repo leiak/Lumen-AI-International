@@ -51,4 +51,45 @@ public final class WmsConstants {
     public static final String EVT_LOC_STATE_CHANGED   = "WMS_LOCATION_STATE_CHANGED";
     public static final String EVT_INVENTORY_MOVED     = "WMS_INVENTORY_MOVED";
     public static final String EVT_THRESHOLD_EVAL      = "WMS_THRESHOLD_EVALUATED";
+
+    // ---- 4.54 库内作业 ----
+    // State machines
+    public static final String SM_MOVE         = "WMS_MOVE";
+    public static final String SM_STOCK_COUNT  = "WMS_STOCK_COUNT";
+    public static final String SM_PICK_WAVE    = "WMS_PICK_WAVE";
+
+    // Move statuses
+    public static final String MOVE_DRAFT      = "DRAFT";
+    public static final String MOVE_DONE       = "DONE";
+    public static final String MOVE_CANCELLED  = "CANCELLED";
+
+    // Stock count statuses
+    public static final String COUNT_DRAFT      = "DRAFT";
+    public static final String COUNT_COUNTING   = "COUNTING";
+    public static final String COUNT_SUBMITTED  = "SUBMITTED";
+    public static final String COUNT_ADJUSTED   = "ADJUSTED";
+    public static final String COUNT_CLOSED     = "CLOSED";
+    public static final String COUNT_CANCELLED  = "CANCELLED";
+
+    // Pick wave statuses
+    public static final String WAVE_PENDING    = "PENDING";
+    public static final String WAVE_PICKING    = "PICKING";
+    public static final String WAVE_COMPLETED  = "COMPLETED";
+    public static final String WAVE_CANCELLED  = "CANCELLED";
+
+    // Pick task statuses
+    public static final String TASK_PENDING    = "PENDING";
+    public static final String TASK_PICKING    = "PICKING";
+    public static final String TASK_PICKED     = "PICKED";
+    public static final String TASK_CANCELLED  = "CANCELLED";
+
+    // Numbering rule codes
+    public static final String NO_WAVE         = "WMS_WAVE";
+    public static final String NO_MOVE         = "WMS_MOVE";
+    public static final String NO_COUNT        = "WMS_COUNT";
+
+    // Outbox event type keys (WmsOperationEvent)
+    public static final String EVT_WMS_WAVE_COMPLETED = "wms.wave.completed";
+    public static final String EVT_WMS_MOVE_COMPLETED = "wms.move.completed";
+    public static final String EVT_WMS_COUNT_ADJUSTED = "wms.count.adjusted";
 }
