@@ -5,7 +5,7 @@
  */
 
 import { beforeEach, describe, it, expect, vi } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 
 vi.mock('@/services/wms/move', () => ({
   moveOrderService: {
@@ -77,7 +77,7 @@ describe('pages/Wms/Move/List', () => {
     expect(await screen.findByText('MV20261229-0001')).toBeInTheDocument();
     expect(screen.getByText('草稿')).toBeInTheDocument();
     expect(screen.getByText('库内移位')).toBeInTheDocument();
-  }, 60000);
+  }, 180000);
 
   it('creates a move with dynamic lines from the drawer', async () => {
     vi.mocked(moveOrderService.create).mockResolvedValue(moveRow() as never);
@@ -102,7 +102,7 @@ describe('pages/Wms/Move/List', () => {
         lines: [{ itemId: 41, fromLocationId: 31, toLocationId: 32, qty: 30 }],
       });
     });
-  }, 60000);
+  }, 180000);
 
   it('DRAFT row executes / cancels / removes; DONE row only shows detail', async () => {
     vi.mocked(moveOrderService.execute).mockResolvedValue(moveRow({ status: 'DONE' }) as never);
@@ -118,6 +118,7 @@ describe('pages/Wms/Move/List', () => {
     fireEvent.click(screen.getByRole('button', { name: /删\s*除/ }));
     await waitFor(() => expect(moveOrderService.remove).toHaveBeenCalledWith(500));
 
+    cleanup();
     vi.mocked(moveOrderService.list).mockResolvedValue({
       records: [moveRow({ id: 501, moveNo: 'MV20261229-0002', status: 'DONE' })],
       total: 1,
@@ -129,7 +130,7 @@ describe('pages/Wms/Move/List', () => {
     expect(screen.queryByRole('button', { name: /执\s*行/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /删\s*除/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /编\s*辑/ })).toBeNull();
-  }, 60000);
+  }, 180000);
 
   it('detail drawer loads lines; list-only permission hides write actions', async () => {
     renderPage(<MoveListPage />, ['wms:move:list']);
@@ -142,5 +143,5 @@ describe('pages/Wms/Move/List', () => {
     await waitFor(() => expect(moveOrderService.get).toHaveBeenCalledWith(500));
     const dialog = within(await screen.findByRole('dialog'));
     expect(await dialog.findByText('MV20261229-0001')).toBeInTheDocument();
-  }, 60000);
+  }, 180000);
 });

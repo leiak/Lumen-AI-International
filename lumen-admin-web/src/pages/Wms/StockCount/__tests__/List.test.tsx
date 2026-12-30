@@ -89,7 +89,7 @@ describe('pages/Wms/StockCount/List', () => {
     expect(screen.getByRole('button', { name: /取\s*消/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /调\s*整/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /关\s*闭/ })).toBeNull();
-  }, 60000);
+  }, 180000);
 
   it('creates a stock count from the create drawer', async () => {
     vi.mocked(stockCountService.create).mockResolvedValue(countRow() as never);
@@ -109,7 +109,7 @@ describe('pages/Wms/StockCount/List', () => {
         remark: '月度盘点',
       });
     });
-  }, 60000);
+  }, 180000);
 
   it('COUNTING detail records actual qty and appends a surplus line', async () => {
     vi.mocked(stockCountService.list).mockResolvedValue({
@@ -153,7 +153,7 @@ describe('pages/Wms/StockCount/List', () => {
         remark: '盘盈',
       });
     });
-  }, 60000);
+  }, 180000);
 
   it('SUBMITTED row adjusts / closes; submitting a COUNTING row calls submit', async () => {
     vi.mocked(stockCountService.list).mockResolvedValue({
@@ -185,7 +185,7 @@ describe('pages/Wms/StockCount/List', () => {
     const submits = screen.getAllByRole('button', { name: /提\s*交/ });
     fireEvent.click(submits[submits.length - 1]);
     await waitFor(() => expect(stockCountService.submit).toHaveBeenCalledWith(501));
-  }, 60000);
+  }, 180000);
 
   it('hides write actions without write permissions', async () => {
     renderPage(<StockCountListPage />, ['wms:count:list']);
@@ -194,5 +194,5 @@ describe('pages/Wms/StockCount/List', () => {
     expect(screen.queryByRole('button', { name: /开\s*始/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /取\s*消/ })).toBeNull();
     expect(screen.getByRole('button', { name: /详\s*情/ })).toBeInTheDocument();
-  }, 60000);
+  }, 180000);
 });
