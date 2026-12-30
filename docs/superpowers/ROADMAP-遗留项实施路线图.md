@@ -294,3 +294,18 @@ tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + 
   详见 `2026-12-29-iteration-4.55-verification.md`。
 - 遗留：仅货量预测（未做运力/库存/采购预测与模型训练）；`demand.alert` 未自动转采购申请；不支持批次取消/重跑；
   小样本区间偏宽、无趋势/季节项。
+
+### 4.56 — 多式联运分润与成本分摊（已完成，2026-12-30，§46）
+- 新迁移 V66：5 表（`t_order_cost_item`、`t_profit_share_rule`、`t_order_profit_snapshot`、`t_profit_allocation_item`、
+  `t_profit_share_item`）+ 编号 26 `PROFIT_SNAPSHOT:PFT` / 27 `COST_ITEM:CST` + 状态机 `PROFIT_SNAPSHOT` 3 条
+  + 权限 327–335（`profit:cost|rule|snapshot:*`）+ 34 绑定（707–740）；4 个事件键（`profit.cost.recorded`/
+  `profit.snapshot.completed`/`profit.snapshot.failed`/`profit.shared`）。
+- 后端新模块 `lumen-profit`：`ProfitCalculator`（最大余数法分摊、ratio 6 位、毛利率、分润金额）、
+  成本归集（币种/汇率折算）、分润规则（同合作方 ACTIVE 唯一、ACTIVE→DISABLED）、利润快照（版本自增、
+  EQUAL/CUSTOM 权重、收入=RECEIVABLE 净额合计、成本行按段/公共池分类、SALES/CARRIER 规则匹配且合计>1 失败、
+  失败清明细落 FAILED 不抛 5xx）+ 3 控制器 9 端点（`/api/v1/profit/*`）。
+- 前端：`services/profit/profit.ts` + 3 页面（成本归集/分润规则/利润快照）+ 路由/菜单/i18n。
+- 验收：后端空库全量 **316 类 / 1870 条** 0 失败（bootstrap IT 119/399）；前端 124 文件 / 638 条全绿，tsc 0，build 成功。
+  详见 `2026-12-30-iteration-4.56-verification.md`。
+- 遗留：不做 ERP 取数/税与汇兑损益/付款结算单/跨单分摊/自动按重量体积取数/多级代理链/分润冲销；
+  快照 FAILED/COMPLETED 不可重算；规则无生效期/优先级/阶梯；公共成本仅单一 EQUAL/CUSTOM 基线。
