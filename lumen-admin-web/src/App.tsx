@@ -68,6 +68,10 @@ const WmsMoveList = lazy(() => import('@/pages/Wms/Move/List'));
 const WmsStockCountList = lazy(() => import('@/pages/Wms/StockCount/List'));
 // Demand forecast — Iteration 4.55（预测批次 / 货量预测 / 偏差校准）.
 const ForecastRunList = lazy(() => import('@/pages/Forecast/Runs/List'));
+// Profit allocation — Iteration 4.56（成本归集 / 分润规则 / 利润快照）.
+const ProfitCostItemList = lazy(() => import('@/pages/Profit/CostItems/List'));
+const ProfitShareRuleList = lazy(() => import('@/pages/Profit/ShareRules/List'));
+const ProfitSnapshotList = lazy(() => import('@/pages/Profit/Snapshots/List'));
 // Dispatch masterdata — Iteration 4.1 PR3 (vehicle / driver / carrier).
 const DispatchVehicleList = lazy(() => import('@/pages/Wms/Vehicle/List'));
 const DispatchVehicleForm = lazy(() => import('@/pages/Wms/Vehicle/Form'));
@@ -535,6 +539,18 @@ function App() {
                     <Route
                       path="/forecast/runs"
                       element={<Suspense fallback={pageFallback}><ForecastRunList /></Suspense>}
+                    />
+                    <Route
+                      path="/profit/cost-items"
+                      element={<Suspense fallback={pageFallback}><ProfitCostItemList /></Suspense>}
+                    />
+                    <Route
+                      path="/profit/share-rules"
+                      element={<Suspense fallback={pageFallback}><ProfitShareRuleList /></Suspense>}
+                    />
+                    <Route
+                      path="/profit/snapshots"
+                      element={<Suspense fallback={pageFallback}><ProfitSnapshotList /></Suspense>}
                     />
                   </Route>
 

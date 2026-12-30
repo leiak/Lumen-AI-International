@@ -88,6 +88,11 @@ export const zhCN = {
   'menu.reverse.requests': '退货申请',
   'menu.forecast': '需求预测',
   'menu.forecast.runs': '预测批次',
+  // Iteration 4.56 — 利润核算 / 成本归集 / 分润规则
+  'menu.profit': '利润核算',
+  'menu.profit.costItems': '成本归集',
+  'menu.profit.shareRules': '分润规则',
+  'menu.profit.snapshots': '利润快照',
 
   // Common
   'common.search': '搜索',

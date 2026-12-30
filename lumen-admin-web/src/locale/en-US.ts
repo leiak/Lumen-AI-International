@@ -88,6 +88,11 @@ export const enUS: Record<ZhKey, string> = {
   'menu.reverse.requests': 'Return Requests',
   'menu.forecast': 'Demand Forecast',
   'menu.forecast.runs': 'Forecast Runs',
+  // Iteration 4.56 — profit accounting / cost items / share rules
+  'menu.profit': 'Profit Accounting',
+  'menu.profit.costItems': 'Cost Items',
+  'menu.profit.shareRules': 'Share Rules',
+  'menu.profit.snapshots': 'Profit Snapshots',
 
   'common.search': 'Search',
   'common.add': 'Add',

@@ -28,7 +28,7 @@
 
 import { ProLayout } from '@ant-design/pro-components';
 import type { MenuDataItem } from '@ant-design/pro-components';
-import {CarOutlined, ContainerOutlined, CustomerServiceOutlined, DeploymentUnitOutlined, EnvironmentOutlined, FileProtectOutlined, FileTextOutlined,
+import {AccountBookOutlined, CarOutlined, ContainerOutlined, CustomerServiceOutlined, DeploymentUnitOutlined, EnvironmentOutlined, FileProtectOutlined, FileTextOutlined,
   LineChartOutlined, RollbackOutlined, ShoppingCartOutlined, ToolOutlined,
 } from '@ant-design/icons';
 import { useMemo } from 'react';
@@ -227,6 +227,31 @@ export default function BasicLayout() {
           icon: <LineChartOutlined />,
           children: [
             { path: '/forecast/runs', name: t('menu.forecast.runs'), perm: 'forecast:run:list' },
+          ],
+        },
+        // ---------------------------------------------------------------
+        // Profit allocation (Iteration 4.56) — cost items / share rules / snapshots.
+        // ---------------------------------------------------------------
+        {
+          path: '/profit',
+          name: t('menu.profit'),
+          icon: <AccountBookOutlined />,
+          children: [
+            {
+              path: '/profit/cost-items',
+              name: t('menu.profit.costItems'),
+              perm: 'profit:cost:list',
+            },
+            {
+              path: '/profit/share-rules',
+              name: t('menu.profit.shareRules'),
+              perm: 'profit:rule:list',
+            },
+            {
+              path: '/profit/snapshots',
+              name: t('menu.profit.snapshots'),
+              perm: 'profit:snapshot:list',
+            },
           ],
         },
         // ---------------------------------------------------------------
