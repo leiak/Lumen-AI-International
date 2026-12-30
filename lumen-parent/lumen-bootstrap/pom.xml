@@ -115,6 +115,12 @@
             <artifactId>lumen-forecast</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- 4.56: 分润与成本分摊域. 显式声明, 保证 V66 迁移与 Profit*Controller 在 classpath 上 -->
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-profit</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>

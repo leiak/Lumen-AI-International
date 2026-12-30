@@ -72,6 +72,8 @@
         <module>lumen-procurement</module>
         <!-- 4.55: 需求预测域 -->
         <module>lumen-forecast</module>
+        <!-- 4.56: 分润与成本分摊域 -->
+        <module>lumen-profit</module>
         <module>lumen-bootstrap</module>
     </modules>
 
