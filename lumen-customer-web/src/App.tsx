@@ -26,6 +26,7 @@ import TaskList from './pages/Handling/TaskList';
 import TaskDetail from './pages/Handling/TaskDetail';
 import RequestList from './pages/Reverse/RequestList';
 import RequestDetail from './pages/Reverse/RequestDetail';
+import NotificationList from './pages/Notifications/NotificationList';
 
 export default function App() {
   return (
@@ -42,6 +43,7 @@ export default function App() {
         */}
         <Route path="/select-customer" element={<RequireAuth><SelectCustomer /></RequireAuth>} />
         <Route path="/track" element={<RequireAuth><TrackList /></RequireAuth>} />
+        <Route path="/notifications" element={<RequireAuth><NotificationList /></RequireAuth>} />
         <Route path="/track/:doId" element={<RequireAuth><TrackDetail /></RequireAuth>} />
         <Route path="/orders" element={<RequireAuth><OrderList /></RequireAuth>} />
         <Route path="/orders/new" element={<RequireAuth><CreateOrder /></RequireAuth>} />

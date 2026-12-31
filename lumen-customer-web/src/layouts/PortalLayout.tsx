@@ -35,6 +35,7 @@ import {
   DeploymentUnitOutlined,
   ToolOutlined,
   RollbackOutlined,
+  BellOutlined,
 } from '@ant-design/icons';
 import {
   Outlet,
@@ -66,6 +67,7 @@ const MENU: Array<{ key: string; path: string; icon: React.ReactNode; label: str
   { key: 'freight-orders', path: '/freight-orders', icon: <FileTextOutlined />, label: zhCN.menu.freightOrders },
   { key: 'freight-orders-new', path: '/freight-orders/new', icon: <PlusSquareOutlined />, label: zhCN.menu.createFreightOrder },
   { key: 'track', path: '/track', icon: <TruckOutlined />, label: zhCN.menu.track },
+  { key: 'notifications', path: '/notifications', icon: <BellOutlined />, label: zhCN.menu.notifications },
   { key: 'reconciliation', path: '/reconciliation', icon: <FileTextOutlined />, label: zhCN.menu.reconciliation },
   { key: 'invoices', path: '/invoices', icon: <FileTextOutlined />, label: zhCN.menu.invoice },
   { key: 'payments', path: '/payments', icon: <WalletOutlined />, label: zhCN.menu.payment },
