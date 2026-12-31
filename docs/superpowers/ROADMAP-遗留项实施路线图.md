@@ -309,3 +309,19 @@ tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + 
   详见 `2026-12-30-iteration-4.56-verification.md`。
 - 遗留：不做 ERP 取数/税与汇兑损益/付款结算单/跨单分摊/自动按重量体积取数/多级代理链/分润冲销；
   快照 FAILED/COMPLETED 不可重算；规则无生效期/优先级/阶梯；公共成本仅单一 EQUAL/CUSTOM 基线。
+
+### 4.57 — 通知真实渠道与事件触达（已完成，2026-12-31，§48）
+- 新迁移 V67：模板表 `locale` 多语言改造（唯一键 `(tenant_id, code, channel, locale)`）+ 2 表（`t_notification_message`、
+  `t_notification_unsubscribe`）+ 编号 28 `NOTIFICATION_MESSAGE:NTF` + 状态机 `NOTIFICATION_MESSAGE` 6 条
+  + 权限 336–340（`notification:message|unsubscribe:*`）+ 19 绑定（741–759）+ 模板种子 22 行（id 2–23，5 场景中英）；
+  4 个事件键（`notification.message.sent/failed/dead/read`）。
+- 后端：真实渠道 `SmtpEmailProvider`（smtp 模式）/`HttpSmsProvider`/`HttpImProvider`（http 模式）与 Mock 开关；
+  `NotificationMessageService`（模板 locale 回落、`${var}` 渲染、退订跳过、24h 去重、每日上限、失败退避 60-300-1800 →
+  DEAD、手工重试、`notification_send_log` 逐次记录）；`NotificationInboxService`（收件箱/未读/已读/退订/恢复）；
+  `NotificationRetryScheduler` 跨租户到期重试；5 事件订阅（订单状态/里程碑/异常升级含 SMS+内部邮箱/报价发出/订舱确认）；
+  管理端消息记录与退订管理 2 控制器 + 客户门户 `/api/customer/notifications` 5 端点。
+- 前端：admin 消息记录页/退订管理页/模板页 IN_APP+locale；customer 门户消息中心（未读、全部已读、退订邮件/短信）。
+- 验收：后端空库全量 **325 类 / 1923 条** 0 失败（bootstrap IT 123/415）；admin-web 127 文件 / 651 条、
+  customer-web 35 文件 / 231 条全绿，tsc 0，build 成功。详见 `2026-12-31-iteration-4.57-verification.md`。
+- 遗留：真实 SMTP/短信/IM 账号与网关联调（部署方配置，默认 mock）、微信/WhatsApp/钉钉/飞书、
+  模板可视化编辑、渠道自动回落、定时/延迟发送、批量发送与报表、站内信实时推送、管理员令牌瘦身（请求头 8KB 已放宽到 64KB）。
