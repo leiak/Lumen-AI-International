@@ -12,6 +12,8 @@ export const enUS: Record<ZhKey, string> = {
   'menu.dicts': 'Dictionaries',
   'menu.numberRules': 'Number Rules',
   'menu.notifications': 'Notification Templates',
+  'menu.notificationMessages': 'Notification Messages',
+  'menu.notificationUnsubscribes': 'Notification Unsubscribes',
   'menu.auditLogs': 'Audit Logs',
   'menu.wms': 'Warehouse Management',
   'menu.wms.warehouses': 'Warehouses',

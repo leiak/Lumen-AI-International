@@ -12,6 +12,8 @@ export const zhCN = {
   'menu.dicts': '数据字典',
   'menu.numberRules': '编号规则',
   'menu.notifications': '通知模板',
+  'menu.notificationMessages': '通知消息',
+  'menu.notificationUnsubscribes': '通知退订',
   'menu.auditLogs': '审计日志',
   'menu.wms': '仓储管理',
   'menu.wms.warehouses': '仓库',

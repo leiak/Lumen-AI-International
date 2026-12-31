@@ -43,6 +43,8 @@ const Permissions = lazy(() => import('@/pages/Permissions'));
 const Dict = lazy(() => import('@/pages/Dict'));
 const NumberRule = lazy(() => import('@/pages/NumberRule'));
 const Notification = lazy(() => import('@/pages/Notification'));
+const NotificationMessages = lazy(() => import('@/pages/Notification/Messages/List'));
+const NotificationUnsubscribes = lazy(() => import('@/pages/Notification/Unsubscribes/List'));
 const AuditLog = lazy(() => import('@/pages/AuditLog'));
 // WMS masterdata pages — Iteration 3.0a PR1 vertical slice.
 const WmsWarehouse = lazy(() => import('@/pages/Wms/Warehouse'));
@@ -197,6 +199,14 @@ function App() {
                     <Route
                       path="/notifications"
                       element={<Suspense fallback={pageFallback}><Notification /></Suspense>}
+                    />
+                    <Route
+                      path="/notification/messages"
+                      element={<Suspense fallback={pageFallback}><NotificationMessages /></Suspense>}
+                    />
+                    <Route
+                      path="/notification/unsubscribes"
+                      element={<Suspense fallback={pageFallback}><NotificationUnsubscribes /></Suspense>}
                     />
                     <Route
                       path="/audit-logs"

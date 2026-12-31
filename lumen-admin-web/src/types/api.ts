@@ -107,12 +107,14 @@ export interface SysNumberRule {
 // Notification
 // ---------------------------------------------------------------------------
 
-export type NotificationChannel = 'EMAIL' | 'SMS' | 'IM';
+export type NotificationChannel = 'EMAIL' | 'SMS' | 'IM' | 'IN_APP';
 
 export interface NotificationTemplate {
   id: number;
   code: string;
   channel: NotificationChannel;
+  /** 4.57 — 模板语言 (zh-CN / en-US)，唯一键 (tenant_id, code, channel, locale)。 */
+  locale?: string;
   subject?: string;
   content?: string;
   vars?: string;

@@ -32,6 +32,12 @@ const CHANNEL_ENUM: Record<NotificationChannel, { text: string }> = {
   EMAIL: { text: '邮件' },
   SMS: { text: '短信' },
   IM: { text: '即时通讯' },
+  IN_APP: { text: '站内信' },
+};
+
+const LOCALE_ENUM = {
+  'zh-CN': { text: '简体中文' },
+  'en-US': { text: 'English' },
 };
 
 const STATUS_ENUM = {
@@ -78,6 +84,13 @@ export default function Notification() {
       dataIndex: 'channel',
       width: 100,
       valueEnum: CHANNEL_ENUM,
+      valueType: 'select',
+    },
+    {
+      title: '语言',
+      dataIndex: 'locale',
+      width: 110,
+      valueEnum: LOCALE_ENUM,
       valueType: 'select',
     },
     { title: '主题', dataIndex: 'subject', width: 220, ellipsis: true },
@@ -192,6 +205,13 @@ export default function Notification() {
           valueEnum={CHANNEL_ENUM}
           rules={[{ required: true }]}
         />
+        <ProFormSelect
+          name="locale"
+          label="语言"
+          initialValue="zh-CN"
+          valueEnum={LOCALE_ENUM}
+          rules={[{ required: true }]}
+        />
         <ProFormText name="subject" label="主题" />
         <ProFormTextArea name="content" label="内容" fieldProps={{ rows: 4 }} />
         <ProFormSelect
@@ -220,6 +240,7 @@ export default function Notification() {
         }}
       >
         <ProFormSelect name="channel" label="渠道" valueEnum={CHANNEL_ENUM} />
+        <ProFormSelect name="locale" label="语言" valueEnum={LOCALE_ENUM} />
         <ProFormText name="subject" label="主题" />
         <ProFormTextArea name="content" label="内容" fieldProps={{ rows: 4 }} />
         <ProFormSelect

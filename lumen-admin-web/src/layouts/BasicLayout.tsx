@@ -60,6 +60,8 @@ export default function BasicLayout() {
         { path: '/dicts', name: t('menu.dicts'), perm: 'dict:list' },
         { path: '/number-rules', name: t('menu.numberRules'), perm: 'number-rule:list' },
         { path: '/notifications', name: t('menu.notifications'), perm: 'notification_template:list' },
+        { path: '/notification/messages', name: t('menu.notificationMessages'), perm: 'notification:message:list' },
+        { path: '/notification/unsubscribes', name: t('menu.notificationUnsubscribes'), perm: 'notification:unsubscribe:list' },
         { path: '/audit-logs', name: t('menu.auditLogs'), perm: 'audit:list' },
         // ---------------------------------------------------------------
         // WMS (Iteration 3.0a vertical slice)
