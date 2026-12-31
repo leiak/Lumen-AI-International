@@ -12,7 +12,10 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { App, ConfigProvider } from 'antd';
+import zhCN from 'antd/locale/zh_CN';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 vi.mock('@/services/booking/booking', () => ({
   bookingService: {
@@ -32,7 +35,9 @@ vi.mock('@/services/booking/booking', () => ({
 
 import { bookingService } from '@/services/booking/booking';
 import BookingDetailPage from '@/pages/Booking/Detail';
-import { renderPage } from '@/test/renderPage';
+import { installJsdomShims } from '@/test/renderPage';
+import { AuthContext } from '@/auth/AuthProvider';
+import type { AuthContextValue } from '@/auth/types';
 
 const base = {
   id: 6,
@@ -61,11 +66,33 @@ const base = {
   ],
 };
 
-const renderDetail = (perms: string[]) =>
-  renderPage(<BookingDetailPage />, perms, {
-    initialEntries: ['/booking/bookings/6'],
-    routePath: '/booking/bookings/:id',
-  });
+function renderDetail(perms: string[]) {
+  installJsdomShims();
+  const auth: AuthContextValue = {
+    user: { userId: 1, tenantId: 1, username: 'tester', roles: [], perms },
+    isAuthenticated: true,
+    isLoading: false,
+    login: async () => {},
+    logout: () => {},
+    refresh: async () => 'token',
+    setUser: () => {},
+  } as unknown as AuthContextValue;
+  return render(
+    <AuthContext.Provider value={auth}>
+      <ConfigProvider locale={zhCN}>
+        <App>
+          <MemoryRouter initialEntries={['/booking/bookings/6']}>
+            <Routes>
+              <Route path="/booking/bookings/:id" element={<BookingDetailPage />} />
+              <Route path="/orders/:id" element={<div>委托单详情落地</div>} />
+              <Route path="/booking/bookings" element={<div>订舱列表落地</div>} />
+            </Routes>
+          </MemoryRouter>
+        </App>
+      </ConfigProvider>
+    </AuthContext.Provider>,
+  );
+}
 
 describe('pages/Booking/Detail', () => {
   beforeEach(() => {
@@ -223,5 +250,42 @@ describe('pages/Booking/Detail', () => {
       });
     },
     60000,
+  );
+
+  it(
+    '4.58 展示 VGM/SI/报关/危申报截关与网关字段，并可跳转委托单详情',
+    async () => {
+      vi.mocked(bookingService.get).mockResolvedValue({
+        ...base,
+        bookingStatus: 'PENDING',
+        vgmCutOffAt: '2026-12-19T12:00:00',
+        siCutOffAt: '2026-12-18T17:00:00',
+        customsCutOffAt: '2026-12-17T09:30:00',
+        dgrCutOffAt: '2026-12-15T16:00:00',
+        gatewayAttempts: 2,
+        lastGatewayError: 'GATEWAY_500',
+      });
+
+      renderDetail(['booking:view', 'order:view']);
+
+      await screen.findByText('BK-2026-0001');
+      expect(screen.getByText('VGM 截关')).toBeInTheDocument();
+      expect(screen.getByText('2026-12-19T12:00:00')).toBeInTheDocument();
+      expect(screen.getByText('SI 截关')).toBeInTheDocument();
+      expect(screen.getByText('2026-12-18T17:00:00')).toBeInTheDocument();
+      expect(screen.getByText('报关截关')).toBeInTheDocument();
+      expect(screen.getByText('2026-12-17T09:30:00')).toBeInTheDocument();
+      expect(screen.getByText('危申报截关')).toBeInTheDocument();
+      expect(screen.getByText('2026-12-15T16:00:00')).toBeInTheDocument();
+      expect(screen.getByText('网关尝试次数')).toBeInTheDocument();
+      expect(screen.getByText('2')).toBeInTheDocument();
+      expect(screen.getByText('最近网关错误')).toBeInTheDocument();
+      expect(screen.getByText('GATEWAY_500')).toBeInTheDocument();
+
+      const orderBtn = screen.getByRole('button', { name: /查看委托单/ });
+      fireEvent.click(orderBtn);
+      expect(await screen.findByText('委托单详情落地')).toBeInTheDocument();
+    },
+    90000,
   );
 });

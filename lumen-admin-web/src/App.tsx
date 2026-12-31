@@ -132,6 +132,7 @@ const QuotationQuotationList = lazy(() => import('@/pages/Quotation/Quotation/Li
 const QuotationQuotationDetail = lazy(() => import('@/pages/Quotation/Quotation/Detail'));
 // 订舱域 — Iteration 4.22（对应 4.14 后端的订舱主单）。
 const BookingList = lazy(() => import('@/pages/Booking/List'));
+const BookingForm = lazy(() => import('@/pages/Booking/Form'));
 const BookingDetail = lazy(() => import('@/pages/Booking/Detail'));
 // 跟踪域 / 报关域 — Iteration 4.23（对应 4.16 跟踪事件 4 端点 + 4.17 报关 12 端点）。
 const TrackingList = lazy(() => import('@/pages/Tracking/List'));
@@ -486,6 +487,10 @@ function App() {
                     <Route
                       path="/booking/bookings"
                       element={<Suspense fallback={pageFallback}><BookingList /></Suspense>}
+                    />
+                    <Route
+                      path="/booking/bookings/new"
+                      element={<Suspense fallback={pageFallback}><BookingForm /></Suspense>}
                     />
                     <Route
                       path="/booking/bookings/:id"

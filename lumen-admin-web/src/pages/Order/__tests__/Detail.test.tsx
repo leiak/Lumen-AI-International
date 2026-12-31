@@ -22,7 +22,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { App, ConfigProvider } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 import OrderDetailPage from '@/pages/Order/Detail';
 import { AuthContext } from '@/auth/AuthProvider';
@@ -335,10 +335,17 @@ describe('pages/Order/Detail', () => {
   }, 180000);
 });
 
+/** 4.58：落地点展示查询串，验证带过来的 `?orderId=`。 */
+function LocationProbe() {
+  const loc = useLocation();
+  return <div>新建订舱落地:{loc.search}</div>;
+}
+
 describe('pages/Order/Detail 4.38 段/任务深链', () => {
   /** 带目标路由的包装器：点按钮后真实跳转，断言落地页占位出现。 */
   function renderDeepLink(perms: string[], state: string) {
-    vi.mocked(orderService.get).mockResolvedValue(detail([state]) as never);
+    // 4.58：orderStatus 跟随 state（4.38 深链入口与状态无关，既有断言不受影响）
+    vi.mocked(orderService.get).mockResolvedValue({ ...detail([state]), orderStatus: state } as never);
     const user = {
       userId: 1,
       tenantId: 1,
@@ -364,6 +371,7 @@ describe('pages/Order/Detail 4.38 段/任务深链', () => {
                 <Route path="/orders/:id" element={<OrderDetailPage />} />
                 <Route path="/segment/segments" element={<div>段列表落地</div>} />
                 <Route path="/handling/tasks" element={<div>任务列表落地</div>} />
+                <Route path="/booking/bookings/new" element={<LocationProbe />} />
               </Routes>
             </MemoryRouter>
           </App>
@@ -397,6 +405,7 @@ describe('pages/Order/Detail 4.38 段/任务深链', () => {
     });
     expect(screen.queryByRole('button', { name: /查看运输段/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /查看转运任务/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /创建订舱/ })).toBeNull();
   }, 180000);
 
   it('CANCELLED 单也渲染两入口（只读导航与状态无关）', async () => {
@@ -407,5 +416,22 @@ describe('pages/Order/Detail 4.38 段/任务深链', () => {
     });
     expect(screen.getByRole('button', { name: /查看运输段/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /查看转运任务/ })).toBeInTheDocument();
+  }, 180000);
+
+  it('4.58 有 booking:create 且委托单 CONFIRMED 时「创建订舱」跳建单页并带 orderId；非可订舱状态不渲染', async () => {
+    renderDeepLink(['order:view', 'booking:create'], 'CONFIRMED');
+
+    await waitFor(() => {
+      expect(screen.getByText('ORD-20261111-0001')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /创建订舱/ }));
+    expect(await screen.findByText('新建订舱落地:?orderId=7')).toBeInTheDocument();
+
+    // 非可订舱状态（PENDING_CONFIRM）不渲染入口
+    renderDeepLink(['order:view', 'booking:create'], 'PENDING_CONFIRM');
+    await waitFor(() => {
+      expect(screen.getAllByText('ORD-20261111-0001').length).toBeGreaterThan(0);
+    });
+    expect(screen.queryByRole('button', { name: /创建订舱/ })).toBeNull();
   }, 180000);
 });

@@ -70,6 +70,9 @@ const ACTIONS: OrderAction[] = [
 /**
  * 原因最少 5 个字 —— 后端 `OrderConstants.REASON_MIN_LENGTH` (= 5)。
  */
+/** 4.58：订舱可建单的委托单状态（对齐后端 `BookingServiceImpl.BOOKABLE_ORDER_STATES`）。 */
+const BOOKABLE_ORDER_STATUSES = ['CONFIRMED', 'IN_OPERATION'];
+
 const REASON_MIN = 5;
 /**
  * 原因最多 255 个字 —— 后端 `OrderConstants.REASON_MAX_LENGTH` (= 255);
@@ -201,6 +204,15 @@ export default function OrderDetailPage() {
               {a.label}
             </Button>
           ))}
+          {/* 4.58 订舱建单入口：仅已确认/操作中的委托单可建订舱；后端仍兜底 25004。 */}
+          {access.canRead('booking:create') && BOOKABLE_ORDER_STATUSES.includes(detail.orderStatus) && (
+            <Button
+              style={{ marginLeft: 8 }}
+              onClick={() => nav(`/booking/bookings/new?orderId=${detail.id}`)}
+            >
+              创建订舱
+            </Button>
+          )}
           {/* 4.38 只读深链：委托单主键即段/任务查询的 orderId，与状态机无关。 */}
           {access.canRead('segment:view') && (
             <Button

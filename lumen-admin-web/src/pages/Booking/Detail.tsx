@@ -156,6 +156,9 @@ export default function BookingDetailPage() {
     <div>
       <Space style={{ marginBottom: 16, flexWrap: 'wrap' }}>
         <Button onClick={() => nav('/booking/bookings')}>返回列表</Button>
+        {data?.orderId != null && access.canRead('order:view') && (
+          <Button onClick={() => nav(`/orders/${data.orderId}`)}>查看委托单</Button>
+        )}
         {status === 'PENDING' && access.canRead('booking:submit') && (
           <Button
             type="primary"
@@ -212,9 +215,15 @@ export default function BookingDetailPage() {
         <Descriptions.Item label="ETD">{data?.etd ?? '—'}</Descriptions.Item>
         <Descriptions.Item label="ETA">{data?.eta ?? '—'}</Descriptions.Item>
         <Descriptions.Item label="截关时间">{data?.cutOffAt ?? '—'}</Descriptions.Item>
+        <Descriptions.Item label="VGM 截关">{data?.vgmCutOffAt ?? '—'}</Descriptions.Item>
+        <Descriptions.Item label="SI 截关">{data?.siCutOffAt ?? '—'}</Descriptions.Item>
+        <Descriptions.Item label="报关截关">{data?.customsCutOffAt ?? '—'}</Descriptions.Item>
+        <Descriptions.Item label="危申报截关">{data?.dgrCutOffAt ?? '—'}</Descriptions.Item>
         <Descriptions.Item label="合约号">{data?.contractNo ?? '—'}</Descriptions.Item>
         <Descriptions.Item label="舱位">{data?.allocatedSpace ?? '—'}</Descriptions.Item>
         <Descriptions.Item label="请求幂等键">{data?.requestId ?? '—'}</Descriptions.Item>
+        <Descriptions.Item label="网关尝试次数">{data?.gatewayAttempts ?? '—'}</Descriptions.Item>
+        <Descriptions.Item label="最近网关错误">{data?.lastGatewayError ?? '—'}</Descriptions.Item>
         <Descriptions.Item label="备注">{data?.remark ?? '—'}</Descriptions.Item>
       </Descriptions>
 

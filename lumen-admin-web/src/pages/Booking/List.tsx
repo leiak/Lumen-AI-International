@@ -4,8 +4,8 @@
  * 对应后端 `/api/v1/bookings`（`BookingController`）。`GET /bookings` 是本迭代
  * 给后端补的列表端点（此前只有 get 与 8 个动作方法）。
  *
- * 订舱由委托单驱动（需要 orderId + 箱货明细 + 各截关时间），列表页**不放开新建**；
- * 建单入口留待与委托单详情联动时再做。
+ * 4.58 起工具栏开放「新建订舱」入口（`booking:create`）→ `/booking/bookings/new`；
+ * 委托单详情页也有「创建订舱」入口（带 `?orderId=` 预选并带入）。建单页见 `Booking/Form.tsx`。
  */
 
 import type { ProColumns } from '@ant-design/pro-components';
@@ -142,6 +142,17 @@ export default function BookingListPage() {
       pagination={{ defaultPageSize: 20, showSizeChanger: true }}
       toolBarRender={() => {
         const tools: ReactNode[] = [];
+        if (access.canRead('booking:create') && access.canRead('booking:view')) {
+          tools.push(
+            <Button
+              key="create"
+              type="primary"
+              onClick={() => nav('/booking/bookings/new')}
+            >
+              新建订舱
+            </Button>,
+          );
+        }
         if (access.canRead('booking:view')) {
           tools.push(
             <Button key="export-xlsx" loading={exporting === 'xlsx'} onClick={() => void doExport('xlsx')}>

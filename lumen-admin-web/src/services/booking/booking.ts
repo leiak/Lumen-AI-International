@@ -47,6 +47,14 @@ export interface BookingView {
   contractNo?: string;
   allocatedSpace?: string;
   cargo?: BookingCargoView[];
+  /** 4.58 追加：VGM / SI / 报关 / 危申报截关时间（管理端详情页展示）。 */
+  vgmCutOffAt?: string;
+  siCutOffAt?: string;
+  customsCutOffAt?: string;
+  dgrCutOffAt?: string;
+  /** 4.58 追加：渠道外发尝试次数与最近网关错误。 */
+  gatewayAttempts?: number;
+  lastGatewayError?: string;
 }
 
 /** `BookingDtos.CargoRequest` 镜像。 */
@@ -85,6 +93,19 @@ export interface CreateBookingPayload {
   remark?: string;
   cargo?: CreateBookingCargoPayload[];
 }
+
+/**
+ * 4.58：订舱渠道枚举（对齐后端 `BookingServiceImpl.ALLOWED_BOOKING_CHANNELS` 与
+ * `docs/business/booking/06-订舱操作业务细化-v3.0.md`：EDI/API/邮件/电话/微信）。
+ * 后端空白缺省 EMAIL，非法值返回 25001 PARAM_INVALID。
+ */
+export const BOOKING_CHANNEL_OPTIONS = [
+  { value: 'EMAIL', label: '邮件' },
+  { value: 'EDI', label: 'EDI' },
+  { value: 'API', label: 'API' },
+  { value: 'PHONE', label: '电话' },
+  { value: 'WECHAT', label: '微信' },
+] as const;
 
 export const bookingService = {
   /** GET /bookings — 全量列表（后端无分页信封）。 */
