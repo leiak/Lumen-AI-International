@@ -13,7 +13,7 @@
  * 动作按钮文案刻意避开两字词（「取消订舱」而非「取消」），否则会与 Modal 的「取 消」撞车。
  */
 
-import { App, Button, Descriptions, Form, Input, Modal, Space, Spin, Table, Tag } from 'antd';
+import { App, Button, Descriptions, Form, Input, Modal, Space, Spin, Table, Tabs, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -21,6 +21,9 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useAccess } from '@/hooks/useAccess';
 import { bookingService } from '@/services/booking/booking';
 import type { BookingCargoView, BookingView } from '@/services/booking/booking';
+import BlTab from './tabs/BlTab';
+import ContainerTab from './tabs/ContainerTab';
+import SiTab from './tabs/SiTab';
 
 const STATUS_LABEL: Record<string, { text: string; color: string }> = {
   PENDING: { text: '待提交', color: 'default' },
@@ -152,6 +155,19 @@ export default function BookingDetailPage() {
   const statusMeta = STATUS_LABEL[status] ?? { text: status, color: 'default' };
   const vessel = `${data?.vesselName ?? '—'} / ${data?.voyageNo ?? '—'}`;
 
+  // 4.59：单证页签（按权限显示；无任何单证查看权限时不渲染 Tabs）
+  const docTabs = [
+    ...(access.canRead('bl:view')
+      ? [{ key: 'bl', label: '提单 BL', children: <BlTab bookingId={bookingId} bookingStatus={status} /> }]
+      : []),
+    ...(access.canRead('si:view')
+      ? [{ key: 'si', label: '补料 SI', children: <SiTab bookingId={bookingId} /> }]
+      : []),
+    ...(access.canRead('container:view')
+      ? [{ key: 'container', label: '集装箱', children: <ContainerTab bookingId={bookingId} /> }]
+      : []),
+  ];
+
   return (
     <div>
       <Space style={{ marginBottom: 16, flexWrap: 'wrap' }}>
@@ -237,6 +253,8 @@ export default function BookingDetailPage() {
           locale={{ emptyText: '暂无箱货明细' }}
         />
       </div>
+
+      {docTabs.length > 0 && <Tabs style={{ marginTop: 24 }} items={docTabs} />}
 
       <Modal
         title="登记承运人回执"
