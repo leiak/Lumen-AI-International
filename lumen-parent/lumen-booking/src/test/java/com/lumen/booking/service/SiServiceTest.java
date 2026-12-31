@@ -18,6 +18,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -95,6 +97,45 @@ class SiServiceTest {
 
         assertThat(view.siStatus()).isEqualTo("REJECTED");
         assertThat(view.rejectReason()).isEqualTo("重量不符");
+    }
+
+    @Test
+    void listByBooking_returnsRowsWithVgmFields() {
+        ShippingInstruction row = si("CONFIRMED");
+        row.setVgmCertNo("VGM-1");
+        row.setAmsNo("AMS-1");
+        row.setEnsNo("ENS-1");
+        row.setAfrNo("AFR-1");
+        row.setIsrNo("ISR-1");
+        row.setIsDangerous(true);
+        row.setSubmitAt(LocalDateTime.of(2026, 12, 30, 10, 0));
+        row.setConfirmAt(LocalDateTime.of(2026, 12, 30, 11, 0));
+        row.setSiCompletedAt(LocalDateTime.of(2026, 12, 31, 9, 0));
+        when(siMapper.selectList(any())).thenReturn(List.of(row));
+
+        List<SiDtos.View> views = service.listByBooking(1L, 100L);
+
+        assertThat(views).hasSize(1);
+        SiDtos.View v = views.get(0);
+        assertThat(v.siNo()).isEqualTo("SI-20261205-000001");
+        assertThat(v.vgmWeightKg()).isEqualByComparingTo("20000");
+        assertThat(v.vgmMethod()).isEqualTo("WEIGH");
+        assertThat(v.vgmCertNo()).isEqualTo("VGM-1");
+        assertThat(v.amsNo()).isEqualTo("AMS-1");
+        assertThat(v.ensNo()).isEqualTo("ENS-1");
+        assertThat(v.afrNo()).isEqualTo("AFR-1");
+        assertThat(v.isrNo()).isEqualTo("ISR-1");
+        assertThat(v.isDangerous()).isTrue();
+        assertThat(v.submitAt()).isEqualTo(LocalDateTime.of(2026, 12, 30, 10, 0));
+        assertThat(v.confirmAt()).isEqualTo(LocalDateTime.of(2026, 12, 30, 11, 0));
+        assertThat(v.siCompletedAt()).isEqualTo(LocalDateTime.of(2026, 12, 31, 9, 0));
+    }
+
+    @Test
+    void listByBooking_emptyReturnsEmptyList() {
+        when(siMapper.selectList(any())).thenReturn(List.of());
+
+        assertThat(service.listByBooking(1L, 100L)).isEmpty();
     }
 
     private static Booking booking() {

@@ -47,6 +47,15 @@ public class SiServiceImpl implements SiService {
     }
 
     @Override
+    public java.util.List<SiDtos.View> listByBooking(Long tenantId, Long bookingId) {
+        return siMapper.selectList(new LambdaQueryWrapper<ShippingInstruction>()
+                        .eq(ShippingInstruction::getTenantId, tenantId)
+                        .eq(ShippingInstruction::getBookingId, bookingId)
+                        .orderByDesc(ShippingInstruction::getId))
+                .stream().map(SiServiceImpl::toView).toList();
+    }
+
+    @Override
     @Transactional
     public SiDtos.View createDraft(Long tenantId, SiDtos.CreateRequest req) {
         if (tenantId == null || req == null || req.bookingId() == null) {
@@ -157,6 +166,9 @@ public class SiServiceImpl implements SiService {
 
     private static SiDtos.View toView(ShippingInstruction si) {
         return new SiDtos.View(si.getId(), si.getSiNo(), si.getBookingId(), si.getSiStatus(),
-                si.getVgmCertNo(), si.getRejectReason(), si.getIsDangerous());
+                si.getVgmCertNo(), si.getRejectReason(), si.getIsDangerous(),
+                si.getVgmWeightKg(), si.getVgmMethod(), si.getAmsNo(), si.getEnsNo(),
+                si.getAfrNo(), si.getIsrNo(), si.getSubmitAt(), si.getConfirmAt(),
+                si.getSiCompletedAt());
     }
 }

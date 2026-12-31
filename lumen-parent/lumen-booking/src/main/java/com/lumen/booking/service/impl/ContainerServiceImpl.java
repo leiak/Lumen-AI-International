@@ -54,6 +54,15 @@ public class ContainerServiceImpl implements ContainerService {
     }
 
     @Override
+    public java.util.List<ContainerDtos.View> listByBooking(Long tenantId, Long bookingId) {
+        return containerMapper.selectList(new LambdaQueryWrapper<Container>()
+                        .eq(Container::getTenantId, tenantId)
+                        .eq(Container::getBookingId, bookingId)
+                        .orderByDesc(Container::getId))
+                .stream().map(ContainerServiceImpl::toView).toList();
+    }
+
+    @Override
     @Transactional
     public ContainerDtos.View create(Long tenantId, ContainerDtos.CreateRequest req) {
         if (tenantId == null || req == null || req.bookingId() == null
@@ -180,7 +189,10 @@ public class ContainerServiceImpl implements ContainerService {
 
     private static ContainerDtos.View toView(Container row) {
         return new ContainerDtos.View(row.getId(), row.getContainerNo(), row.getBookingId(),
-                row.getBlId(), row.getCurrentStatus(), row.getSealNo());
+                row.getBlId(), row.getCurrentStatus(), row.getSealNo(),
+                row.getContainerTypeCode(), row.getCarrierId(), row.getVesselName(),
+                row.getVoyageNo(), row.getEtd(), row.getEta(), row.getGateInAt(),
+                row.getLoadedAt(), row.getDischargedAt());
     }
 
     private record Step(String from, String to, String event, Consumer<Container> mutator) {}

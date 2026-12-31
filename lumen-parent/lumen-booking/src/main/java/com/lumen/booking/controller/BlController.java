@@ -40,6 +40,13 @@ public class BlController {
         return R.ok(service.get(tenant(), id));
     }
 
+    /** 4.59：按订舱列提单（管理端详情页签）。 */
+    @GetMapping("/bookings/{bookingId}/bls")
+    @PreAuthorize("hasAuthority('bl:view')")
+    public R<java.util.List<BlDtos.View>> listByBooking(@PathVariable Long bookingId) {
+        return R.ok(service.listByBooking(tenant(), bookingId));
+    }
+
     @PostMapping("/bl/{id}/submit")
     @PreAuthorize("hasAuthority('bl:submit')")
     public R<BlDtos.View> submit(@PathVariable Long id) {

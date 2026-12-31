@@ -65,6 +65,19 @@ public class BlServiceImpl implements BlService {
     }
 
     @Override
+    public List<BlDtos.View> listByBooking(Long tenantId, Long bookingId) {
+        List<BillOfLading> rows = blMapper.selectList(new LambdaQueryWrapper<BillOfLading>()
+                .eq(BillOfLading::getTenantId, tenantId)
+                .eq(BillOfLading::getBookingId, bookingId)
+                .orderByDesc(BillOfLading::getId));
+        List<BlDtos.View> views = new ArrayList<>(rows.size());
+        for (BillOfLading bl : rows) {
+            views.add(toView(bl, cargoOf(bl)));
+        }
+        return views;
+    }
+
+    @Override
     public BlDtos.View getOwned(Long tenantId, Long blId, Long customerId) {
         BillOfLading bl = require(tenantId, blId);
         BlDtos.View view = toView(bl, cargoOf(bl));
@@ -293,7 +306,13 @@ public class BlServiceImpl implements BlService {
                 bl.getBlStatus(), bl.getReleaseType(), bl.getIssueDate(),
                 bl.getSettlementConfirmed(), bl.getAmendReason(),
                 cargo.stream().map(c -> new BlDtos.CargoView(c.getId(), c.getMarks(),
-                        c.getCargoDesc(), c.getPkgs(), c.getHsCode())).toList());
+                        c.getCargoDesc(), c.getPkgs(), c.getHsCode(),
+                        c.getPkgType(), c.getWeightKg(), c.getVolumeCbm(),
+                        c.getCargoValue(), c.getCurrencyCode())).toList(),
+                bl.getBlType(), bl.getFreightTerm(), bl.getIsOriginalCount(),
+                bl.getTotalPkgs(), bl.getTotalWeight(), bl.getTotalVolume(),
+                bl.getMarksAndNos(), bl.getCargoDesc(), bl.getBlAmendFeeAmount(),
+                bl.getReleasedTo());
     }
 
     private static BigDecimal nz(BigDecimal v) {

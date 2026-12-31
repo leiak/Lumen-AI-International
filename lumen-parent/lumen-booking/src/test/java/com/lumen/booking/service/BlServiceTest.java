@@ -120,6 +120,65 @@ class BlServiceTest {
                         e -> assertThat(e.getErrorCode()).isEqualTo(BookingErrorCode.DOCUMENT_NOT_SUPPORTED));
     }
 
+    @Test
+    void listByBooking_returnsRowsWithDocumentFields() {
+        BillOfLading row = bl("CONFIRMED", true, "ORIGINAL");
+        row.setBlType("ORIGINAL");
+        row.setFreightTerm("PREPAID");
+        row.setIsOriginalCount(3);
+        row.setTotalPkgs(new BigDecimal("10"));
+        row.setTotalWeight(new BigDecimal("20000"));
+        row.setTotalVolume(new BigDecimal("60"));
+        row.setMarksAndNos("MARKS");
+        row.setCargoDesc("服装");
+        row.setBlAmendFeeAmount(new BigDecimal("50"));
+        row.setReleasedTo("shipper");
+        when(blMapper.selectList(any())).thenReturn(List.of(row));
+        BlCargo c = new BlCargo();
+        c.setId(1L);
+        c.setTenantId(1L);
+        c.setBlId(200L);
+        c.setMarks("M");
+        c.setCargoDesc("服装");
+        c.setPkgs(BigDecimal.TEN);
+        c.setPkgType("CTN");
+        c.setWeightKg(new BigDecimal("20000"));
+        c.setVolumeCbm(new BigDecimal("60"));
+        c.setHsCode("8471300000");
+        c.setCargoValue(new BigDecimal("1000"));
+        c.setCurrencyCode("USD");
+        when(blCargoMapper.selectList(any())).thenReturn(List.of(c));
+
+        List<BlDtos.View> views = service.listByBooking(1L, 100L);
+
+        assertThat(views).hasSize(1);
+        BlDtos.View v = views.get(0);
+        assertThat(v.blNo()).isEqualTo("BL-20261205-000001");
+        assertThat(v.blType()).isEqualTo("ORIGINAL");
+        assertThat(v.freightTerm()).isEqualTo("PREPAID");
+        assertThat(v.originalCopies()).isEqualTo(3);
+        assertThat(v.totalPkgs()).isEqualByComparingTo("10");
+        assertThat(v.totalWeight()).isEqualByComparingTo("20000");
+        assertThat(v.totalVolume()).isEqualByComparingTo("60");
+        assertThat(v.marksAndNos()).isEqualTo("MARKS");
+        assertThat(v.cargoDesc()).isEqualTo("服装");
+        assertThat(v.amendFee()).isEqualByComparingTo("50");
+        assertThat(v.releasedTo()).isEqualTo("shipper");
+        assertThat(v.cargo()).hasSize(1);
+        assertThat(v.cargo().get(0).pkgType()).isEqualTo("CTN");
+        assertThat(v.cargo().get(0).weightKg()).isEqualByComparingTo("20000");
+        assertThat(v.cargo().get(0).volumeCbm()).isEqualByComparingTo("60");
+        assertThat(v.cargo().get(0).cargoValue()).isEqualByComparingTo("1000");
+        assertThat(v.cargo().get(0).currencyCode()).isEqualTo("USD");
+    }
+
+    @Test
+    void listByBooking_emptyReturnsEmptyList() {
+        when(blMapper.selectList(any())).thenReturn(List.of());
+
+        assertThat(service.listByBooking(1L, 100L)).isEmpty();
+    }
+
     private static Booking booking(String status) {
         Booking row = new Booking();
         row.setId(100L);

@@ -8,6 +8,9 @@ import java.time.LocalDate;
 public interface BlService {
     BlDtos.View get(Long tenantId, Long blId);
 
+    /** 4.59：按订舱列提单（id 倒序，新→旧）。 */
+    java.util.List<BlDtos.View> listByBooking(Long tenantId, Long bookingId);
+
     /** 客户视图：customerId 只从 JWT 取，跨客户一律 CUSTOMER_MISMATCH. */
     BlDtos.View getOwned(Long tenantId, Long blId, Long customerId);
 

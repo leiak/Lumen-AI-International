@@ -38,6 +38,13 @@ public class SiController {
         return R.ok(service.get(tenant(), id));
     }
 
+    /** 4.59：按订舱列补料（管理端详情页签）。 */
+    @GetMapping("/bookings/{bookingId}/sis")
+    @PreAuthorize("hasAuthority('si:view')")
+    public R<java.util.List<SiDtos.View>> listByBooking(@PathVariable Long bookingId) {
+        return R.ok(service.listByBooking(tenant(), bookingId));
+    }
+
     @PostMapping("/si/{id}/submit")
     @PreAuthorize("hasAuthority('si:submit')")
     public R<SiDtos.View> submit(@PathVariable Long id) {

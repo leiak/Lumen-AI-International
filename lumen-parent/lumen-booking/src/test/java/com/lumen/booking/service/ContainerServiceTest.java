@@ -20,6 +20,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DuplicateKeyException;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -100,6 +104,47 @@ class ContainerServiceTest {
 
         assertThat(view.currentStatus()).isEqualTo("LOADED");
         verify(eventBus, times(2)).publish(any());
+    }
+
+    @Test
+    void listByBooking_returnsRowsWithEquipmentFields() {
+        Container row = container("LOADED");
+        row.setBlId(200L);
+        row.setContainerTypeCode("40HC");
+        row.setSealNo("S1");
+        row.setCarrierId(21L);
+        row.setVesselName("EVER GIVEN");
+        row.setVoyageNo("001E");
+        row.setEtd(LocalDate.of(2026, 12, 25));
+        row.setEta(LocalDate.of(2027, 1, 8));
+        row.setGateInAt(LocalDateTime.of(2026, 12, 20, 8, 0));
+        row.setLoadedAt(LocalDateTime.of(2026, 12, 21, 9, 0));
+        when(containerMapper.selectList(any())).thenReturn(List.of(row));
+
+        List<ContainerDtos.View> views = service.listByBooking(1L, 100L);
+
+        assertThat(views).hasSize(1);
+        ContainerDtos.View v = views.get(0);
+        assertThat(v.containerNo()).isEqualTo("MSKU1234567");
+        assertThat(v.blId()).isEqualTo(200L);
+        assertThat(v.currentStatus()).isEqualTo("LOADED");
+        assertThat(v.containerTypeCode()).isEqualTo("40HC");
+        assertThat(v.sealNo()).isEqualTo("S1");
+        assertThat(v.carrierId()).isEqualTo(21L);
+        assertThat(v.vesselName()).isEqualTo("EVER GIVEN");
+        assertThat(v.voyageNo()).isEqualTo("001E");
+        assertThat(v.etd()).isEqualTo(LocalDate.of(2026, 12, 25));
+        assertThat(v.eta()).isEqualTo(LocalDate.of(2027, 1, 8));
+        assertThat(v.gateInAt()).isEqualTo(LocalDateTime.of(2026, 12, 20, 8, 0));
+        assertThat(v.loadedAt()).isEqualTo(LocalDateTime.of(2026, 12, 21, 9, 0));
+        assertThat(v.dischargedAt()).isNull();
+    }
+
+    @Test
+    void listByBooking_emptyReturnsEmptyList() {
+        when(containerMapper.selectList(any())).thenReturn(List.of());
+
+        assertThat(service.listByBooking(1L, 100L)).isEmpty();
     }
 
     private static Booking booking() {

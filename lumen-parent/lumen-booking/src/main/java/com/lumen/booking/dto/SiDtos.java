@@ -18,6 +18,10 @@ public final class SiDtos {
             Boolean isDangerous
     ) {}
 
+    /**
+     * 补料视图。Iteration 4.59 末尾纯追加管理端列表/详情需要的字段：
+     * vgmWeightKg/vgmMethod/amsNo/ensNo/afrNo/isrNo/submitAt/confirmAt/siCompletedAt。
+     */
     public record View(
             Long id,
             String siNo,
@@ -25,6 +29,15 @@ public final class SiDtos {
             String siStatus,
             String vgmCertNo,
             String rejectReason,
-            Boolean isDangerous
+            Boolean isDangerous,
+            BigDecimal vgmWeightKg,
+            String vgmMethod,
+            String amsNo,
+            String ensNo,
+            String afrNo,
+            String isrNo,
+            java.time.LocalDateTime submitAt,
+            java.time.LocalDateTime confirmAt,
+            java.time.LocalDateTime siCompletedAt
     ) {}
 }

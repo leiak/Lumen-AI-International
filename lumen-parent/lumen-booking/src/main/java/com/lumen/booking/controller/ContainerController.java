@@ -38,6 +38,13 @@ public class ContainerController {
         return R.ok(service.get(tenant(), id));
     }
 
+    /** 4.59：按订舱列集装箱（管理端详情页签）。 */
+    @GetMapping("/bookings/{bookingId}/containers")
+    @PreAuthorize("hasAuthority('container:view')")
+    public R<java.util.List<ContainerDtos.View>> listByBooking(@PathVariable Long bookingId) {
+        return R.ok(service.listByBooking(tenant(), bookingId));
+    }
+
     @PostMapping("/containers/{id}/transition")
     @PreAuthorize("hasAuthority('container:transition')")
     public R<ContainerDtos.View> transition(@PathVariable Long id,
