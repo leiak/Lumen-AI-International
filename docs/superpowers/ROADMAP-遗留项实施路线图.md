@@ -325,3 +325,17 @@ tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + 
   customer-web 35 文件 / 231 条全绿，tsc 0，build 成功。详见 `2026-12-31-iteration-4.57-verification.md`。
 - 遗留：真实 SMTP/短信/IM 账号与网关联调（部署方配置，默认 mock）、微信/WhatsApp/钉钉/飞书、
   模板可视化编辑、渠道自动回落、定时/延迟发送、批量发送与报表、站内信实时推送、管理员令牌瘦身（请求头 8KB 已放宽到 64KB）。
+
+### 4.58 — 管理端订舱建单与状态动作闭环（已完成，2026-12-31，§49）
+- 无新迁移（复用 V48 权限 207/208 与 `order:view` 172、V48 状态机）。
+- 后端 `lumen-booking`：`BookingDtos.View` 追加 6 字段（VGM/SI/报关/危申报截关、网关尝试次数、最近网关错误）；
+  `create` 增加渠道枚举（EDI/API/EMAIL/PHONE/WECHAT，空白缺省 EMAIL，非法 25001）与 requestId ≤64 校验；
+  `BookingServiceTest` 12→17 条。
+- 前端 `lumen-admin-web`：新增 `Booking/Form.tsx` 新建订舱页（委托单可搜索 Select、`?orderId=` 带入、5 个截关
+  DateTimePicker、箱货 Form.List 危险品校验）+ `/booking/bookings/new` 路由；列表「新建订舱」、订单详情
+  「创建订舱」（CONFIRMED/IN_OPERATION + `booking:create`）、订舱详情 4 截关 + 网关字段 + 「查看委托单」。
+- 验收：后端空库全量 **325 类 / 1928 条** 0 失败（+5 条）；admin-web **128 文件 / 657 条**全绿（+1 文件 +6 条）；
+  customer-web **35 文件 / 231 条**全绿（持平；串行 `--no-file-parallelism` 规避 vitest 1.6.1 Windows 并发写缓存 EPERM）。
+  详见 `2026-12-31-iteration-4.58-verification.md`。
+- 遗留：订舱编辑页（变更走 `amend`）、门户订舱（4.60）、BL/SI/Container 页签（4.59）、列表筛选器改版/批量操作、
+  真实 EDI/API 渠道对接（`LoggingBookingGateway` 桩）、PDF 单证。
