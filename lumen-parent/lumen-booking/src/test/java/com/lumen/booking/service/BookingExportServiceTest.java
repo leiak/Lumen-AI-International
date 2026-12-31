@@ -34,7 +34,8 @@ class BookingExportServiceTest {
                 LocalDate.of(2026, 12, 20), LocalDate.of(2027, 1, 5), "备注",
                 "EVER GIVEN", "V001", "CNSHA", "USLAX",
                 LocalDateTime.of(2026, 12, 18, 12, 0), "CT-01", "40HC",
-                List.of()
+                List.of(),
+                null, null, null, null, 0, null
         );
     }
 
@@ -87,7 +88,8 @@ class BookingExportServiceTest {
     void exportRowWithNullFields_rendersBlankCells() throws Exception {
         BookingDtos.View sparse = new BookingDtos.View(
                 2L, "BK-2026-0002", null, null, "PENDING", null, null, null,
-                null, null, null, null, null, null, null, null, null, null, List.of()
+                null, null, null, null, null, null, null, null, null, null, List.of(),
+                null, null, null, null, null, null
         );
         when(delegate.list(1L, null, null)).thenReturn(List.of(sparse));
 

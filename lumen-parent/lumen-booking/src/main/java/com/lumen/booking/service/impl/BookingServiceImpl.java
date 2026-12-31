@@ -53,6 +53,13 @@ public class BookingServiceImpl implements BookingService {
     private static final List<String> BOOKABLE_ORDER_STATES =
             List.of(OrderConstants.STATUS_CONFIRMED, OrderConstants.STATUS_IN_OPERATION);
 
+    /** 4.58：订舱渠道枚举（对齐 06-订舱操作业务细化与 4.14 spec；空白缺省 EMAIL）. */
+    private static final java.util.Set<String> ALLOWED_BOOKING_CHANNELS =
+            java.util.Set.of("EDI", "API", "EMAIL", "PHONE", "WECHAT");
+    private static final String DEFAULT_BOOKING_CHANNEL = "EMAIL";
+    /** 与 t_booking.request_id VARCHAR(64) 对齐，避免超长插入变成 500. */
+    private static final int REQUEST_ID_MAX_LEN = 64;
+
     private final BookingMapper bookingMapper;
     private final BookingCargoMapper cargoMapper;
     private final NumberGenerator numberGenerator;
@@ -96,6 +103,11 @@ public class BookingServiceImpl implements BookingService {
         if (req.cargo() == null || req.cargo().isEmpty()) {
             throw new BookingException(BookingErrorCode.CARGO_INVALID, "订舱货物明细不能为空");
         }
+        String bookingChannel = normalizeBookingChannel(req.bookingChannel());
+        if (req.requestId() != null && req.requestId().length() > REQUEST_ID_MAX_LEN) {
+            throw new BookingException(BookingErrorCode.PARAM_INVALID,
+                    "请求幂等键长度不能超过 " + REQUEST_ID_MAX_LEN);
+        }
 
         OrderDetailView order = orderService.get(req.orderId());
         if (order == null || !BOOKABLE_ORDER_STATES.contains(order.orderStatus())) {
@@ -129,7 +141,7 @@ public class BookingServiceImpl implements BookingService {
         row.setCustomsCutOffAt(req.customsCutOffAt());
         row.setDgrCutOffAt(req.dgrCutOffAt());
         row.setBookingStatus(PENDING);
-        row.setBookingChannel(req.bookingChannel() == null ? "EMAIL" : req.bookingChannel());
+        row.setBookingChannel(bookingChannel);
         row.setContractNo(req.contractNo());
         row.setRequestId(req.requestId() == null || req.requestId().isBlank()
                 ? UUID.randomUUID().toString() : req.requestId());
@@ -173,7 +185,9 @@ public class BookingServiceImpl implements BookingService {
                 cargoRows.stream().map(c -> new BookingDtos.CargoView(
                         c.getId(), c.getContainerNo(), c.getContainerTypeCode(), c.getQty(),
                         c.getWeightKg(), c.getVolumeCbm(), c.getCargoDesc(),
-                        c.getIsDangerous(), c.getUnNo())).toList());
+                        c.getIsDangerous(), c.getUnNo())).toList(),
+                row.getVgmCutOffAt(), row.getSiCutOffAt(), row.getCustomsCutOffAt(),
+                row.getDgrCutOffAt(), row.getGatewayAttempts(), row.getLastGatewayError());
     }
 
     @Override
@@ -328,7 +342,21 @@ public class BookingServiceImpl implements BookingService {
                 cargo.stream().map(c -> new BookingDtos.CargoView(
                         c.getId(), c.getContainerNo(), c.getContainerTypeCode(), c.getQty(),
                         c.getWeightKg(), c.getVolumeCbm(), c.getCargoDesc(),
-                        c.getIsDangerous(), c.getUnNo())).toList());
+                        c.getIsDangerous(), c.getUnNo())).toList(),
+                row.getVgmCutOffAt(), row.getSiCutOffAt(), row.getCustomsCutOffAt(),
+                row.getDgrCutOffAt(), row.getGatewayAttempts(), row.getLastGatewayError());
+    }
+
+    /** 4.58：渠道空白缺省 EMAIL，其余必须是五大枚举之一，否则 400 PARAM_INVALID. */
+    private static String normalizeBookingChannel(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return DEFAULT_BOOKING_CHANNEL;
+        }
+        String channel = raw.trim();
+        if (!ALLOWED_BOOKING_CHANNELS.contains(channel)) {
+            throw new BookingException(BookingErrorCode.PARAM_INVALID, "不支持的订舱渠道: " + channel);
+        }
+        return channel;
     }
 
     private static BigDecimal nz(BigDecimal v) {

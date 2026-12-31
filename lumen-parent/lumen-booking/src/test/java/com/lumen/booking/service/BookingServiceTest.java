@@ -26,6 +26,7 @@ import org.springframework.dao.DuplicateKeyException;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -217,6 +218,113 @@ class BookingServiceTest {
         assertThat(v.allocatedSpace()).isEqualTo("40HC x 2");
     }
 
+    /**
+     * Iteration 4.58：View 补齐 5 个截关时间 + 网关尝试次数/最近错误（管理端详情页展示）。
+     * 同时锁 create 的写入路径：4 个补口截关时间确实落到实体。
+     */
+    @Test
+    void create_persistsAndExposesCutoffsAndGatewayFields() {
+        when(orderService.get(11L)).thenReturn(order);
+        when(order.orderStatus()).thenReturn("CONFIRMED");
+        when(numberGenerator.generate("BK")).thenReturn("BK-20261231-000001");
+
+        LocalDateTime cutOff = LocalDateTime.of(2026, 12, 20, 18, 0);
+        LocalDateTime vgm = LocalDateTime.of(2026, 12, 19, 12, 0);
+        LocalDateTime si = LocalDateTime.of(2026, 12, 18, 17, 0);
+        LocalDateTime customs = LocalDateTime.of(2026, 12, 17, 9, 30);
+        LocalDateTime dgr = LocalDateTime.of(2026, 12, 15, 16, 0);
+        BookingDtos.CreateRequest req = requestWith("EDI", "REQ-CUTOFF", cutOff, vgm, si, customs, dgr,
+                List.of(new BookingDtos.CargoRequest("MSKU1", "S1", "40HC", BigDecimal.ONE,
+                        new BigDecimal("20000"), new BigDecimal("60"), "M1", "cargo 1",
+                        false, null, null)));
+
+        BookingDtos.View view = service.create(1L, req);
+
+        ArgumentCaptor<Booking> captor = ArgumentCaptor.forClass(Booking.class);
+        verify(bookingMapper).insert(captor.capture());
+        Booking saved = captor.getValue();
+        assertThat(saved.getBookingChannel()).isEqualTo("EDI");
+        assertThat(saved.getCutOffAt()).isEqualTo(cutOff);
+        assertThat(saved.getVgmCutOffAt()).isEqualTo(vgm);
+        assertThat(saved.getSiCutOffAt()).isEqualTo(si);
+        assertThat(saved.getCustomsCutOffAt()).isEqualTo(customs);
+        assertThat(saved.getDgrCutOffAt()).isEqualTo(dgr);
+        assertThat(view.cutOffAt()).isEqualTo(cutOff);
+        assertThat(view.vgmCutOffAt()).isEqualTo(vgm);
+        assertThat(view.siCutOffAt()).isEqualTo(si);
+        assertThat(view.customsCutOffAt()).isEqualTo(customs);
+        assertThat(view.dgrCutOffAt()).isEqualTo(dgr);
+        assertThat(view.gatewayAttempts()).isZero();
+        assertThat(view.lastGatewayError()).isNull();
+    }
+
+    /** get 路径同样返回补口字段（网关尝试/最近错误来自库中行）。 */
+    @Test
+    void get_exposesGatewayAttemptsAndLastError() {
+        Booking row = booking("PENDING");
+        row.setVgmCutOffAt(LocalDateTime.of(2026, 12, 19, 12, 0));
+        row.setSiCutOffAt(LocalDateTime.of(2026, 12, 18, 17, 0));
+        row.setCustomsCutOffAt(LocalDateTime.of(2026, 12, 17, 9, 30));
+        row.setDgrCutOffAt(LocalDateTime.of(2026, 12, 15, 16, 0));
+        row.setGatewayAttempts(2);
+        row.setLastGatewayError("GATEWAY_500");
+        when(bookingMapper.selectOne(any())).thenReturn(row);
+        when(cargoMapper.selectList(any())).thenReturn(List.of());
+
+        BookingDtos.View view = service.get(1L, 100L);
+
+        assertThat(view.vgmCutOffAt()).isEqualTo(LocalDateTime.of(2026, 12, 19, 12, 0));
+        assertThat(view.siCutOffAt()).isEqualTo(LocalDateTime.of(2026, 12, 18, 17, 0));
+        assertThat(view.customsCutOffAt()).isEqualTo(LocalDateTime.of(2026, 12, 17, 9, 30));
+        assertThat(view.dgrCutOffAt()).isEqualTo(LocalDateTime.of(2026, 12, 15, 16, 0));
+        assertThat(view.gatewayAttempts()).isEqualTo(2);
+        assertThat(view.lastGatewayError()).isEqualTo("GATEWAY_500");
+    }
+
+    /** 4.58：bookingChannel 仅允许 EDI/API/EMAIL/PHONE/WECHAT；非法在查委托单前即 400。 */
+    @Test
+    void create_rejectsUnknownChannel_beforeLoadingOrder() {
+        BookingDtos.CreateRequest req = requestWith("FAX", "REQ-CH", null, null, null, null, null,
+                List.of(new BookingDtos.CargoRequest("MSKU1", null, "40HC", BigDecimal.ONE,
+                        BigDecimal.TEN, BigDecimal.ONE, null, "cargo", false, null, null)));
+
+        assertThatThrownBy(() -> service.create(1L, req))
+                .isInstanceOfSatisfying(BookingException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(BookingErrorCode.PARAM_INVALID));
+        org.mockito.Mockito.verifyNoInteractions(orderService, bookingMapper);
+    }
+
+    /** 4.58：requestId 超过 64 字符（t_booking.request_id VARCHAR(64)）在建单前即 400。 */
+    @Test
+    void create_rejectsTooLongRequestId_beforeLoadingOrder() {
+        BookingDtos.CreateRequest req = requestWith("EMAIL", "R".repeat(65), null, null, null, null, null,
+                List.of(new BookingDtos.CargoRequest("MSKU1", null, "40HC", BigDecimal.ONE,
+                        BigDecimal.TEN, BigDecimal.ONE, null, "cargo", false, null, null)));
+
+        assertThatThrownBy(() -> service.create(1L, req))
+                .isInstanceOfSatisfying(BookingException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(BookingErrorCode.PARAM_INVALID));
+        org.mockito.Mockito.verifyNoInteractions(orderService, bookingMapper);
+    }
+
+    /** 4.58：渠道空白（null / 空串）缺省落 EMAIL，不再把空串写进库。 */
+    @Test
+    void create_blankChannel_defaultsToEmail() {
+        when(orderService.get(11L)).thenReturn(order);
+        when(order.orderStatus()).thenReturn("CONFIRMED");
+        when(numberGenerator.generate("BK")).thenReturn("BK-20261231-000002");
+        BookingDtos.CreateRequest req = requestWith("  ", "REQ-BLANK-CH", null, null, null, null, null,
+                List.of(new BookingDtos.CargoRequest("MSKU1", null, "40HC", BigDecimal.ONE,
+                        BigDecimal.TEN, BigDecimal.ONE, null, "cargo", false, null, null)));
+
+        BookingDtos.View view = service.create(1L, req);
+
+        ArgumentCaptor<Booking> captor = ArgumentCaptor.forClass(Booking.class);
+        verify(bookingMapper).insert(captor.capture());
+        assertThat(captor.getValue().getBookingChannel()).isEqualTo("EMAIL");
+        assertThat(view.bookingChannel()).isEqualTo("EMAIL");
+    }
+
     /** 不给过滤条件时不往 where 里塞 status / orderId（避免把空串当状态查）。 */
     @Test
     @SuppressWarnings({"unchecked", "rawtypes"})
@@ -254,6 +362,17 @@ class BookingServiceTest {
         row.setBookingStatus(status);
         row.setGatewayAttempts(0);
         return row;
+    }
+
+    private static BookingDtos.CreateRequest requestWith(String channel, String requestId,
+            LocalDateTime cutOffAt, LocalDateTime vgmCutOffAt, LocalDateTime siCutOffAt,
+            LocalDateTime customsCutOffAt, LocalDateTime dgrCutOffAt,
+            List<BookingDtos.CargoRequest> cargo) {
+        return new BookingDtos.CreateRequest(
+                11L, 21L, "EVER GIVEN", "001E", "SHA", "LAX",
+                LocalDate.now().plusDays(10), LocalDate.now().plusDays(25),
+                cutOffAt, vgmCutOffAt, siCutOffAt, customsCutOffAt, dgrCutOffAt,
+                channel, "CT-1", requestId, "remark", cargo);
     }
 
     private static BookingDtos.CreateRequest request(boolean dangerous, String requestId) {
