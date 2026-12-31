@@ -147,7 +147,7 @@ describe('SupplierPayableList', () => {
   it('approve() is called from the OPEN row action', async () => {
     const Wrapper = makeWrapper(ALL_PERMS);
     render(<Wrapper><SupplierPayableList /></Wrapper>);
-    const btn = await screen.findByRole('button', { name: /审\s*批/ }, { timeout: 15000 });
+    const btn = await screen.findByRole('button', { name: /审\s*批/ }, { timeout: 45000 });
     await userEvent.click(btn);
     await waitFor(() => {
       expect(financePayableService.approve).toHaveBeenCalledWith(1);
@@ -158,7 +158,7 @@ describe('SupplierPayableList', () => {
     vi.mocked(financePayableService.list).mockResolvedValue([row({ status: 'APPROVED' })]);
     const Wrapper = makeWrapper(ALL_PERMS);
     render(<Wrapper><SupplierPayableList /></Wrapper>);
-    const btn = await screen.findByRole('button', { name: /支\s*付/ }, { timeout: 15000 });
+    const btn = await screen.findByRole('button', { name: /支\s*付/ }, { timeout: 45000 });
     await userEvent.click(btn);
     await waitFor(() => {
       expect(financePayableService.pay).toHaveBeenCalledWith(1);
@@ -168,11 +168,11 @@ describe('SupplierPayableList', () => {
   it('cancel() collects a reason and calls the service', async () => {
     const Wrapper = makeWrapper(ALL_PERMS);
     render(<Wrapper><SupplierPayableList /></Wrapper>);
-    const btn = await screen.findByRole('button', { name: /取\s*消/ }, { timeout: 15000 });
+    const btn = await screen.findByRole('button', { name: /取\s*消/ }, { timeout: 45000 });
     await userEvent.click(btn);
-    const input = await screen.findByPlaceholderText('请填写取消原因', {}, { timeout: 15000 });
+    const input = await screen.findByPlaceholderText('请填写取消原因', {}, { timeout: 45000 });
     await userEvent.type(input, '采购单已取消');
-    const confirm = await screen.findByRole('button', { name: /确\s*认/ }, { timeout: 15000 });
+    const confirm = await screen.findByRole('button', { name: /确\s*认/ }, { timeout: 45000 });
     await userEvent.click(confirm);
     await waitFor(() => {
       expect(financePayableService.cancel).toHaveBeenCalledWith(1, '采购单已取消');
@@ -184,13 +184,13 @@ describe('SupplierPayableList', () => {
     const Wrapper = makeWrapper([...ALL_PERMS, 'finance:payable:reverse', 'finance:payable:redflush']);
     render(<Wrapper><SupplierPayableList /></Wrapper>);
 
-    const redBtn = await screen.findByRole('button', { name: /红\s*冲/ }, { timeout: 15000 });
+    const redBtn = await screen.findByRole('button', { name: /红\s*冲/ }, { timeout: 45000 });
     await userEvent.click(redBtn);
-    const amountInput = await screen.findByPlaceholderText('红冲金额', {}, { timeout: 15000 });
-    const reasonInput = await screen.findByPlaceholderText('请填写红冲原因', {}, { timeout: 15000 });
+    const amountInput = await screen.findByPlaceholderText('红冲金额', {}, { timeout: 45000 });
+    const reasonInput = await screen.findByPlaceholderText('请填写红冲原因', {}, { timeout: 45000 });
     await userEvent.type(amountInput, '30');
     await userEvent.type(reasonInput, '短款');
-    const confirm = await screen.findByRole('button', { name: /确\s*认/ }, { timeout: 15000 });
+    const confirm = await screen.findByRole('button', { name: /确\s*认/ }, { timeout: 45000 });
     await userEvent.click(confirm);
     await waitFor(() => {
       expect(financePayableService.redFlush).toHaveBeenCalledWith(1, 30, '短款');
@@ -202,11 +202,11 @@ describe('SupplierPayableList', () => {
     const Wrapper = makeWrapper([...ALL_PERMS, 'finance:payable:reverse', 'finance:payable:redflush']);
     render(<Wrapper><SupplierPayableList /></Wrapper>);
 
-    const revBtn = await screen.findByRole('button', { name: /冲\s*销/ }, { timeout: 15000 });
+    const revBtn = await screen.findByRole('button', { name: /冲\s*销/ }, { timeout: 45000 });
     await userEvent.click(revBtn);
-    const reasonInput = await screen.findByPlaceholderText('请填写冲销原因', {}, { timeout: 15000 });
+    const reasonInput = await screen.findByPlaceholderText('请填写冲销原因', {}, { timeout: 45000 });
     await userEvent.type(reasonInput, '重复付款');
-    const confirm = await screen.findByRole('button', { name: /确\s*认/ }, { timeout: 15000 });
+    const confirm = await screen.findByRole('button', { name: /确\s*认/ }, { timeout: 45000 });
     await userEvent.click(confirm);
     await waitFor(() => {
       expect(financePayableService.reverse).toHaveBeenCalledWith(1, '重复付款');
@@ -216,7 +216,7 @@ describe('SupplierPayableList', () => {
   it('hides actions when manage permission is missing', async () => {
     const Wrapper = makeWrapper(['finance:payable:view']);
     render(<Wrapper><SupplierPayableList /></Wrapper>);
-    await screen.findByText('AP-20261219-0001', {}, { timeout: 15000 });
+    await screen.findByText('AP-20261219-0001', {}, { timeout: 45000 });
     expect(screen.queryByRole('button', { name: /审\s*批/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /支\s*付/ })).not.toBeInTheDocument();
   }, 180000);

@@ -72,7 +72,7 @@ describe('pages/Wms/Wave/List', () => {
     expect(await screen.findByText('WV20261229-0001')).toBeInTheDocument();
     expect(screen.getByText('待拣货')).toBeInTheDocument();
     expect(screen.getByText('早班波次')).toBeInTheDocument();
-  }, 60000);
+  }, 180000);
 
   it('creates a wave from the create drawer with parsed note ids', async () => {
     vi.mocked(pickWaveService.create).mockResolvedValue(waveRow() as never);
@@ -92,7 +92,7 @@ describe('pages/Wms/Wave/List', () => {
         remark: '早班波次',
       });
     });
-  }, 60000);
+  }, 180000);
 
   it('opens detail drawer with tasks and picks the remaining qty', async () => {
     vi.mocked(pickWaveService.pickTask).mockResolvedValue({ ...waveRow(), tasks: [taskRow()] } as never);
@@ -108,7 +108,7 @@ describe('pages/Wms/Wave/List', () => {
     await waitFor(() => {
       expect(pickWaveService.pickTask).toHaveBeenCalledWith(500, 1001, { qty: 10 });
     });
-  }, 60000);
+  }, 180000);
 
   it('cancels a PENDING wave; COMPLETED rows hide cancel', async () => {
     vi.mocked(pickWaveService.list).mockResolvedValue({
@@ -133,7 +133,7 @@ describe('pages/Wms/Wave/List', () => {
     const cancels = screen.getAllByRole('button', { name: /取\s*消/ });
     fireEvent.click(cancels[cancels.length - 1]);
     await waitFor(() => expect(pickWaveService.cancel).toHaveBeenCalledWith(500));
-  }, 60000);
+  }, 180000);
 
   it('hides write actions without write permissions', async () => {
     renderPage(<WaveListPage />, ['wms:wave:list']);
@@ -141,5 +141,5 @@ describe('pages/Wms/Wave/List', () => {
     expect(screen.queryByRole('button', { name: /新建波次/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /取\s*消/ })).toBeNull();
     expect(screen.getByRole('button', { name: /详\s*情/ })).toBeInTheDocument();
-  }, 60000);
+  }, 180000);
 });

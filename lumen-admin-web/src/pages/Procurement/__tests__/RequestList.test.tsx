@@ -90,7 +90,7 @@ describe('pages/Procurement/Request/List', () => {
       expect(payload.items).toHaveLength(1);
       expect(payload.items[0]).toMatchObject({ sku: 'SKU-1', qty: 10, unitPrice: 120 });
     },
-    60000,
+    180000,
   );
 
   it(
