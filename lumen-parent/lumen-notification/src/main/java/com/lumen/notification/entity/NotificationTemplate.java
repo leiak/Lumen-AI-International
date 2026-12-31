@@ -11,6 +11,7 @@ import lombok.EqualsAndHashCode;
 public class NotificationTemplate extends BaseEntity {
     private String code;
     private String channel;
+    private String locale;
     private String subject;
     private String content;
     private String vars;

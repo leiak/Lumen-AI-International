@@ -36,8 +36,15 @@ public class NotificationDispatcher {
     }
 
     public R<Void> send(String templateCode, String receiver, Map<String, Object> vars) {
-        NotificationTemplate tpl = templateMapper.selectOne(
-                new QueryWrapper<NotificationTemplate>().eq("code", templateCode));
+        return send(templateCode, receiver, vars, null);
+    }
+
+    /**
+     * 4.57：模板按 (code, locale) 匹配后回落 zh-CN 再回落任意；模板表多语言后同 code 多行，
+     * 不能再用 selectOne（会抛 TooManyResultsException）。旧三参签名委托 locale=null。
+     */
+    public R<Void> send(String templateCode, String receiver, Map<String, Object> vars, String locale) {
+        NotificationTemplate tpl = resolveTemplate(templateCode, locale);
         if (tpl == null) throw BizException.of(NotificationErrorCode.TEMPLATE_NOT_FOUND);
 
         ChannelProvider p = providerMap().get(tpl.getChannel());
@@ -59,6 +66,18 @@ public class NotificationDispatcher {
         sendLogMapper.insert(log);
 
         return R.ok(null);
+    }
+
+    private NotificationTemplate resolveTemplate(String templateCode, String locale) {
+        List<NotificationTemplate> rows = templateMapper.selectList(
+                new QueryWrapper<NotificationTemplate>().eq("code", templateCode));
+        if (rows == null || rows.isEmpty()) {
+            return null;
+        }
+        String loc = (locale == null || locale.isBlank()) ? "zh-CN" : locale;
+        return rows.stream().filter(t -> loc.equals(t.getLocale())).findFirst()
+                .or(() -> rows.stream().filter(t -> "zh-CN".equals(t.getLocale())).findFirst())
+                .orElse(rows.get(0));
     }
 
     private String render(String tpl, Map<String, Object> vars) {

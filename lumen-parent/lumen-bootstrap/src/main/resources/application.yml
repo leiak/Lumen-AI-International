@@ -7,6 +7,9 @@ spring:
     active: dev
 server:
   port: 8080
+  # 管理员访问令牌内嵌全部权限码（>280 个），V67 后 Authorization 头逼近 Tomcat 默认 8KB 限制，
+  # 稍长的查询串会导致 400 "Request header is too large"；放宽到 64KB（部署层网关需同步放宽）。
+  max-http-request-header-size: 64KB
 logging:
   level:
     root: INFO

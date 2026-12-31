@@ -49,6 +49,14 @@
             <version>${project.version}</version>
         </dependency>
 
+        <!-- 4.57: 门户消息中心 (PortalNotificationController) 需要 lumen-notification 的收件箱服务.
+             lumen-notification 不依赖任何业务域模块 (单向, 无 Maven 循环). -->
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-notification</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>

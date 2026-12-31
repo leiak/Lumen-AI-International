@@ -24,6 +24,7 @@ public class NotificationSendController {
         String templateCode = (String) body.get("templateCode");
         String receiver = (String) body.get("receiver");
         Map<String, Object> vars = (Map<String, Object>) body.get("vars");
-        return dispatcher.send(templateCode, receiver, vars);
+        String locale = (String) body.get("locale");
+        return dispatcher.send(templateCode, receiver, vars, locale);
     }
 }

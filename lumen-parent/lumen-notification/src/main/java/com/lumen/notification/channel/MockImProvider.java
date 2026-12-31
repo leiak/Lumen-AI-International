@@ -1,10 +1,12 @@
 package com.lumen.notification.channel;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 @Slf4j
 @Component
+@ConditionalOnProperty(prefix = "lumen.notification.im", name = "mode", havingValue = "mock", matchIfMissing = true)
 public class MockImProvider implements ChannelProvider {
 
     @Override
