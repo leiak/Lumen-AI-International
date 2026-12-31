@@ -339,3 +339,17 @@ tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + 
   详见 `2026-12-31-iteration-4.58-verification.md`。
 - 遗留：订舱编辑页（变更走 `amend`）、门户订舱（4.60）、BL/SI/Container 页签（4.59）、列表筛选器改版/批量操作、
   真实 EDI/API 渠道对接（`LoggingBookingGateway` 桩）、PDF 单证。
+
+### 4.59 — 管理端提单 BL / 补料 SI / 集装箱节点（已完成，2026-12-31，§50）
+- 无新迁移（复用 V48 权限 217–235 与 BL/SI/CONTAINER 状态机）。
+- 后端 `lumen-booking`：`BlService`/`SiService`/`ContainerService` 加 `listByBooking`（id 倒序）；四个 DTO View 末尾
+  纯追加字段（BL +10、Cargo +5、SI +9、Container +9）；新增 `GET /api/v1/bookings/{bookingId}/bls|sis|containers`
+  （`bl:view`/`si:view`/`container:view`）；单测 `BlServiceTest` 7→9、`SiServiceTest` 5→7、`ContainerServiceTest` 5→7。
+- 集成测试：新 `BookingDocumentApiIT` 4 条（空列表/全链路字段断言/前置守卫 25009/401）。
+- 前端 `lumen-admin-web`：新 `services/booking/document.ts`（三组 service + 状态常量 + `CONTAINER_NEXT_ACTION`）；
+  新 `pages/Booking/tabs/BlTab.tsx`/`SiTab.tsx`/`ContainerTab.tsx`；`Booking/Detail.tsx` 加 `提单 BL`/`补料 SI`/
+  `集装箱` 页签（按查看权限过滤）；新 `document.test.ts` 6 条、`BookingDocuments.test.tsx` 4 条。
+- 验收：后端空库全量 **326 类 / 1938 条** 0 失败（+1 类 +10 条）；admin-web **130 文件 / 667 条**全绿（+2 文件 +10 条）；
+  customer-web **35 文件 / 231 条**全绿（持平）。详见 `2026-12-31-iteration-4.59-verification.md`。
+- 遗留：门户端提单查看/确认/驳回（4.60）、BL 渲染/PDF 下载（仍 501）、改单费用对账、集装箱轨迹地图、
+  单证独立详情/编辑页、集装箱批量推进、委托单下拉分页。
