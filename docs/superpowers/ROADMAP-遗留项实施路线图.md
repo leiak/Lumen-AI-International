@@ -353,3 +353,16 @@ tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + 
   customer-web **35 文件 / 231 条**全绿（持平）。详见 `2026-12-31-iteration-4.59-verification.md`。
 - 遗留：门户端提单查看/确认/驳回（4.60）、BL 渲染/PDF 下载（仍 501）、改单费用对账、集装箱轨迹地图、
   单证独立详情/编辑页、集装箱批量推进、委托单下拉分页。
+
+### 4.60 — 客户门户询价/报价与订舱/单证只读（已完成，2027-01-01，§51）
+- 新迁移 V68：权限 341–343（`customer:booking:view` / `customer:si:view` / `customer:container:view`）+ 绑定 760–765
+  （角色 1、14）；`PortalAuthService` 白名单、`PortalAuthServiceTest`、`OrderSchemaIT` 快照（上界 340→343）同步。
+- 后端：`InquiryService.getOwned`、`QuotationService.listForCustomer`/`getVisibleOwned`（可见态 5 个、内部态 404）、
+  `CustomerQuotationController` 增 `GET /api/customer/inquiries|quotations`；`BookingService.listForCustomer`/`getOwned`、
+  新 `CustomerBookingController`（`/api/customer/bookings` list/get/bls/sis/containers，归属闸 403/25012）；新 `PortalReadOnlyApiIT` 4 条。
+- 前端 `lumen-customer-web`：`portalQuotationService`/`portalBookingService`；`Quotation/List` + `Quotation/Detail`
+  （自动已读、费用明细、接受/拒绝）；`Booking/List` + `Booking/Detail`（订舱信息 + 箱货 + 提单/补料/集装箱只读页签 +
+  BL 确认/驳回）；路由 4 条、PortalLayout 菜单、zh/en locale；新测试 2 service + 4 页面 + PortalLayout 4 条。
+- 验收：后端空库全量 **327 类 / 1950 条** 0 失败（+1 类 +12 条）；admin-web **130 文件 / 667 条**全绿（持平）；
+  customer-web **41 文件 / 257 条**全绿（+6 文件 +26 条）。详见 `2027-01-01-iteration-4.60-verification.md`。
+- 遗留：门户自助询价/新建询价页、报价 PDF、门户订舱写动作、补料/集装箱写操作、客户门户导出、多语言切换。
