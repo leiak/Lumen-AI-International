@@ -10,6 +10,8 @@ vi.mock('@/services/tracking/tracking', () => ({
     listEvents: vi.fn(),
     exportEvents: vi.fn(),
   },
+  // 4.62：Tracking/List 手工入站弹窗引用该常量
+  TRACKING_RAW_TYPE_OPTIONS: [],
   default: {},
 }));
 
