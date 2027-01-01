@@ -42,6 +42,7 @@ export const enUS: Record<ZhKey, string> = {
   'menu.cs.calendar': 'Business Calendar',
   'menu.cs.holidays': 'Holidays',
   'menu.cs.exceptions': 'Exception Work Orders',
+  'menu.cs.tickets': 'Service Tickets',
   'menu.finance': 'Finance',
   'menu.finance.invoices': 'Invoices',
   'menu.finance.adjustments': 'Adjustments',

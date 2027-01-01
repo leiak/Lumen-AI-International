@@ -98,6 +98,9 @@ const CsCalendarList = lazy(() => import('@/pages/Cs/Calendar/List'));
 const CsHolidayList = lazy(() => import('@/pages/Cs/Holidays/List'));
 // Customer service (Iteration 4.2 PR6) — SLA-perspective exception view.
 const CsExceptionList = lazy(() => import('@/pages/Cs/Exceptions/List'));
+// Customer service — Iteration 4.61 CRM 服务工单（列表 / 详情）.
+const CsTicketList = lazy(() => import('@/pages/Cs/Tickets/List'));
+const CsTicketDetail = lazy(() => import('@/pages/Cs/Tickets/Detail'));
 // Finance (Iteration 4.3.1 PR4) — billing invoices (AR/AP) + billing rules.
 const FinanceInvoiceList = lazy(() => import('@/pages/Finance/Invoices/List'));
 const FinanceRuleList = lazy(() => import('@/pages/Finance/Rules/List'));
@@ -381,6 +384,15 @@ function App() {
                     <Route
                       path="/cs/exceptions"
                       element={<Suspense fallback={pageFallback}><CsExceptionList /></Suspense>}
+                    />
+                    {/* Customer service — Iteration 4.61 CRM 服务工单 */}
+                    <Route
+                      path="/cs/tickets"
+                      element={<Suspense fallback={pageFallback}><CsTicketList /></Suspense>}
+                    />
+                    <Route
+                      path="/cs/tickets/:id"
+                      element={<Suspense fallback={pageFallback}><CsTicketDetail /></Suspense>}
                     />
                     {/* Finance — Iteration 4.3.1 PR4 (invoices + billing rules) */}
                     <Route

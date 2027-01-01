@@ -272,6 +272,8 @@ export default function BasicLayout() {
             { path: '/cs/holidays',    name: t('menu.cs.holidays'),    perm: 'cs:holiday:config' },
             // Iteration 4.2 PR6 — SLA-perspective exception view
             { path: '/cs/exceptions',  name: t('menu.cs.exceptions'),  perm: 'cs:exception:view' },
+            // Iteration 4.61 — CRM 服务工单
+            { path: '/cs/tickets',     name: t('menu.cs.tickets'),     perm: 'cs:ticket:list' },
           ],
         },
         // ---------------------------------------------------------------
