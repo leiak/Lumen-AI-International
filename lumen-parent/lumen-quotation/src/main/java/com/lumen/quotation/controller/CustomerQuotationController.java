@@ -64,7 +64,7 @@ public class CustomerQuotationController {
     @PreAuthorize("hasAuthority('customer:quotation:view')")
     public R<QuotationDtos.View> getQuotation(@PathVariable Long id) {
         Long tenant = PortalIdentity.requireTenantId();
-        return R.ok(quotationService.getOwned(tenant, id, PortalIdentity.requireCounterpartyId()));
+        return R.ok(quotationService.getVisibleOwned(tenant, id, PortalIdentity.requireCounterpartyId()));
     }
 
     @PostMapping("/quotations/{id}/view")

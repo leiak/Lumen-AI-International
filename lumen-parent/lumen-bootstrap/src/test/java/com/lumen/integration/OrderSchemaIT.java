@@ -304,15 +304,15 @@ class OrderSchemaIT extends IntegrationBase {
         // 覆盖「谁碰了 V42..V49 新权限 (172..252)」+「谁碰了新角色 (8/9/10/15/16/17)」两个方向 ——
         // 只查其中一边会漏掉「新角色绑到旧权限」这种越权。
         //
-        // ⚠️ permission_id 的上界必须跟着最新迁移走 (V67 → 340)。上界停在 326 时, V66 的权限绑定会整段失守。
+        // ⚠️ permission_id 的上界必须跟着最新迁移走 (V68 → 343)。上界停在 326/340 时, 后续迁移的权限绑定会整段失守。
         // ⚠️ 本快照超过 MySQL group_concat_max_len 默认 1024，必须先调大会话变量，否则比较串会被截断。
         jdbc.execute("SET SESSION group_concat_max_len = 10000");
         String bindings = jdbc.queryForObject(
                 "SELECT GROUP_CONCAT(CONCAT(role_id, '-', permission_id) ORDER BY role_id, permission_id SEPARATOR ',') "
                         + "FROM sys_role_permission "
-                        + "WHERE permission_id BETWEEN 172 AND 340 OR role_id IN (8, 9, 10, 15, 16, 17, 18, 19)",
+                        + "WHERE permission_id BETWEEN 172 AND 343 OR role_id IN (8, 9, 10, 15, 16, 17, 18, 19)",
                 String.class);
-        assertThat(bindings).as("V42+V43+V46+V48+V49+V50+V51+V52+V53+V54+V56+V57+V59+V60+V61+V62+V63+V64+V65+V66+V67 的 sys_role_permission (role_id, permission_id) 集合")
+        assertThat(bindings).as("V42+V43+V46+V48+V49+V50+V51+V52+V53+V54+V56+V57+V59+V60+V61+V62+V63+V64+V65+V66+V67+V68 的 sys_role_permission (role_id, permission_id) 集合")
                 .isEqualTo(EXPECTED_BINDINGS);
 
         // SUPER_ADMIN 必须显式绑到 10 个 order:* 权限 —— 不绑 admin 登录后拿不到 order:*

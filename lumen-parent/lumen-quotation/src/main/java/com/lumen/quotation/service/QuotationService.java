@@ -29,6 +29,9 @@ public interface QuotationService {
     /** 门户详情：强制客户归属校验. */
     QuotationDtos.View getOwned(Long tenantId, Long quotationId, Long customerId);
 
+    /** 门户详情（4.60）：归属校验 + 仅客户可见状态；内部态（DRAFT 等）按不存在（404）处理. */
+    QuotationDtos.View getVisibleOwned(Long tenantId, Long quotationId, Long customerId);
+
     List<QuotationDtos.View> list(Long tenantId, String status, Long customerId);
 
     /**

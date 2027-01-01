@@ -281,6 +281,22 @@ class QuotationServiceTest {
         verify(quotationMapper, never()).selectList(any());
     }
 
+    @Test
+    @DisplayName("4.60 getVisibleOwned: 可见状态返回视图；内部态 DRAFT 按 404 隐藏")
+    void getVisibleOwned_hidesInternalStatus() {
+        Quotation sent = quotation("SENT", "0.2000");
+        when(quotationMapper.selectById(1L)).thenReturn(sent);
+        when(itemMapper.selectList(any())).thenReturn(List.of());
+        assertThat(service.getVisibleOwned(1L, 1L, 9L).quotationNo()).isEqualTo("QT-20261201-000001");
+
+        Quotation draft = quotation("DRAFT", "0.2000");
+        when(quotationMapper.selectById(1L)).thenReturn(draft);
+        assertThatThrownBy(() -> service.getVisibleOwned(1L, 1L, 9L))
+            .isInstanceOf(QuotationException.class)
+            .extracting(e -> ((QuotationException) e).getErrorCode())
+            .isEqualTo(QuotationErrorCode.QUOTATION_NOT_FOUND);
+    }
+
     private static Inquiry inquiry() {
         Inquiry inq = new Inquiry();
         inq.setId(7L);

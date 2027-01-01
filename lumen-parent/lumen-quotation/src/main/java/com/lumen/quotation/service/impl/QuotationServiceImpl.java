@@ -313,6 +313,15 @@ public class QuotationServiceImpl implements QuotationService {
     }
 
     @Override
+    public QuotationDtos.View getVisibleOwned(Long tenantId, Long quotationId, Long customerId) {
+        Quotation row = requireOwned(tenantId, quotationId, customerId);
+        if (!CUSTOMER_VISIBLE_STATUSES.contains(row.getQuotationStatus())) {
+            throw new QuotationException(QuotationErrorCode.QUOTATION_NOT_FOUND);
+        }
+        return toView(row);
+    }
+
+    @Override
     public List<QuotationDtos.View> listForCustomer(Long tenantId, Long customerId, String status) {
         if (tenantId == null || customerId == null) {
             return List.of();
