@@ -246,8 +246,8 @@ class CsCrossModuleIT extends IntegrationBase {
     void v25Guard_dispatchAdminCannotInvestigateAnymore() {
         // 直接查 SQL 验证 V25 落地 (不走 mapper, 因为 mapper 都是 BaseEntity 受租户过滤):
         //   1. cs_manager/cs_supervisor/customer_service 3 角色在 sys_role
-        //   2. cs:exception:respond 等 5 个 cs:* perm 在 sys_permission
-        //   3. cs_manager 拿到全部 5 个 cs:* (sys_role_permission 5 行)
+        //   2. cs:exception:respond 等 5 个 cs:* perm 在 sys_permission（4.61 V69 新增的 cs:ticket:* 不在此断言口径内）
+        //   3. cs_manager 拿到全部 5 个 V25 cs:* (sys_role_permission 5 行)
         //   4. dispatch_admin 不再有 dispatch:exception:investigate (id=120)
         //   5. (PR5 调整) guard_expression 在 V20/V25 之间没改 — runtime 不解析,
         //      详见 V25 头部注释 "关于 t_state_transition.guard_expression"
@@ -259,15 +259,15 @@ class CsCrossModuleIT extends IntegrationBase {
                 .as("V25 1: cs_* 3 roles seeded")
                 .isEqualTo(3);
 
-            // 2) 5 cs:* perms
+            // 2) 5 V25 cs:* perms（钉住 V25 原始 5 码，V69 的 cs:ticket:* 另由 OrderSchemaIT/工单 IT 校验）
             assertThat(queryCount(c,
-                "SELECT COUNT(*) FROM sys_permission WHERE code LIKE 'cs:%' AND tenant_id=1 AND deleted=0"))
+                "SELECT COUNT(*) FROM sys_permission WHERE code IN ('cs:sla:config','cs:calendar:config','cs:holiday:config','cs:exception:view','cs:exception:respond') AND tenant_id=1 AND deleted=0"))
                 .as("V25 2: 5 cs:* permissions seeded")
                 .isEqualTo(5);
 
-            // 3) cs_manager 拿到全部 5 cs:* (sys_role_permission 5 行)
+            // 3) cs_manager 拿到全部 5 个 V25 cs:* (sys_role_permission 5 行)
             assertThat(queryCount(c,
-                "SELECT COUNT(*) FROM sys_role_permission rp JOIN sys_role r ON rp.role_id=r.id JOIN sys_permission p ON rp.permission_id=p.id WHERE r.code='cs_manager' AND p.code LIKE 'cs:%' AND rp.tenant_id=1"))
+                "SELECT COUNT(*) FROM sys_role_permission rp JOIN sys_role r ON rp.role_id=r.id JOIN sys_permission p ON rp.permission_id=p.id WHERE r.code='cs_manager' AND p.code IN ('cs:sla:config','cs:calendar:config','cs:holiday:config','cs:exception:view','cs:exception:respond') AND rp.tenant_id=1"))
                 .as("V25 3: cs_manager has all 5 cs:* perms")
                 .isEqualTo(5);
 
