@@ -366,3 +366,22 @@ tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + 
 - 验收：后端空库全量 **327 类 / 1950 条** 0 失败（+1 类 +12 条）；admin-web **130 文件 / 667 条**全绿（持平）；
   customer-web **41 文件 / 257 条**全绿（+6 文件 +26 条）。详见 `2027-01-01-iteration-4.60-verification.md`。
 - 遗留：门户自助询价/新建询价页、报价 PDF、门户订舱写动作、补料/集装箱写操作、客户门户导出、多语言切换。
+
+### 4.61 — CRM 服务工单最小闭环（已完成，2027-01-01，§52）
+- 新迁移 V69：表 `t_crm_ticket` + `t_crm_ticket_log`；编号 29 `CRM_TICKET`（TK/yyyyMMdd/4 位/按日重置）；
+  状态机 `CRM_TICKET` 7 条（NEW→ASSIGNED→IN_PROGRESS→RESOLVED→CLOSED，三态可 CANCELLED）；权限 344–351
+  （`cs:ticket:list/view/create/assign/handle/close/escalate/rate`）+ 绑定 766–794（角色 1、8、9、10）；
+  `OrderSchemaIT` 快照上界 343→351。
+- 后端 `lumen-cs`：`CrmTicket`/`CrmTicketLog`/`CsTicketUserRow`、`CrmTicketMapper`/`CrmTicketLogMapper`/`CsTicketUserMapper`、
+  `CrmTicketDtos`、`CsErrorCode` +5、`CrmTicketEvent` 8 子类（`CsEventTypeRegistrar` 注册）、`CrmTicketService`/`Impl`、
+  `CrmTicketController`（`/api/v1/cs/tickets` 12 端点：列表/可分派人/详情/新建/分派/开始/解决/关闭/取消/升级/评价/备注）；
+  `lumen-cs/pom.xml` 增 `lumen-numbering`；单测 `CrmTicketServiceTest` 23 条。
+- 集成测试：新 `CrmTicketApiIT` 3 条（全链路流水、状态/参数/重复评价/升级上限守卫、401）、`CrmTicketOutboxIT` 1 条（7 事件 DONE）；
+  `CsCrossModuleIT` 历史 `cs:%` 计数断言钉住 V25 原始 5 码（提交 `98739c92`）。
+- 前端 `lumen-admin-web`：新 `services/cs/ticket.ts`；`pages/Cs/Tickets/List.tsx`（ProTable + 新建工单 Modal + 已升级标记）+
+  `Detail.tsx`（Descriptions + 流水 Timeline + 分派/改派/开始/解决/升级/取消/满意度回访/关闭/备注）；路由 2 条、客服中心菜单、
+  zh/en locale；新测试 3 文件 22 条。
+- 验收：后端空库全量 **330 类 / 1977 条** 0 失败（+3 类 +27 条）；admin-web **133 文件 / 689 条**全绿（+3 文件 +22 条）；
+  customer-web **41 文件 / 257 条**全绿（持平）。详见 `2027-01-01-iteration-4.61-verification.md`。
+- 遗留：门户端自助建工单/进度查询/满意度评价、工单与派送异常/SLA 联动、工单 SLA 计时与超时升级、`crm.ticket.*` 通知订阅与模板、
+  工单附件/导出/批量分派/合并关联、商机后置。
