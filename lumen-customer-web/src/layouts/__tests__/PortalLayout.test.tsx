@@ -110,4 +110,26 @@ describe('PortalLayout 菜单选中态', () => {
     renderAt('/freight-orders/new');
     expect(await selectedLabels()).toEqual(['委托下单']);
   });
+
+  // ---- 4.60 报价/订舱菜单 ----
+
+  it('/quotations 高亮"我的报价"', async () => {
+    renderAt('/quotations');
+    expect(await selectedLabels()).toEqual(['我的报价']);
+  });
+
+  it('/quotations/5 详情仍高亮"我的报价"', async () => {
+    renderAt('/quotations/5');
+    expect(await selectedLabels()).toEqual(['我的报价']);
+  });
+
+  it('/bookings 高亮"我的订舱"', async () => {
+    renderAt('/bookings');
+    expect(await selectedLabels()).toEqual(['我的订舱']);
+  });
+
+  it('/bookings/3 详情仍高亮"我的订舱"', async () => {
+    renderAt('/bookings/3');
+    expect(await selectedLabels()).toEqual(['我的订舱']);
+  });
 });

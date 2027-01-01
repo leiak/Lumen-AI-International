@@ -29,6 +29,8 @@ export const enUS = {
     segments: 'My Segments',
     handling: 'My Transshipment Tasks',
     returns: 'My Returns',
+    quotations: 'My Quotations',
+    bookings: 'My Bookings',
   },
   /**
    * 4.6 — 货运委托单文案 (结构与 zh-CN.ts 的 freightOrder 段逐字一致)。

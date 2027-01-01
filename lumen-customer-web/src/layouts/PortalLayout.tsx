@@ -76,6 +76,9 @@ const MENU: Array<{ key: string; path: string; icon: React.ReactNode; label: str
   { key: 'segments', path: '/segments', icon: <DeploymentUnitOutlined />, label: zhCN.menu.segments },
   { key: 'handling', path: '/handling', icon: <ToolOutlined />, label: zhCN.menu.handling },
   { key: 'returns', path: '/returns', icon: <RollbackOutlined />, label: zhCN.menu.returns },
+  // 4.60 — 客户门户报价（询价/报价）与订舱/单证只读
+  { key: 'quotations', path: '/quotations', icon: <FileTextOutlined />, label: zhCN.menu.quotations },
+  { key: 'bookings', path: '/bookings', icon: <AuditOutlined />, label: zhCN.menu.bookings },
   { key: 'profile', path: '/profile', icon: <ProfileOutlined />, label: zhCN.menu.profile },
 ];
 

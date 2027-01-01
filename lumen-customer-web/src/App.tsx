@@ -27,6 +27,10 @@ import TaskDetail from './pages/Handling/TaskDetail';
 import RequestList from './pages/Reverse/RequestList';
 import RequestDetail from './pages/Reverse/RequestDetail';
 import NotificationList from './pages/Notifications/NotificationList';
+import QuotationList from './pages/Quotation/QuotationList';
+import QuotationDetail from './pages/Quotation/QuotationDetail';
+import BookingList from './pages/Booking/BookingList';
+import BookingDetail from './pages/Booking/BookingDetail';
 
 export default function App() {
   return (
@@ -66,6 +70,11 @@ export default function App() {
         <Route path="/handling/:id" element={<RequireAuth><TaskDetail /></RequireAuth>} />
         <Route path="/returns" element={<RequireAuth><RequestList /></RequireAuth>} />
         <Route path="/returns/:id" element={<RequireAuth><RequestDetail /></RequireAuth>} />
+        {/* 4.60 — 门户询价/报价 与 订舱/单证只读页 */}
+        <Route path="/quotations" element={<RequireAuth><QuotationList /></RequireAuth>} />
+        <Route path="/quotations/:id" element={<RequireAuth><QuotationDetail /></RequireAuth>} />
+        <Route path="/bookings" element={<RequireAuth><BookingList /></RequireAuth>} />
+        <Route path="/bookings/:id" element={<RequireAuth><BookingDetail /></RequireAuth>} />
         <Route path="/" element={<Navigate to="/track" />} />
         <Route path="*" element={<NotFound />} />
       </Route>
