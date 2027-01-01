@@ -7,8 +7,11 @@ import java.util.List;
 /** 报价单服务. */
 public interface QuotationService {
 
-    /** 试算，不落库. */
-    QuoteResult compute(Long tenantId, Long inquiryId, List<QuotationDtos.FeeRuleRequest> feeRules);
+    /** 4.62 试算（不落库）：币种/折扣/覆盖价目行 → 契约化结果. */
+    QuotationDtos.ComputeView compute(Long tenantId, QuotationDtos.ComputeRequest request);
+
+    /** 4.62 草稿/已驳回报价：整表替换费用行 + 折扣，重算金额/成本/毛利. */
+    QuotationDtos.View updateItems(Long tenantId, Long quotationId, QuotationDtos.UpdateItemsRequest request);
 
     QuotationDtos.View createDraft(Long tenantId, Long salesId, QuotationDtos.CreateDraftRequest request);
 

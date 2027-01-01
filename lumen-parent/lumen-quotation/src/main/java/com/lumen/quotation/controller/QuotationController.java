@@ -18,6 +18,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -27,7 +28,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.Map;
 
 /** 管理端报价接口. */
 @RestController
@@ -109,31 +109,22 @@ public class QuotationController {
         return R.ok(service.withdraw(tenant(), id));
     }
 
-    /** 试算不落库：由调用方传入已装载的价目行. */
+    /** 4.62 试算不落库：币种/折扣缺省 + 可选覆盖价目行，返回契约化结果. */
     @PostMapping("/compute")
     @PreAuthorize("hasAuthority('inquiry:compute')")
-    public R<?> compute(@RequestBody(required = false) Map<String, Object> body) {
-        if (body == null || body.get("inquiryId") == null) {
+    public R<QuotationDtos.ComputeView> compute(@RequestBody(required = false) QuotationDtos.ComputeRequest body) {
+        if (body == null || body.inquiryId() == null) {
             throw new QuotationException(QuotationErrorCode.PARAM_INVALID, "inquiryId 必填");
         }
-        Long inquiryId = Long.valueOf(String.valueOf(body.get("inquiryId")));
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> raw = (List<Map<String, Object>>) body.get("feeRules");
-        List<QuotationDtos.FeeRuleRequest> rules = raw == null ? List.of() : raw.stream()
-            .map(m -> new QuotationDtos.FeeRuleRequest(
-                str(m.get("feeType")), str(m.get("feeName")), str(m.get("feeCategory")),
-                str(m.get("calcBasis")), decimal(m.get("unitPrice")), decimal(m.get("costUnitPrice")),
-                str(m.get("currencyCode")), str(m.get("rateSource")),
-                m.get("validFrom") == null ? null : java.time.LocalDate.parse(str(m.get("validFrom"))),
-                m.get("supplierId") == null ? null : Long.valueOf(str(m.get("supplierId")))))
-            .toList();
-        return R.ok(service.compute(tenant(), inquiryId, rules));
+        return R.ok(service.compute(tenant(), body));
     }
 
-    private static String str(Object v) { return v == null ? null : String.valueOf(v); }
-
-    private static java.math.BigDecimal decimal(Object v) {
-        return v == null ? null : new java.math.BigDecimal(String.valueOf(v));
+    /** 4.62 费用行手工编辑（仅 DRAFT / APPROVAL_REJECTED）. */
+    @PutMapping("/{id}/items")
+    @PreAuthorize("hasAuthority('quotation:create')")
+    public R<QuotationDtos.View> updateItems(@PathVariable Long id,
+                                            @Valid @RequestBody QuotationDtos.UpdateItemsRequest body) {
+        return R.ok(service.updateItems(tenant(), id, body));
     }
 
     private static Long tenant() {

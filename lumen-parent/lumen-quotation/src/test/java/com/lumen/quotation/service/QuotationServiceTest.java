@@ -297,6 +297,235 @@ class QuotationServiceTest {
             .isEqualTo(QuotationErrorCode.QUOTATION_NOT_FOUND);
     }
 
+    // ---------------- 4.62: 试算契约化 ----------------
+
+    @Test
+    @DisplayName("4.62 compute: 币种/折扣/覆盖价目行 → 返回契约化 ComputeView（不落库）")
+    void compute_usesCurrencyDiscountAndOverrides() {
+        when(inquiryMapper.selectById(7L)).thenReturn(inquiry());
+        when(baseRateMapper.selectList(any())).thenReturn(List.of());
+        when(surchargeMapper.selectList(any())).thenReturn(List.of());
+
+        QuotationDtos.ComputeView view = service.compute(1L, new QuotationDtos.ComputeRequest(
+            7L, "USD", new BigDecimal("20"), List.of(
+            new QuotationDtos.FeeRuleRequest("OCEAN_FREIGHT", "海运费", "BASE", "TICKET",
+                new BigDecimal("200"), new BigDecimal("150"), "USD", "PUBLIC",
+                LocalDate.of(2026, 1, 1), null))));
+
+        assertThat(view.lines()).hasSize(1);
+        assertThat(view.lines().get(0).feeType()).isEqualTo("OCEAN_FREIGHT");
+        assertThat(view.lines().get(0).amount()).isEqualByComparingTo("200.00");
+        assertThat(view.lines().get(0).costAmount()).isEqualByComparingTo("150.00");
+        assertThat(view.subtotalAmount()).isEqualByComparingTo("200.00");
+        assertThat(view.discountAmount()).isEqualByComparingTo("20.00");
+        assertThat(view.totalAmount()).isEqualByComparingTo("180.00");
+        assertThat(view.costTotal()).isEqualByComparingTo("150.00");
+        assertThat(view.grossProfit()).isEqualByComparingTo("30.00");
+        assertThat(view.grossMarginPct()).isEqualByComparingTo("0.1667");
+        assertThat(view.rateSource()).isEqualTo("PUBLIC");
+        verify(quotationMapper, never()).insert(any(Quotation.class));
+        verify(itemMapper, never()).insert(any(com.lumen.quotation.entity.QuotationItem.class));
+    }
+
+    @Test
+    @DisplayName("4.62 compute: 币种/折扣缺省 → CNY + 0")
+    void compute_defaultsCurrencyAndDiscount() {
+        when(inquiryMapper.selectById(7L)).thenReturn(inquiry());
+        when(baseRateMapper.selectList(any())).thenReturn(List.of());
+        when(surchargeMapper.selectList(any())).thenReturn(List.of());
+
+        QuotationDtos.ComputeView view = service.compute(1L, new QuotationDtos.ComputeRequest(
+            7L, null, null, List.of(new QuotationDtos.FeeRuleRequest("OCEAN_FREIGHT", "海运费",
+            "BASE", "TICKET", new BigDecimal("100"), null, "CNY", "PUBLIC",
+            LocalDate.of(2026, 1, 1), null))));
+
+        assertThat(view.discountAmount()).isEqualByComparingTo("0.00");
+        assertThat(view.totalAmount()).isEqualByComparingTo("100.00");
+        assertThat(view.needsApproval()).isFalse();
+    }
+
+    @Test
+    @DisplayName("4.62 compute: inquiryId 缺失 → 400 PARAM_INVALID；询价不存在 → 404 INQUIRY_NOT_FOUND")
+    void compute_validatesInquiry() {
+        assertThatThrownBy(() -> service.compute(1L, new QuotationDtos.ComputeRequest(
+            null, "CNY", null, null)))
+            .isInstanceOf(QuotationException.class)
+            .extracting(e -> ((QuotationException) e).getErrorCode())
+            .isEqualTo(QuotationErrorCode.PARAM_INVALID);
+
+        when(inquiryMapper.selectById(999L)).thenReturn(null);
+        assertThatThrownBy(() -> service.compute(1L, new QuotationDtos.ComputeRequest(
+            999L, "CNY", null, null)))
+            .isInstanceOf(QuotationException.class)
+            .extracting(e -> ((QuotationException) e).getErrorCode())
+            .isEqualTo(QuotationErrorCode.INQUIRY_NOT_FOUND);
+    }
+
+    // ---------------- 4.62: 费用行手工编辑 ----------------
+
+    @Test
+    @DisplayName("4.62 updateItems: DRAFT 重算总额/成本/毛利并替换费用行（金额由后端按 qty×unitPrice 计算）")
+    void updateItems_recalculatesTotalsAndReplacesItems() {
+        Quotation row = quotation("DRAFT", "0.2000");
+        row.setDiscountAmount(new BigDecimal("10"));
+        when(quotationMapper.selectById(1L)).thenReturn(row);
+        when(itemMapper.selectList(any())).thenReturn(List.of());
+        when(quotationMapper.update(any(Quotation.class), any(Wrapper.class))).thenReturn(1);
+
+        QuotationDtos.View view = service.updateItems(1L, 1L, new QuotationDtos.UpdateItemsRequest(
+            List.of(
+                new QuotationDtos.ItemRequest("OCEAN_FREIGHT", "海运费", "BASE", "TICKET",
+                    BigDecimal.ONE, new BigDecimal("200"), new BigDecimal("150"), "USD"),
+                new QuotationDtos.ItemRequest("THC", "码头费", "SURCHARGE", "CONTAINER",
+                    new BigDecimal("2"), new BigDecimal("50"), new BigDecimal("60"), null)),
+            new BigDecimal("30")));
+
+        ArgumentCaptor<Quotation> qCap = ArgumentCaptor.forClass(Quotation.class);
+        verify(quotationMapper).update(qCap.capture(), any(Wrapper.class));
+        Quotation updated = qCap.getValue();
+        assertThat(updated.getSubtotalAmount()).isEqualByComparingTo("300.00");
+        assertThat(updated.getDiscountAmount()).isEqualByComparingTo("30.00");
+        assertThat(updated.getTotalAmount()).isEqualByComparingTo("270.00");
+        assertThat(updated.getCostTotal()).isEqualByComparingTo("210.00");
+        assertThat(updated.getGrossProfit()).isEqualByComparingTo("60.00");
+        assertThat(updated.getGrossMarginPct()).isEqualByComparingTo("0.2222");
+        assertThat(updated.getQuotationStatus()).isEqualTo("DRAFT");
+
+        verify(itemMapper).delete(any(Wrapper.class));
+        ArgumentCaptor<com.lumen.quotation.entity.QuotationItem> iCap =
+            ArgumentCaptor.forClass(com.lumen.quotation.entity.QuotationItem.class);
+        verify(itemMapper, org.mockito.Mockito.times(2)).insert(iCap.capture());
+        com.lumen.quotation.entity.QuotationItem first = iCap.getAllValues().get(0);
+        assertThat(first.getAmount()).isEqualByComparingTo("200.00");
+        assertThat(first.getCurrencyCode()).isEqualTo("USD");
+        assertThat(first.getRateSource()).isEqualTo("MANUAL");
+        assertThat(first.getQty()).isEqualByComparingTo("1");
+        com.lumen.quotation.entity.QuotationItem second = iCap.getAllValues().get(1);
+        assertThat(second.getAmount()).isEqualByComparingTo("100.00");
+        assertThat(second.getCurrencyCode()).isEqualTo("USD"); // 空白回落报价币种
+        assertThat(view.totalAmount()).isEqualByComparingTo("270.00");
+        assertThat(view.grossMarginPct()).isEqualByComparingTo("0.2222");
+    }
+
+    @Test
+    @DisplayName("4.62 updateItems: APPROVAL_REJECTED 可编辑；discountAmount 缺省继承原折扣")
+    void updateItems_rejectedStatusEditable_andDiscountInherited() {
+        Quotation row = quotation("APPROVAL_REJECTED", "0.0500");
+        row.setDiscountAmount(new BigDecimal("10"));
+        when(quotationMapper.selectById(1L)).thenReturn(row);
+        when(itemMapper.selectList(any())).thenReturn(List.of());
+        when(quotationMapper.update(any(Quotation.class), any(Wrapper.class))).thenReturn(1);
+
+        QuotationDtos.View view = service.updateItems(1L, 1L, new QuotationDtos.UpdateItemsRequest(
+            List.of(new QuotationDtos.ItemRequest("OCEAN_FREIGHT", "海运费", "BASE", "TICKET",
+                BigDecimal.ONE, new BigDecimal("200"), BigDecimal.ZERO, "USD")),
+            null));
+
+        ArgumentCaptor<Quotation> qCap = ArgumentCaptor.forClass(Quotation.class);
+        verify(quotationMapper).update(qCap.capture(), any(Wrapper.class));
+        assertThat(qCap.getValue().getDiscountAmount()).isEqualByComparingTo("10");
+        assertThat(qCap.getValue().getTotalAmount()).isEqualByComparingTo("190.00");
+        assertThat(view.quotationStatus()).isEqualTo("APPROVAL_REJECTED");
+    }
+
+    @Test
+    @DisplayName("4.62 updateItems: 非 DRAFT/APPROVAL_REJECTED → 409 STATE_TRANSITION_INVALID")
+    void updateItems_rejectsNonEditableStatus() {
+        when(quotationMapper.selectById(1L)).thenReturn(quotation("SENT", "0.2000"));
+
+        assertThatThrownBy(() -> service.updateItems(1L, 1L, new QuotationDtos.UpdateItemsRequest(
+            List.of(new QuotationDtos.ItemRequest("OCEAN_FREIGHT", "海运费", "BASE", "TICKET",
+                BigDecimal.ONE, new BigDecimal("200"), null, "USD")), null)))
+            .isInstanceOf(QuotationException.class)
+            .extracting(e -> ((QuotationException) e).getErrorCode())
+            .isEqualTo(QuotationErrorCode.STATE_TRANSITION_INVALID);
+        verify(itemMapper, never()).delete(any(Wrapper.class));
+        verify(quotationMapper, never()).update(any(Quotation.class), any(Wrapper.class));
+    }
+
+    @Test
+    @DisplayName("4.62 updateItems: 空费用行 → 422 EMPTY_ITEMS")
+    void updateItems_rejectsEmptyItems() {
+        when(quotationMapper.selectById(1L)).thenReturn(quotation("DRAFT", "0.2000"));
+
+        assertThatThrownBy(() -> service.updateItems(1L, 1L,
+            new QuotationDtos.UpdateItemsRequest(List.of(), null)))
+            .isInstanceOf(QuotationException.class)
+            .extracting(e -> ((QuotationException) e).getErrorCode())
+            .isEqualTo(QuotationErrorCode.EMPTY_ITEMS);
+    }
+
+    @Test
+    @DisplayName("4.62 updateItems: 总额 ≤ 0 → 422 QUOTATION_ZERO_PRICE")
+    void updateItems_rejectsZeroTotal() {
+        when(quotationMapper.selectById(1L)).thenReturn(quotation("DRAFT", "0.2000"));
+
+        assertThatThrownBy(() -> service.updateItems(1L, 1L, new QuotationDtos.UpdateItemsRequest(
+            List.of(new QuotationDtos.ItemRequest("OCEAN_FREIGHT", "海运费", "BASE", "TICKET",
+                BigDecimal.ONE, new BigDecimal("50"), null, "USD")),
+            new BigDecimal("50"))))
+            .isInstanceOf(QuotationException.class)
+            .extracting(e -> ((QuotationException) e).getErrorCode())
+            .isEqualTo(QuotationErrorCode.QUOTATION_ZERO_PRICE);
+    }
+
+    @Test
+    @DisplayName("4.62 updateItems: 缺 feeType/feeName/calcBasis、负数量/负折扣 → 400 PARAM_INVALID")
+    void updateItems_rejectsInvalidParams() {
+        when(quotationMapper.selectById(1L)).thenReturn(quotation("DRAFT", "0.2000"));
+
+        assertThatThrownBy(() -> service.updateItems(1L, 1L, new QuotationDtos.UpdateItemsRequest(
+            List.of(new QuotationDtos.ItemRequest(" ", "海运费", "BASE", "TICKET",
+                BigDecimal.ONE, BigDecimal.TEN, null, "USD")), null)))
+            .isInstanceOf(QuotationException.class)
+            .extracting(e -> ((QuotationException) e).getErrorCode())
+            .isEqualTo(QuotationErrorCode.PARAM_INVALID);
+
+        assertThatThrownBy(() -> service.updateItems(1L, 1L, new QuotationDtos.UpdateItemsRequest(
+            List.of(new QuotationDtos.ItemRequest("OCEAN_FREIGHT", "海运费", "BASE", "TICKET",
+                new BigDecimal("-1"), BigDecimal.TEN, null, "USD")), null)))
+            .isInstanceOf(QuotationException.class)
+            .extracting(e -> ((QuotationException) e).getErrorCode())
+            .isEqualTo(QuotationErrorCode.PARAM_INVALID);
+
+        assertThatThrownBy(() -> service.updateItems(1L, 1L, new QuotationDtos.UpdateItemsRequest(
+            List.of(new QuotationDtos.ItemRequest("OCEAN_FREIGHT", "海运费", "BASE", "TICKET",
+                BigDecimal.ONE, BigDecimal.TEN, null, "USD")),
+            new BigDecimal("-5"))))
+            .isInstanceOf(QuotationException.class)
+            .extracting(e -> ((QuotationException) e).getErrorCode())
+            .isEqualTo(QuotationErrorCode.PARAM_INVALID);
+    }
+
+    @Test
+    @DisplayName("4.62 submit: APPROVAL_REJECTED → PENDING_APPROVAL（resubmit）并发布 quotation.submitted")
+    void submit_fromApprovalRejected_resubmits() {
+        when(quotationMapper.selectById(1L)).thenReturn(quotation("APPROVAL_REJECTED", "0.2000"));
+        when(stateMachineEngine.allowedNext("QUOTATION", "APPROVAL_REJECTED"))
+            .thenReturn(List.of("PENDING_APPROVAL"));
+        when(quotationMapper.update(any(Quotation.class), any(Wrapper.class))).thenReturn(1);
+
+        QuotationDtos.View view = service.submit(1L, 1L);
+
+        assertThat(view.quotationStatus()).isEqualTo("PENDING_APPROVAL");
+        assertThat(view.approvalStatus()).isEqualTo("PENDING_APPROVAL");
+        ArgumentCaptor<com.lumen.extension.outbox.DomainEvent> event =
+            ArgumentCaptor.forClass(com.lumen.extension.outbox.DomainEvent.class);
+        verify(eventBus).publish(event.capture());
+        assertThat(event.getValue().eventType()).isEqualTo(QuotationEvent.SUBMITTED);
+    }
+
+    @Test
+    @DisplayName("4.62 submit: 其它状态（APPROVED）→ 409 STATE_TRANSITION_INVALID")
+    void submit_fromOtherStatus_rejected() {
+        when(quotationMapper.selectById(1L)).thenReturn(quotation("APPROVED", "0.2000"));
+
+        assertThatThrownBy(() -> service.submit(1L, 1L))
+            .isInstanceOf(QuotationException.class)
+            .extracting(e -> ((QuotationException) e).getErrorCode())
+            .isEqualTo(QuotationErrorCode.STATE_TRANSITION_INVALID);
+    }
+
     private static Inquiry inquiry() {
         Inquiry inq = new Inquiry();
         inq.setId(7L);

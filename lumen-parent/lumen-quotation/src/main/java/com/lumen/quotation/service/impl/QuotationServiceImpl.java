@@ -110,15 +110,126 @@ public class QuotationServiceImpl implements QuotationService {
     }
 
     @Override
-    public QuoteResult compute(Long tenantId, Long inquiryId, List<QuotationDtos.FeeRuleRequest> reqRules) {
-        Inquiry inquiry = inquiryMapper.selectById(inquiryId);
+    public QuotationDtos.ComputeView compute(Long tenantId, QuotationDtos.ComputeRequest req) {
+        if (req == null || req.inquiryId() == null) {
+            throw new QuotationException(QuotationErrorCode.PARAM_INVALID, "inquiryId 必填");
+        }
+        Inquiry inquiry = inquiryMapper.selectById(req.inquiryId());
         if (inquiry == null || !Objects.equals(inquiry.getTenantId(), tenantId)) {
             throw new QuotationException(QuotationErrorCode.INQUIRY_NOT_FOUND);
         }
-        QuoteContext ctx = contextOf(tenantId, inquiry, "CNY", null);
+        String currency = req.currencyCode() == null || req.currencyCode().isBlank()
+            ? "CNY" : req.currencyCode().trim().toUpperCase();
+        BigDecimal discount = req.discountAmount() == null ? BigDecimal.ZERO : req.discountAmount();
+        if (discount.signum() < 0) {
+            throw new QuotationException(QuotationErrorCode.PARAM_INVALID, "折扣金额不能为负");
+        }
+        QuoteContext ctx = contextOf(tenantId, inquiry, currency, discount);
         List<FeeRule> rules = new ArrayList<>(loadRules(tenantId, inquiry.getEtd()));
-        rules.addAll(requestRules(reqRules));
-        return pipeline.compute(ctx, rules);
+        rules.addAll(requestRules(req.feeRules()));
+        QuoteResult result = pipeline.compute(ctx, rules);
+        List<QuotationDtos.ComputeLineView> lines = result.lines().stream()
+            .map(l -> new QuotationDtos.ComputeLineView(l.feeType(), l.feeName(), l.feeCategory(),
+                l.calcBasis(), l.qty(), l.unitPrice(), l.amount(), l.costAmount(), l.currencyCode(),
+                l.rateSource(), l.supplierId()))
+            .toList();
+        return new QuotationDtos.ComputeView(lines, result.subtotalAmount(), result.discountAmount(),
+            result.totalAmount(), result.costTotal(), result.grossProfit(), result.grossMarginPct(),
+            result.rateSource(), result.needsApproval());
+    }
+
+    @Override
+    @Transactional
+    public QuotationDtos.View updateItems(Long tenantId, Long quotationId,
+                                          QuotationDtos.UpdateItemsRequest req) {
+        Quotation row = require(tenantId, quotationId);
+        String status = row.getQuotationStatus();
+        if (!DRAFT.equals(status) && !APPROVAL_REJECTED.equals(status)) {
+            throw new QuotationException(QuotationErrorCode.STATE_TRANSITION_INVALID,
+                "仅草稿或已驳回报价可编辑费用行");
+        }
+        if (req == null || req.items() == null || req.items().isEmpty()) {
+            throw new QuotationException(QuotationErrorCode.EMPTY_ITEMS);
+        }
+        BigDecimal discount = req.discountAmount() == null
+            ? nz(row.getDiscountAmount()) : req.discountAmount();
+        if (discount.signum() < 0) {
+            throw new QuotationException(QuotationErrorCode.PARAM_INVALID, "折扣金额不能为负");
+        }
+        discount = money(discount);
+        String defaultCurrency = row.getCurrencyCode() == null || row.getCurrencyCode().isBlank()
+            ? "CNY" : row.getCurrencyCode().trim().toUpperCase();
+        List<QuotationItem> entities = new ArrayList<>();
+        BigDecimal subtotal = BigDecimal.ZERO;
+        BigDecimal costTotal = BigDecimal.ZERO;
+        for (QuotationDtos.ItemRequest it : req.items()) {
+            if (it == null || blank(it.feeType()) || blank(it.feeName()) || blank(it.calcBasis())
+                || it.qty() == null || it.unitPrice() == null
+                || it.qty().signum() < 0 || it.unitPrice().signum() < 0
+                || (it.costAmount() != null && it.costAmount().signum() < 0)) {
+                throw new QuotationException(QuotationErrorCode.PARAM_INVALID, "费用行字段不合法");
+            }
+            String feeType = it.feeType().trim();
+            String feeName = it.feeName().trim();
+            String feeCategory = blank(it.feeCategory()) ? null : it.feeCategory().trim();
+            String calcBasis = it.calcBasis().trim();
+            String currency = blank(it.currencyCode())
+                ? defaultCurrency : it.currencyCode().trim().toUpperCase();
+            if (feeType.length() > 32 || feeName.length() > 128
+                || (feeCategory != null && feeCategory.length() > 32)
+                || calcBasis.length() > 16 || currency.length() != 3) {
+                throw new QuotationException(QuotationErrorCode.PARAM_INVALID, "费用行字段长度不合法");
+            }
+            BigDecimal amount = money(it.qty().multiply(it.unitPrice()));
+            QuotationItem item = new QuotationItem();
+            item.setTenantId(tenantId);
+            item.setQuotationId(row.getId());
+            item.setFeeType(feeType);
+            item.setFeeName(feeName);
+            item.setFeeCategory(feeCategory);
+            item.setCalcBasis(calcBasis);
+            item.setQty(it.qty());
+            item.setUnitPrice(it.unitPrice());
+            item.setAmount(amount);
+            item.setCurrencyCode(currency);
+            item.setCostAmount(it.costAmount() == null ? null : money(it.costAmount()));
+            item.setRateSource("MANUAL");
+            item.setMandatory(false);
+            item.setTaxIncluded(false);
+            entities.add(item);
+            subtotal = subtotal.add(amount);
+            if (item.getCostAmount() != null) costTotal = costTotal.add(item.getCostAmount());
+        }
+        subtotal = money(subtotal);
+        BigDecimal total = money(subtotal.subtract(discount));
+        if (total.signum() <= 0) {
+            throw new QuotationException(QuotationErrorCode.QUOTATION_ZERO_PRICE);
+        }
+        BigDecimal cost = money(costTotal);
+        BigDecimal grossProfit = money(total.subtract(cost));
+        BigDecimal margin = grossProfit.divide(total, 4, java.math.RoundingMode.HALF_UP);
+
+        itemMapper.delete(new LambdaQueryWrapper<QuotationItem>()
+            .eq(QuotationItem::getTenantId, tenantId)
+            .eq(QuotationItem::getQuotationId, row.getId()));
+        for (QuotationItem item : entities) {
+            itemMapper.insert(item);
+        }
+
+        row.setSubtotalAmount(subtotal);
+        row.setDiscountAmount(discount);
+        row.setTotalAmount(total);
+        row.setCostTotal(cost);
+        row.setGrossProfit(grossProfit);
+        row.setGrossMarginPct(margin);
+        int updated = quotationMapper.update(row, new LambdaUpdateWrapper<Quotation>()
+            .eq(Quotation::getId, row.getId())
+            .eq(Quotation::getTenantId, tenantId)
+            .eq(Quotation::getQuotationStatus, status));
+        if (updated == 0) {
+            throw new QuotationException(QuotationErrorCode.STATE_TRANSITION_INVALID, "并发冲突");
+        }
+        return toView(row);
     }
 
     @Override
@@ -197,13 +308,26 @@ public class QuotationServiceImpl implements QuotationService {
     @Transactional
     public QuotationDtos.View submit(Long tenantId, Long quotationId) {
         Quotation row = require(tenantId, quotationId);
-        boolean needsApproval = row.getGrossMarginPct() != null
-            && row.getGrossMarginPct().compareTo(marginFloor) < 0;
-        String target = needsApproval ? PENDING_APPROVAL : APPROVED;
-        transition(row, DRAFT, target, r -> {
-            r.setSubmittedAt(LocalDateTime.now());
-            r.setApprovalStatus(needsApproval ? PENDING_APPROVAL : APPROVED);
-        });
+        String from = row.getQuotationStatus();
+        if (APPROVAL_REJECTED.equals(from)) {
+            // 4.62：主管驳回后修正费用行 → 重提（状态机 resubmit）
+            transition(row, APPROVAL_REJECTED, PENDING_APPROVAL, r -> {
+                r.setSubmittedAt(LocalDateTime.now());
+                r.setApprovalStatus(PENDING_APPROVAL);
+            });
+        } else {
+            if (!DRAFT.equals(from)) {
+                throw new QuotationException(QuotationErrorCode.STATE_TRANSITION_INVALID,
+                    String.format("期望状态 DRAFT/APPROVAL_REJECTED，实际 %s", from));
+            }
+            boolean needsApproval = row.getGrossMarginPct() != null
+                && row.getGrossMarginPct().compareTo(marginFloor) < 0;
+            String target = needsApproval ? PENDING_APPROVAL : APPROVED;
+            transition(row, DRAFT, target, r -> {
+                r.setSubmittedAt(LocalDateTime.now());
+                r.setApprovalStatus(needsApproval ? PENDING_APPROVAL : APPROVED);
+            });
+        }
         publish(row, QuotationEvent.SUBMITTED, null);
         return toView(row);
     }
@@ -478,6 +602,10 @@ public class QuotationServiceImpl implements QuotationService {
 
     private static BigDecimal nz(BigDecimal value) {
         return value == null ? BigDecimal.ZERO : value;
+    }
+
+    private static boolean blank(String value) {
+        return value == null || value.isBlank();
     }
 
     // ---------------- internal ----------------
