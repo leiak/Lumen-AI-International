@@ -5,10 +5,10 @@
  * 本迭代给后端补了 `GET /tracking/events?orderId=&pipelineStatus=`（T1）：
  * 此前只有 `GET /events/{id}` 与按委托单的时间线，管理端列表页没有数据源。
  *
- * 事件入站（`POST /events`）不在本 service —— `tracking:ingest` 属承运人网关职责，
- * 管理端只读（规格 §5 不做项）。
+ * 事件入站（`POST /events`）：4.62 起管理端支持 `tracking:ingest` 手工补录
+ * （`sourceType` 缺省 `MANUAL`，`requestId` 幂等）；列表/详情/时间线只读。
  *
- * 权限（V49）：`tracking:view`（列表/详情/时间线）。
+ * 权限（V49）：`tracking:view`（列表/详情/时间线）、`tracking:ingest`（手工入站）。
  */
 
 import { request } from '@/services/request';
@@ -27,6 +27,30 @@ export interface TrackingEventView {
   description?: string;
   discardedReason?: string;
 }
+
+/** 4.62 手工入站（`TrackingDtos.IngestRequest` 镜像）. */
+export interface TrackingIngestPayload {
+  requestId: string;
+  sourceType?: string;
+  sourceEventId?: string;
+  orderId?: number;
+  bookingId?: number;
+  containerNo?: string;
+  rawType: string;
+  eventTime: string;
+  description?: string;
+  payloadJson?: string;
+}
+
+/** 4.62 手工入站常用原始事件类型（默认字典可识别）. */
+export const TRACKING_RAW_TYPE_OPTIONS = [
+  { value: 'SHIPPED', label: 'SHIPPED 已装船' },
+  { value: 'IN_TRANSIT', label: 'IN_TRANSIT 在途' },
+  { value: 'ARRIVED', label: 'ARRIVED 已到港' },
+  { value: 'CLEARED', label: 'CLEARED 放行' },
+  { value: 'DELIVERING', label: 'DELIVERING 派送' },
+  { value: 'SIGNED', label: 'SIGNED 签收' },
+];
 
 /** 列表过滤条件。 */
 export interface TrackingEventQuery {
@@ -64,4 +88,8 @@ export const trackingService = {
   /** GET /tracking/orders/{orderId}/timeline — 按事件时间升序。 */
   timeline: (orderId: number) =>
     request.get(`/tracking/orders/${orderId}/timeline`) as unknown as Promise<TrackingEventView[]>,
+
+  /** POST /tracking/events — 手工入站（4.62；`requestId` 幂等，`sourceType` 可省略 → MANUAL）。 */
+  ingestEvent: (payload: TrackingIngestPayload) =>
+    request.post('/tracking/events', payload) as unknown as Promise<TrackingEventView>,
 };

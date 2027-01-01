@@ -8,14 +8,19 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 
 vi.mock('@/services/tracking/tracking', () => ({
   trackingService: {
     listEvents: vi.fn(),
     getEvent: vi.fn(),
     timeline: vi.fn(),
+    ingestEvent: vi.fn(),
   },
+  TRACKING_RAW_TYPE_OPTIONS: [
+    { value: 'IN_TRANSIT', label: 'IN_TRANSIT 在途' },
+    { value: 'SHIPPED', label: 'SHIPPED 已装船' },
+  ],
   default: {},
 }));
 
@@ -51,6 +56,7 @@ const discarded = {
 describe('pages/Tracking/List', () => {
   beforeEach(() => {
     vi.mocked(trackingService.listEvents).mockReset();
+    vi.mocked(trackingService.ingestEvent).mockReset();
   });
 
   it(
@@ -82,6 +88,53 @@ describe('pages/Tracking/List', () => {
       await screen.findByText('TRK-2026-0002');
       expect(vi.mocked(trackingService.listEvents).mock.calls[0]).toEqual([{}]);
       expect(screen.queryByText(/新建/)).toBeNull();
+    },
+    60000,
+  );
+
+  it(
+    '4.62 无 tracking:ingest 不显示「手工入站」',
+    async () => {
+      vi.mocked(trackingService.listEvents).mockResolvedValue([published]);
+
+      renderPage(<TrackingListPage />, ['tracking:view']);
+
+      await screen.findByText('TRK-2026-0002');
+      expect(screen.queryByText(/手工入站/)).toBeNull();
+    },
+    60000,
+  );
+
+  it(
+    '4.62 有 tracking:ingest 显示「手工入站」：填委托单 ID 提交，调 ingestEvent（MANUAL）',
+    async () => {
+      vi.mocked(trackingService.listEvents).mockResolvedValue([published]);
+      vi.mocked(trackingService.ingestEvent).mockResolvedValue({
+        id: 103,
+        eventNo: 'TRK-2026-0003',
+        orderId: 11,
+        pipelineStatus: 'PUBLISHED',
+      });
+
+      renderPage(<TrackingListPage />, ['tracking:view', 'tracking:ingest']);
+
+      await screen.findByText('TRK-2026-0002');
+      fireEvent.click(screen.getByText(/手工入站/));
+      expect(await screen.findByText('手工入站事件')).toBeInTheDocument();
+
+      fireEvent.change(screen.getByLabelText('关联委托单 ID'), { target: { value: '11' } });
+      fireEvent.click(screen.getByText(/^确\s*定$/));
+
+      await waitFor(() => {
+        expect(trackingService.ingestEvent).toHaveBeenCalledWith(
+          expect.objectContaining({
+            sourceType: 'MANUAL',
+            orderId: 11,
+            rawType: 'IN_TRANSIT',
+            requestId: expect.any(String),
+          }),
+        );
+      });
     },
     60000,
   );

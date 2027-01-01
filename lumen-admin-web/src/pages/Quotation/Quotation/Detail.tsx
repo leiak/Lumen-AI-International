@@ -9,7 +9,7 @@
  * 其余状态只读。前端只做按钮可见性，状态迁移合法性由后端状态机判定。
  */
 
-import { App, Button, Descriptions, Form, Input, Modal, Space, Spin, Table, Tag } from 'antd';
+import { App, Button, Descriptions, Form, Input, InputNumber, Modal, Space, Spin, Table, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -70,6 +70,59 @@ export default function QuotationDetailPage() {
   const [busy, setBusy] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectForm] = Form.useForm();
+  // 4.62 费用行手工编辑
+  const [itemsOpen, setItemsOpen] = useState(false);
+  const [itemsSaving, setItemsSaving] = useState(false);
+  const [itemsForm] = Form.useForm();
+
+  const openItemsModal = () => {
+    itemsForm.resetFields();
+    itemsForm.setFieldsValue({
+      discountAmount: data?.discountAmount ?? 0,
+      items: (data?.items ?? []).map((it) => ({
+        feeType: it.feeType,
+        feeName: it.feeName,
+        feeCategory: it.feeCategory,
+        calcBasis: it.calcBasis,
+        qty: it.qty,
+        unitPrice: it.unitPrice,
+        costAmount: it.costAmount,
+        currencyCode: it.currencyCode,
+      })),
+    });
+    setItemsOpen(true);
+  };
+
+  const submitItems = async () => {
+    const values = await itemsForm.validateFields();
+    const items = ((values.items ?? []) as Array<Record<string, unknown>>).map((it) => ({
+      feeType: String(it.feeType ?? ''),
+      feeName: String(it.feeName ?? ''),
+      ...(it.feeCategory ? { feeCategory: String(it.feeCategory) } : {}),
+      calcBasis: String(it.calcBasis ?? ''),
+      qty: Number(it.qty),
+      unitPrice: Number(it.unitPrice),
+      ...(it.costAmount === undefined || it.costAmount === null
+        ? {}
+        : { costAmount: Number(it.costAmount) }),
+      ...(it.currencyCode ? { currencyCode: String(it.currencyCode) } : {}),
+    }));
+    const discountAmount =
+      values.discountAmount === undefined || values.discountAmount === null
+        ? undefined
+        : Number(values.discountAmount);
+    setItemsSaving(true);
+    try {
+      await quotationService.updateItems(quotationId, { discountAmount, items });
+      message.success('费用行已保存');
+      setItemsOpen(false);
+      await load();
+    } catch {
+      /* 拦截器已提示 */
+    } finally {
+      setItemsSaving(false);
+    }
+  };
 
   const load = useCallback(async () => {
     if (!Number.isFinite(quotationId)) return;
@@ -133,7 +186,10 @@ export default function QuotationDetailPage() {
     <div>
       <Space style={{ marginBottom: 16 }}>
         <Button onClick={() => nav('/quotation/quotations')}>返回列表</Button>
-        {status === 'DRAFT' && access.canRead('quotation:submit') && (
+        {(status === 'DRAFT' || status === 'APPROVAL_REJECTED') && access.canRead('quotation:create') && (
+          <Button onClick={openItemsModal}>编辑费用行</Button>
+        )}
+        {(status === 'DRAFT' || status === 'APPROVAL_REJECTED') && access.canRead('quotation:submit') && (
           <Button
             type="primary"
             loading={busy}
@@ -221,6 +277,86 @@ export default function QuotationDetailPage() {
           <Form.Item name="reason" label="驳回原因" rules={[{ required: true, message: '请填写驳回原因' }]}>
             <Input.TextArea rows={3} />
           </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        title="费用行编辑"
+        width={980}
+        open={itemsOpen}
+        onCancel={() => setItemsOpen(false)}
+        onOk={() => void submitItems()}
+        confirmLoading={itemsSaving}
+        okText="保存费用行"
+        destroyOnClose
+      >
+        <Form form={itemsForm} name="quotationItemsEdit" layout="vertical" preserve={false}>
+          <Form.Item name="discountAmount" label="折扣金额">
+            <InputNumber min={0} style={{ width: 200 }} />
+          </Form.Item>
+          <Form.List name="items">
+            {(fields, { add, remove }) => (
+              <div>
+                {fields.map((field) => (
+                  <Space key={field.key} align="baseline" wrap>
+                    <Form.Item
+                      name={[field.name, 'feeType']}
+                      label="费用类型"
+                      rules={[{ required: true, message: '必填' }]}
+                    >
+                      <Input style={{ width: 140 }} />
+                    </Form.Item>
+                    <Form.Item
+                      name={[field.name, 'feeName']}
+                      label="费用名称"
+                      rules={[{ required: true, message: '必填' }]}
+                    >
+                      <Input style={{ width: 120 }} />
+                    </Form.Item>
+                    <Form.Item name={[field.name, 'feeCategory']} label="类别">
+                      <Input style={{ width: 100 }} />
+                    </Form.Item>
+                    <Form.Item
+                      name={[field.name, 'calcBasis']}
+                      label="计费基准"
+                      rules={[{ required: true, message: '必填' }]}
+                    >
+                      <Input style={{ width: 100 }} />
+                    </Form.Item>
+                    <Form.Item
+                      name={[field.name, 'qty']}
+                      label="数量"
+                      rules={[{ required: true, message: '必填' }]}
+                    >
+                      <InputNumber min={0} style={{ width: 90 }} />
+                    </Form.Item>
+                    <Form.Item
+                      name={[field.name, 'unitPrice']}
+                      label="单价"
+                      rules={[{ required: true, message: '必填' }]}
+                    >
+                      <InputNumber min={0} style={{ width: 110 }} />
+                    </Form.Item>
+                    <Form.Item name={[field.name, 'costAmount']} label="成本">
+                      <InputNumber min={0} style={{ width: 110 }} />
+                    </Form.Item>
+                    <Form.Item name={[field.name, 'currencyCode']} label="币种">
+                      <Input style={{ width: 80 }} />
+                    </Form.Item>
+                    <Button type="link" danger onClick={() => remove(field.name)}>
+                      删除
+                    </Button>
+                  </Space>
+                ))}
+                <Button
+                  type="dashed"
+                  onClick={() => add({ calcBasis: 'TICKET', currencyCode: data?.currencyCode })}
+                >
+                  新增费用行
+                </Button>
+              </div>
+            )}
+          </Form.List>
         </Form>
       </Modal>
     </div>

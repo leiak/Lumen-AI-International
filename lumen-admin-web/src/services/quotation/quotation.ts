@@ -64,6 +64,60 @@ export interface QuotationFeeRulePayload {
   supplierId?: number;
 }
 
+/** `QuotationDtos.ComputeRequest` 镜像（4.62 试算；币种缺省 CNY、折扣缺省 0）. */
+export interface QuotationComputePayload {
+  inquiryId: number;
+  currencyCode?: string;
+  discountAmount?: number;
+  feeRules?: QuotationFeeRulePayload[];
+}
+
+/** `QuotationDtos.ComputeLineView` 镜像（4.62 试算行，不落库）. */
+export interface QuotationComputeLine {
+  feeType?: string;
+  feeName?: string;
+  feeCategory?: string;
+  calcBasis?: string;
+  qty?: number;
+  unitPrice?: number;
+  amount?: number;
+  costAmount?: number;
+  currencyCode?: string;
+  rateSource?: string;
+  supplierId?: number;
+}
+
+/** `QuotationDtos.ComputeView` 镜像（4.62 试算结果）. */
+export interface QuotationComputeResult {
+  lines: QuotationComputeLine[];
+  subtotalAmount?: number;
+  discountAmount?: number;
+  totalAmount?: number;
+  costTotal?: number;
+  grossProfit?: number;
+  grossMarginPct?: number;
+  rateSource?: string;
+  needsApproval?: boolean;
+}
+
+/** `QuotationDtos.ItemRequest` 镜像（4.62 费用行手工编辑；amount 由后端重算）. */
+export interface QuotationItemPayload {
+  feeType: string;
+  feeName: string;
+  feeCategory?: string;
+  calcBasis: string;
+  qty: number;
+  unitPrice: number;
+  costAmount?: number;
+  currencyCode?: string;
+}
+
+/** `QuotationDtos.UpdateItemsRequest` 镜像（4.62 整表替换 + 折扣）. */
+export interface UpdateQuotationItemsPayload {
+  discountAmount?: number;
+  items: QuotationItemPayload[];
+}
+
 /** `QuotationDtos.CreateDraftRequest` 镜像。 */
 export interface CreateQuotationDraftPayload {
   inquiryId: number;
@@ -120,6 +174,14 @@ export const quotationService = {
   /** POST /quotations/{id}/withdraw — 发送后撤回。 */
   withdraw: (id: number) =>
     request.post(`/quotations/${id}/withdraw`) as unknown as Promise<QuotationView>,
+
+  /** POST /quotations/compute — 试算（不落库，币种/折扣/覆盖价目行；4.62）。 */
+  compute: (payload: QuotationComputePayload) =>
+    request.post('/quotations/compute', payload) as unknown as Promise<QuotationComputeResult>,
+
+  /** PUT /quotations/{id}/items — 草稿/已驳回报价费用行手工编辑（4.62）。 */
+  updateItems: (id: number, payload: UpdateQuotationItemsPayload) =>
+    request.put(`/quotations/${id}/items`, payload) as unknown as Promise<QuotationView>,
 };
 
 export default quotationService;

@@ -19,7 +19,7 @@ vi.mock('@/services/request', () => {
 });
 
 import { request } from '@/services/request';
-import { trackingService } from '@/services/tracking/tracking';
+import { trackingService, TRACKING_RAW_TYPE_OPTIONS } from '@/services/tracking/tracking';
 
 describe('trackingService', () => {
   it('listEvents() GETs /tracking/events with orderId + pipelineStatus', async () => {
@@ -79,5 +79,33 @@ describe('trackingService', () => {
     await trackingService.timeline(11);
 
     expect(request.get).toHaveBeenCalledWith('/tracking/orders/11/timeline');
+  });
+
+  it('4.62 ingestEvent() POSTs /tracking/events with manual payload', async () => {
+    vi.mocked(request.post).mockResolvedValueOnce({
+      id: 9,
+      eventNo: 'TRK-9',
+      orderId: 11,
+      pipelineStatus: 'PUBLISHED',
+    });
+    const payload = {
+      requestId: 'req-manual-1',
+      sourceType: 'MANUAL',
+      orderId: 11,
+      rawType: 'IN_TRANSIT',
+      eventTime: '2027-01-01T10:00:00',
+      description: '手工补录在途',
+    };
+
+    const out = await trackingService.ingestEvent(payload);
+
+    expect(request.post).toHaveBeenCalledWith('/tracking/events', payload);
+    expect(out.pipelineStatus).toBe('PUBLISHED');
+  });
+
+  it('4.62 TRACKING_RAW_TYPE_OPTIONS covers standard manual raw types', () => {
+    expect(TRACKING_RAW_TYPE_OPTIONS.map((o) => o.value)).toEqual(
+      expect.arrayContaining(['SHIPPED', 'IN_TRANSIT', 'ARRIVED', 'CLEARED', 'DELIVERING', 'SIGNED']),
+    );
   });
 });

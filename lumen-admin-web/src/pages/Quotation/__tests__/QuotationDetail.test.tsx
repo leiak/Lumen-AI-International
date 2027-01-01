@@ -21,6 +21,8 @@ vi.mock('@/services/quotation/quotation', () => ({
     reject: vi.fn(),
     send: vi.fn(),
     withdraw: vi.fn(),
+    compute: vi.fn(),
+    updateItems: vi.fn(),
   },
   default: {},
 }));
@@ -70,6 +72,7 @@ describe('pages/Quotation/Quotation/Detail', () => {
     vi.mocked(quotationService.submit).mockReset();
     vi.mocked(quotationService.reject).mockReset();
     vi.mocked(quotationService.send).mockReset();
+    vi.mocked(quotationService.updateItems).mockReset();
   });
 
   it(
@@ -160,6 +163,44 @@ describe('pages/Quotation/Quotation/Detail', () => {
 
       await waitFor(() => {
         expect(quotationService.send).toHaveBeenCalledWith(8);
+      });
+    },
+    60000,
+  );
+
+  it(
+    '4.62 DRAFT 点「编辑费用行」改折扣并保存，调 updateItems(id, payload)',
+    async () => {
+      vi.mocked(quotationService.get).mockResolvedValue({ ...base, quotationStatus: 'DRAFT' });
+      vi.mocked(quotationService.updateItems).mockResolvedValue({
+        ...base,
+        quotationStatus: 'DRAFT',
+        discountAmount: 500,
+      });
+
+      renderDetail(['quotation:view', 'quotation:create']);
+
+      fireEvent.click(await screen.findByText(/编辑费用行/));
+      expect(await screen.findByText('费用行编辑')).toBeInTheDocument();
+
+      fireEvent.change(screen.getByLabelText('折扣金额'), { target: { value: '500' } });
+      fireEvent.click(screen.getByText(/保\s*存\s*费\s*用\s*行/));
+
+      await waitFor(() => {
+        expect(quotationService.updateItems).toHaveBeenCalledWith(
+          8,
+          expect.objectContaining({
+            discountAmount: 500,
+            items: expect.arrayContaining([
+              expect.objectContaining({
+                feeType: 'OCEAN_FREIGHT',
+                feeName: '海运费',
+                qty: 1,
+                unitPrice: 12800,
+              }),
+            ]),
+          }),
+        );
       });
     },
     60000,

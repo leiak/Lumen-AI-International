@@ -113,4 +113,65 @@ describe('quotationService', () => {
 
     expect(request.post).toHaveBeenCalledWith('/quotations/3/withdraw');
   });
+
+  it('4.62 compute() POSTs /quotations/compute with currency, discount and fee rules', async () => {
+    vi.mocked(request.post).mockResolvedValueOnce({
+      lines: [],
+      subtotalAmount: 200,
+      discountAmount: 20,
+      totalAmount: 180,
+      costTotal: 150,
+      grossProfit: 30,
+      grossMarginPct: 0.1667,
+      rateSource: 'PUBLIC',
+      needsApproval: false,
+    });
+    const payload = {
+      inquiryId: 5,
+      currencyCode: 'USD',
+      discountAmount: 20,
+      feeRules: [
+        {
+          feeType: 'OCEAN_FREIGHT',
+          feeName: '海运费',
+          feeCategory: 'BASE',
+          calcBasis: 'TICKET',
+          unitPrice: 200,
+          costUnitPrice: 150,
+          currencyCode: 'USD',
+          rateSource: 'PUBLIC',
+        },
+      ],
+    };
+
+    const out = await quotationService.compute(payload);
+
+    expect(request.post).toHaveBeenCalledWith('/quotations/compute', payload);
+    expect(out.totalAmount).toBe(180);
+    expect(out.needsApproval).toBe(false);
+  });
+
+  it('4.62 updateItems() PUTs /quotations/{id}/items with items + discount', async () => {
+    vi.mocked(request.put).mockResolvedValueOnce({ id: 8, quotationNo: 'QT-8', totalAmount: 270 });
+    const payload = {
+      discountAmount: 30,
+      items: [
+        {
+          feeType: 'OCEAN_FREIGHT',
+          feeName: '海运费',
+          feeCategory: 'BASE',
+          calcBasis: 'TICKET',
+          qty: 1,
+          unitPrice: 200,
+          costAmount: 150,
+          currencyCode: 'USD',
+        },
+      ],
+    };
+
+    const out = await quotationService.updateItems(8, payload);
+
+    expect(request.put).toHaveBeenCalledWith('/quotations/8/items', payload);
+    expect(out.totalAmount).toBe(270);
+  });
 });
