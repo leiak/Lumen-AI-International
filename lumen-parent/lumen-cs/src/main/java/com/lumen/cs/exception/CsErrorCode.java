@@ -28,7 +28,13 @@ public enum CsErrorCode implements ErrorCode {
     DUPLICATE_HOLIDAY                  (409_002, "Holiday for (tenant, date) already exists", 409),
     DUPLICATE_BUSINESS_CALENDAR        (409_003, "Business calendar entry already exists for this weekday + start time", 409),
     ESCALATION_NO_USER_AVAILABLE       (503_001, "No user available for target escalation level", 503),
-    SEVERITY_MAPPING_MISSING           (500_001, "Severity mapping not defined for type: ", 500);
+    SEVERITY_MAPPING_MISSING           (500_001, "Severity mapping not defined for type: ", 500),
+    // 4.61 — CRM 服务工单
+    TICKET_INVALID_PARAM               (400_005, "Invalid crm ticket parameter",         400),
+    TICKET_NOT_FOUND                   (404_006, "Crm ticket not found",                 404),
+    TICKET_STATE_TRANSITION_INVALID    (409_004, "Crm ticket state transition invalid",  409),
+    TICKET_ALREADY_RATED               (409_005, "Crm ticket already rated",             409),
+    TICKET_ESCALATION_LIMIT            (409_006, "Crm ticket escalation level limit reached", 409);
 
     private final int code;
     private final String message;

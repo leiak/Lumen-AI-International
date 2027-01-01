@@ -31,8 +31,17 @@ public class CsEventTypeRegistrar implements DomainEventTypeRegistrar {
 
     @Override
     public Map<String, Class<? extends DomainEvent>> registeredTypes() {
-        return Map.of(
-                EVENT_TYPE_EXCEPTION_ESCALATED, ExceptionEscalatedEvent.class
+        return Map.ofEntries(
+                Map.entry(EVENT_TYPE_EXCEPTION_ESCALATED, ExceptionEscalatedEvent.class),
+                // 4.61 — CRM 服务工单 8 个事件键（一键一类）
+                Map.entry(CrmTicketEvent.CREATED, CrmTicketEvent.Created.class),
+                Map.entry(CrmTicketEvent.ASSIGNED, CrmTicketEvent.Assigned.class),
+                Map.entry(CrmTicketEvent.STARTED, CrmTicketEvent.Started.class),
+                Map.entry(CrmTicketEvent.RESOLVED, CrmTicketEvent.Resolved.class),
+                Map.entry(CrmTicketEvent.CLOSED, CrmTicketEvent.Closed.class),
+                Map.entry(CrmTicketEvent.CANCELLED, CrmTicketEvent.Cancelled.class),
+                Map.entry(CrmTicketEvent.ESCALATED, CrmTicketEvent.Escalated.class),
+                Map.entry(CrmTicketEvent.RATED, CrmTicketEvent.Rated.class)
         );
     }
 }

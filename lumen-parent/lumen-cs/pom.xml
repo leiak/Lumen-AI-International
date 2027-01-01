@@ -24,6 +24,11 @@
             <groupId>com.lumen</groupId>
             <artifactId>lumen-dispatch</artifactId>
         </dependency>
+        <!-- 4.61：CRM 工单编号（CRM_TICKET: TK） -->
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-numbering</artifactId>
+        </dependency>
         <dependency>
             <groupId>com.baomidou</groupId>
             <artifactId>mybatis-plus-spring-boot3-starter</artifactId>
