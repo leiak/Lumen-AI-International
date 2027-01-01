@@ -385,3 +385,19 @@ tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + 
   customer-web **41 文件 / 257 条**全绿（持平）。详见 `2027-01-01-iteration-4.61-verification.md`。
 - 遗留：门户端自助建工单/进度查询/满意度评价、工单与派送异常/SLA 联动、工单 SLA 计时与超时升级、`crm.ticket.*` 通知订阅与模板、
   工单附件/导出/批量分派/合并关联、商机后置。
+
+### 4.62 — 报价试算契约化 / 费用行手工编辑 / 跟踪手工入站（已完成，2027-01-01，§53）
+- 无新迁移（复用 V46 `inquiry:compute`/`quotation:create`、V49 `tracking:ingest`）。
+- 后端 `lumen-quotation`：`ComputeRequest`/`ComputeView` 契约化试算（币种缺省 CNY、折扣缺省 0、不落库、低毛利
+  `needsApproval`）；`PUT /quotations/{id}/items`（`DRAFT`/`APPROVAL_REJECTED` 可编辑，后端重算金额/毛利，
+  失败不污染草稿，`rateSource=MANUAL`，状态条件更新）；`submit` 补 `APPROVAL_REJECTED→PENDING_APPROVAL` 重提。
+  单测 `QuotationServiceTest` 23 条（+11）。
+- 集成测试：新 `QuotationTrialEditIT` 3 条（试算/编辑/驳回重提闭环/守卫）、新 `TrackingManualIngestIT` 3 条
+  （MANUAL 发布 + `requestId` 幂等、容差丢弃、400/401）。
+- 前端 `lumen-admin-web`：询价详情「试算报价」Drawer；报价详情「编辑费用行」Modal + 驳回重提按钮；
+  跟踪列表「手工入站」Modal（`sourceType=MANUAL`、幂等 `requestId`）；`quotation.ts`/`tracking.ts` 新方法与类型；
+  新测试 8 条。
+- 验收：后端空库全量 **332 类 / 1994 条** 0 失败（+2 类 +17 条）；admin-web **133 文件 / 697 条**全绿（+8 条）；
+  customer-web **41 文件 / 257 条**全绿（持平）。详见 `2027-01-01-iteration-4.62-verification.md`。
+- 遗留：试算结果直接建草稿、费用行行级增量/乐观锁、`PERCENT` 附加费自动重算、手工入站批量导入与结果回显、
+  试算/编辑审计日志。
