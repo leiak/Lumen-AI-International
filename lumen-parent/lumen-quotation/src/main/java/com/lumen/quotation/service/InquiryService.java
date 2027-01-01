@@ -12,6 +12,9 @@ public interface InquiryService {
 
     InquiryDtos.View get(Long tenantId, Long inquiryId);
 
+    /** 门户详情：强制客户归属校验（4.60）. 归属不符抛 FORBIDDEN(24007). */
+    InquiryDtos.View getOwned(Long tenantId, Long inquiryId, Long customerId);
+
     List<InquiryDtos.View> list(Long tenantId, String status, Long customerId);
 
     /** 分配销售 → ASSIGNED, 并写 sla_due_at. */

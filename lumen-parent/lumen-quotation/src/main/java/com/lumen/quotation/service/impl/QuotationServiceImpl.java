@@ -58,6 +58,10 @@ public class QuotationServiceImpl implements QuotationService {
     public static final String REJECTED = "REJECTED";
     public static final String EXPIRED = "EXPIRED";
     public static final String WITHDRAWN = "WITHDRAWN";
+
+    /** 4.60：门户可见的报价状态集合（内部态不暴露给客户）. */
+    private static final java.util.Set<String> CUSTOMER_VISIBLE_STATUSES =
+        java.util.Set.of(SENT, VIEWED, ACCEPTED, REJECTED, EXPIRED);
     public static final String CLOSED = "CLOSED";
     public static final String VOIDED = "VOIDED";
 
@@ -304,6 +308,27 @@ public class QuotationServiceImpl implements QuotationService {
         var q = new LambdaQueryWrapper<Quotation>().eq(Quotation::getTenantId, tenantId);
         if (status != null && !status.isBlank()) q.eq(Quotation::getQuotationStatus, status);
         if (customerId != null) q.eq(Quotation::getCustomerId, customerId);
+        q.orderByDesc(Quotation::getId);
+        return quotationMapper.selectList(q).stream().map(this::toView).toList();
+    }
+
+    @Override
+    public List<QuotationDtos.View> listForCustomer(Long tenantId, Long customerId, String status) {
+        if (tenantId == null || customerId == null) {
+            return List.of();
+        }
+        // 客户只能看到已发出的报价；草稿/待审批/已批准/审批驳回/已撤回属内部态，不暴露。
+        var q = new LambdaQueryWrapper<Quotation>()
+            .eq(Quotation::getTenantId, tenantId)
+            .eq(Quotation::getCustomerId, customerId);
+        if (status != null && !status.isBlank()) {
+            if (!CUSTOMER_VISIBLE_STATUSES.contains(status)) {
+                return List.of();
+            }
+            q.eq(Quotation::getQuotationStatus, status);
+        } else {
+            q.in(Quotation::getQuotationStatus, CUSTOMER_VISIBLE_STATUSES);
+        }
         q.orderByDesc(Quotation::getId);
         return quotationMapper.selectList(q).stream().map(this::toView).toList();
     }

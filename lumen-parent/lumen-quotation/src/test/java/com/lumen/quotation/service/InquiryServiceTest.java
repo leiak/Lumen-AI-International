@@ -188,6 +188,33 @@ class InquiryServiceTest {
             .isEqualTo(QuotationErrorCode.STATE_TRANSITION_INVALID);
     }
 
+    @Test
+    @DisplayName("4.60 getOwned: 归属客户返回视图")
+    void getOwned_returnsOwnView() {
+        Inquiry row = row("QUOTED");
+        row.setCustomerId(42L);
+        when(inquiryMapper.selectById(1L)).thenReturn(row);
+        when(cargoMapper.selectList(any())).thenReturn(List.of());
+
+        InquiryDtos.View view = service.getOwned(1L, 1L, 42L);
+
+        assertThat(view.inquiryNo()).isEqualTo("INQ-20261201-000001");
+        assertThat(view.customerId()).isEqualTo(42L);
+    }
+
+    @Test
+    @DisplayName("4.60 getOwned: 跨客户访问 ⇒ 403 FORBIDDEN")
+    void getOwned_otherCustomer_forbidden() {
+        Inquiry row = row("QUOTED");
+        row.setCustomerId(42L);
+        when(inquiryMapper.selectById(1L)).thenReturn(row);
+
+        assertThatThrownBy(() -> service.getOwned(1L, 1L, 99L))
+            .isInstanceOf(QuotationException.class)
+            .extracting(e -> ((QuotationException) e).getErrorCode())
+            .isEqualTo(QuotationErrorCode.FORBIDDEN);
+    }
+
     private static Inquiry row(String status) {
         Inquiry row = new Inquiry();
         row.setId(1L);

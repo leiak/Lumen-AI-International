@@ -76,6 +76,58 @@ public class BookingServiceImpl implements BookingService {
     }
 
     @Override
+    public List<BookingDtos.View> listForCustomer(Long tenantId, Long customerId, String status) {
+        if (tenantId == null || customerId == null) {
+            return List.of();
+        }
+        // 4.60：先经 OrderService 收集该客户全部委托单 id（每页 200，最多 50 页保护），
+        // 再按 order_id IN (...) 查订舱 —— 避免跨模块直查 t_order。
+        List<Long> orderIds = new ArrayList<>();
+        for (int page = 1; page <= 50; page++) {
+            com.lumen.common.api.PageResult<com.lumen.order.dto.OrderView> result =
+                    orderService.pageByCustomer(customerId, page, 200, null, null);
+            List<com.lumen.order.dto.OrderView> records =
+                    result == null || result.getRecords() == null ? List.of() : result.getRecords();
+            if (records.isEmpty()) {
+                break;
+            }
+            for (com.lumen.order.dto.OrderView o : records) {
+                orderIds.add(o.id());
+            }
+            if (records.size() < 200) {
+                break;
+            }
+        }
+        if (orderIds.isEmpty()) {
+            return List.of();
+        }
+        LambdaQueryWrapper<Booking> q = new LambdaQueryWrapper<Booking>()
+                .eq(Booking::getTenantId, tenantId)
+                .in(Booking::getOrderId, orderIds);
+        if (status != null && !status.isBlank()) {
+            q.eq(Booking::getBookingStatus, status);
+        }
+        q.orderByDesc(Booking::getId);
+        List<Booking> rows = bookingMapper.selectList(q);
+        List<BookingDtos.View> views = new ArrayList<>(rows.size());
+        for (Booking b : rows) {
+            views.add(toView(b, cargoOf(b)));
+        }
+        return views;
+    }
+
+    @Override
+    public BookingDtos.View getOwned(Long tenantId, Long bookingId, Long customerId) {
+        Booking row = require(tenantId, bookingId);
+        BookingDtos.View view = toView(row, cargoOf(row));
+        OrderDetailView order = orderService.get(view.orderId());
+        if (order == null || customerId == null || !customerId.equals(order.customerId())) {
+            throw new BookingException(BookingErrorCode.CUSTOMER_MISMATCH, "订舱不属于当前客户");
+        }
+        return view;
+    }
+
+    @Override
     public List<BookingDtos.View> list(Long tenantId, String status, Long orderId) {
         if (tenantId == null) {
             throw new BookingException(BookingErrorCode.PARAM_INVALID, "缺少租户上下文");

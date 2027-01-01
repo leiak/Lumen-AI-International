@@ -37,10 +37,27 @@ public class CustomerQuotationController {
         return R.ok(inquiryService.create(PortalIdentity.requireTenantId(), body));
     }
 
+    @GetMapping("/inquiries")
+    @PreAuthorize("hasAuthority('customer:inquiry:view')")
+    public R<java.util.List<InquiryDtos.View>> listInquiries(
+            @org.springframework.web.bind.annotation.RequestParam(name = "status", required = false) String status) {
+        return R.ok(inquiryService.list(PortalIdentity.requireTenantId(), status,
+                PortalIdentity.requireCounterpartyId()));
+    }
+
     @GetMapping("/inquiries/{id}")
     @PreAuthorize("hasAuthority('customer:inquiry:view')")
     public R<InquiryDtos.View> getInquiry(@PathVariable Long id) {
-        return R.ok(inquiryService.get(PortalIdentity.requireTenantId(), id));
+        return R.ok(inquiryService.getOwned(PortalIdentity.requireTenantId(), id,
+                PortalIdentity.requireCounterpartyId()));
+    }
+
+    @GetMapping("/quotations")
+    @PreAuthorize("hasAuthority('customer:quotation:view')")
+    public R<java.util.List<QuotationDtos.View>> listQuotations(
+            @org.springframework.web.bind.annotation.RequestParam(name = "status", required = false) String status) {
+        return R.ok(quotationService.listForCustomer(PortalIdentity.requireTenantId(),
+                PortalIdentity.requireCounterpartyId(), status));
     }
 
     @GetMapping("/quotations/{id}")

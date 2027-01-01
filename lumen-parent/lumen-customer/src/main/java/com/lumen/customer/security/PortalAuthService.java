@@ -109,7 +109,11 @@ public class PortalAuthService {
         // 4.18 — 装卸换装转运门户端 (V52 seed 到 sys_permission id 276, 并绑 role 14)
         "customer:handling:view",
         // 4.19 — 逆向物流门户端 (V53 seed 到 sys_permission id 282, 并绑 role 14)
-        "customer:reverse:view"
+        "customer:reverse:view",
+        // 4.60 — 门户订舱/补料/集装箱只读 (V68 seed 到 sys_permission id 341..343, 并绑 role 14)
+        "customer:booking:view",
+        "customer:si:view",
+        "customer:container:view"
     );
 
     @Autowired SysUserMapper userMapper;

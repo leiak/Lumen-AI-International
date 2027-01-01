@@ -62,10 +62,22 @@ class QuotationServiceTest {
 
     @BeforeEach
     void setUp() {
+        initTableInfo(Quotation.class);
+        initTableInfo(com.lumen.quotation.entity.QuotationItem.class);
         QuotePipeline pipeline = new QuotePipeline(List.of(), List.of(), new DefaultAutoQuotePolicy());
         service = new QuotationServiceImpl(quotationMapper, itemMapper, baseRateMapper, surchargeMapper,
             inquiryMapper, numberGenerator, pipeline, stateMachineEngine, eventBus,
             exchangeRateService, creditService, expiryWriter, new BigDecimal("0.08"));
+    }
+
+    /** 4.60：渲染 LambdaQueryWrapper 的 SQL 片段需要先注册 MP 表元数据（同 BookingServiceTest 口径）. */
+    private static void initTableInfo(Class<?> entity) {
+        com.baomidou.mybatisplus.core.MybatisConfiguration configuration =
+            new com.baomidou.mybatisplus.core.MybatisConfiguration();
+        org.apache.ibatis.builder.MapperBuilderAssistant assistant =
+            new org.apache.ibatis.builder.MapperBuilderAssistant(configuration, "");
+        assistant.setCurrentNamespace(entity.getName());
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(assistant, entity);
     }
 
     @Test
@@ -230,6 +242,43 @@ class QuotationServiceTest {
         service.withdraw(1L, 1L);
 
         verify(creditService).release(1L, 9L, new BigDecimal("100"));
+    }
+
+    @Test
+    @DisplayName("4.60 listForCustomer: 按客户过滤 + 仅可见状态集合 + id 倒序")
+    void listForCustomer_filtersCustomerAndVisibleStatuses() {
+        Quotation q = quotation("SENT", "0.2000");
+        when(quotationMapper.selectList(any())).thenReturn(List.of(q));
+        when(itemMapper.selectList(any())).thenReturn(List.of());
+
+        List<QuotationDtos.View> rows = service.listForCustomer(1L, 9L, null);
+
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0).quotationNo()).isEqualTo("QT-20261201-000001");
+        ArgumentCaptor<Wrapper<Quotation>> cap = ArgumentCaptor.forClass(Wrapper.class);
+        verify(quotationMapper).selectList(cap.capture());
+        var w = (com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Quotation>) cap.getValue();
+        String sql = w.getSqlSegment();
+        assertThat(sql).contains("customer_id").contains("quotation_status").contains("ORDER BY id DESC");
+        assertThat(w.getParamNameValuePairs().values())
+            .contains(1L, 9L, "SENT", "VIEWED", "ACCEPTED", "REJECTED", "EXPIRED");
+    }
+
+    @Test
+    @DisplayName("4.60 listForCustomer: 指定可见状态过滤；指定内部态直接空列表不查库")
+    void listForCustomer_statusFilter_andHiddenStatus() {
+        when(quotationMapper.selectList(any())).thenReturn(List.of());
+
+        service.listForCustomer(1L, 9L, "ACCEPTED");
+        ArgumentCaptor<Wrapper<Quotation>> cap = ArgumentCaptor.forClass(Wrapper.class);
+        verify(quotationMapper).selectList(cap.capture());
+        var w = (com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Quotation>) cap.getValue();
+        assertThat(w.getSqlSegment()).contains("quotation_status");
+        assertThat(w.getParamNameValuePairs().values()).contains(1L, 9L, "ACCEPTED");
+
+        org.mockito.Mockito.clearInvocations(quotationMapper);
+        assertThat(service.listForCustomer(1L, 9L, "DRAFT")).isEmpty();
+        verify(quotationMapper, never()).selectList(any());
     }
 
     private static Inquiry inquiry() {

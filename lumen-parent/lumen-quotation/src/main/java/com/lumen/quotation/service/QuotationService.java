@@ -31,6 +31,12 @@ public interface QuotationService {
 
     List<QuotationDtos.View> list(Long tenantId, String status, Long customerId);
 
+    /**
+     * 门户列表（4.60）：仅返回客户可见状态（SENT/VIEWED/ACCEPTED/REJECTED/EXPIRED），
+     * customerId 强制取自门户身份；status 非可见状态或空白时按可见集合过滤。
+     */
+    List<QuotationDtos.View> listForCustomer(Long tenantId, Long customerId, String status);
+
     QuotationDtos.View markViewed(Long tenantId, Long quotationId, Long customerId);
 
     QuotationDtos.View accept(Long tenantId, Long quotationId, Long customerId);

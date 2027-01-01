@@ -136,6 +136,19 @@ public class InquiryServiceImpl implements InquiryService {
     }
 
     @Override
+    public InquiryDtos.View getOwned(Long tenantId, Long inquiryId, Long customerId) {
+        Inquiry row = inquiryMapper.selectById(inquiryId);
+        if (row == null || !Objects.equals(row.getTenantId(), tenantId)) {
+            throw new QuotationException(QuotationErrorCode.INQUIRY_NOT_FOUND);
+        }
+        // 门户端客户归属是硬边界：租户隔离不保证 customer 隔离（与 Quotation requireOwned 同口径）
+        if (customerId == null || !Objects.equals(row.getCustomerId(), customerId)) {
+            throw new QuotationException(QuotationErrorCode.FORBIDDEN);
+        }
+        return toView(row);
+    }
+
+    @Override
     public List<InquiryDtos.View> list(Long tenantId, String status, Long customerId) {
         var q = new LambdaQueryWrapper<Inquiry>().eq(Inquiry::getTenantId, tenantId);
         if (status != null && !status.isBlank()) q.eq(Inquiry::getInquiryStatus, status);

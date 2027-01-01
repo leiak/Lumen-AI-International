@@ -21,6 +21,15 @@ public interface BookingService {
      */
     java.util.List<BookingDtos.View> list(Long tenantId, String status, Long orderId);
 
+    /**
+     * 门户端列表（4.60）：仅返回当前客户的订舱（经 OrderService 收集客户委托单 id 后过滤），
+     * 支持可选状态过滤，id 倒序。
+     */
+    java.util.List<BookingDtos.View> listForCustomer(Long tenantId, Long customerId, String status);
+
+    /** 门户端详情（4.60）：归属不符抛 CUSTOMER_MISMATCH(25012) 403. */
+    BookingDtos.View getOwned(Long tenantId, Long bookingId, Long customerId);
+
     /** 创建订舱单：校验委托单状态 + EP-3 + 幂等键 + 明细落库. */
     BookingDtos.View create(Long tenantId, BookingDtos.CreateRequest request);
 

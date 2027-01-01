@@ -351,6 +351,53 @@ class BookingServiceTest {
         assertThat(blank.getParamNameValuePairs().values()).containsExactly(1L);
     }
 
+    @Test
+    void listForCustomer_collectsCustomerOrders_andFiltersStatus() {
+        com.lumen.order.dto.OrderView o = new com.lumen.order.dto.OrderView(
+                11L, "ORD-460-1", 42L, "FCL", null, null, null, null, null,
+                null, null, null, "CONFIRMED", null, null, null, null);
+        when(orderService.pageByCustomer(42L, 1, 200, null, null))
+                .thenReturn(com.lumen.common.api.PageResult.of(List.of(o), 1, 1, 200));
+        when(bookingMapper.selectList(any())).thenReturn(List.of(booking("CONFIRMED")));
+        when(cargoMapper.selectList(any())).thenReturn(List.of());
+
+        List<BookingDtos.View> rows = service.listForCustomer(1L, 42L, "CONFIRMED");
+
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0).bookingNo()).isEqualTo("BK-20261205-000001");
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.Wrapper<Booking>> cap =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.Wrapper.class);
+        verify(bookingMapper).selectList(cap.capture());
+        var w = (com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Booking>) cap.getValue();
+        assertThat(w.getSqlSegment()).contains("order_id").contains("booking_status");
+        assertThat(w.getParamNameValuePairs().values()).contains(1L, 11L, "CONFIRMED");
+    }
+
+    @Test
+    void listForCustomer_noOrders_returnsEmptyWithoutBookingQuery() {
+        when(orderService.pageByCustomer(42L, 1, 200, null, null))
+                .thenReturn(com.lumen.common.api.PageResult.empty(1, 200));
+
+        assertThat(service.listForCustomer(1L, 42L, null)).isEmpty();
+        verify(bookingMapper, org.mockito.Mockito.never()).selectList(any());
+    }
+
+    @Test
+    void getOwned_returnsOwnBooking_andRejectsOtherCustomer() {
+        when(bookingMapper.selectOne(any())).thenReturn(booking("CONFIRMED"));
+        when(cargoMapper.selectList(any())).thenReturn(List.of());
+        when(orderService.get(11L)).thenReturn(order);
+        when(order.customerId()).thenReturn(42L);
+
+        BookingDtos.View view = service.getOwned(1L, 100L, 42L);
+        assertThat(view.bookingNo()).isEqualTo("BK-20261205-000001");
+
+        assertThatThrownBy(() -> service.getOwned(1L, 100L, 99L))
+                .isInstanceOf(BookingException.class)
+                .extracting(e -> ((BookingException) e).getErrorCode())
+                .isEqualTo(BookingErrorCode.CUSTOMER_MISMATCH);
+    }
+
     private static Booking booking(String status) {
         Booking row = new Booking();
         row.setId(100L);
