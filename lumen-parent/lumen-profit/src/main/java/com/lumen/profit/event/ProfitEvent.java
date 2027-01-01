@@ -21,8 +21,15 @@ public abstract class ProfitEvent extends DomainEvent {
     public static final String SNAPSHOT_FAILED = "profit.snapshot.failed";
     public static final String SHARED = "profit.shared";
 
+    // ---- 4.63 分润结算 ----
+    public static final String SETTLEMENT_CREATED = "profit.settlement.created";
+    public static final String SETTLEMENT_CONFIRMED = "profit.settlement.confirmed";
+    public static final String SETTLEMENT_PAID = "profit.settlement.paid";
+    public static final String SETTLEMENT_CANCELLED = "profit.settlement.cancelled";
+
     public static final String AT_SNAPSHOT = "PROFIT_SNAPSHOT";
     public static final String AT_COST_ITEM = "COST_ITEM";
+    public static final String AT_SETTLEMENT = "PROFIT_SETTLEMENT";
 
     private final Long tenantId;
     private final String aggregateType;
@@ -61,6 +68,28 @@ public abstract class ProfitEvent extends DomainEvent {
     public static Shared shared(Long tenantId, Long snapshotId, Long orderId,
                                 BigDecimal shareTotal, Integer shareCount) {
         return new Shared(tenantId, snapshotId, orderId, shareTotal, shareCount, AT_SNAPSHOT);
+    }
+
+    public static SettlementCreated settlementCreated(Long tenantId, Long settlementId, String settlementNo,
+                                                      String partnerType, Long partnerId,
+                                                      BigDecimal shareTotal, Integer lineCount) {
+        return new SettlementCreated(tenantId, settlementId, settlementNo, partnerType, partnerId,
+                shareTotal, lineCount, AT_SETTLEMENT);
+    }
+
+    public static SettlementConfirmed settlementConfirmed(Long tenantId, Long settlementId,
+                                                          String settlementNo, Long confirmedBy) {
+        return new SettlementConfirmed(tenantId, settlementId, settlementNo, confirmedBy, AT_SETTLEMENT);
+    }
+
+    public static SettlementPaid settlementPaid(Long tenantId, Long settlementId, String settlementNo,
+                                                String paymentRef, BigDecimal shareTotal) {
+        return new SettlementPaid(tenantId, settlementId, settlementNo, paymentRef, shareTotal, AT_SETTLEMENT);
+    }
+
+    public static SettlementCancelled settlementCancelled(Long tenantId, Long settlementId, String settlementNo,
+                                                          String cancelReason, Long operatorId) {
+        return new SettlementCancelled(tenantId, settlementId, settlementNo, cancelReason, operatorId, AT_SETTLEMENT);
     }
 
     /** 成本行已录入. */
@@ -201,6 +230,143 @@ public abstract class ProfitEvent extends DomainEvent {
         @Override
         public String aggregateId() {
             return String.valueOf(snapshotId);
+        }
+    }
+
+    // ------------------------------------------------------------ 4.63 分润结算事件
+
+    /** 结算单已创建. */
+    @Getter
+    public static class SettlementCreated extends ProfitEvent {
+        private final Long settlementId;
+        private final String settlementNo;
+        private final String partnerType;
+        private final Long partnerId;
+        private final BigDecimal shareTotal;
+        private final Integer lineCount;
+
+        @JsonCreator
+        public SettlementCreated(@JsonProperty("tenantId") Long tenantId,
+                                 @JsonProperty("settlementId") Long settlementId,
+                                 @JsonProperty("settlementNo") String settlementNo,
+                                 @JsonProperty("partnerType") String partnerType,
+                                 @JsonProperty("partnerId") Long partnerId,
+                                 @JsonProperty("shareTotal") BigDecimal shareTotal,
+                                 @JsonProperty("lineCount") Integer lineCount,
+                                 @JsonProperty("aggregateType") String aggregateType) {
+            super(tenantId, aggregateType == null ? AT_SETTLEMENT : aggregateType);
+            this.settlementId = settlementId;
+            this.settlementNo = settlementNo;
+            this.partnerType = partnerType;
+            this.partnerId = partnerId;
+            this.shareTotal = shareTotal;
+            this.lineCount = lineCount;
+        }
+
+        @Override
+        public String eventType() {
+            return SETTLEMENT_CREATED;
+        }
+
+        @Override
+        public String aggregateId() {
+            return String.valueOf(settlementId);
+        }
+    }
+
+    /** 结算单对账确认. */
+    @Getter
+    public static class SettlementConfirmed extends ProfitEvent {
+        private final Long settlementId;
+        private final String settlementNo;
+        private final Long confirmedBy;
+
+        @JsonCreator
+        public SettlementConfirmed(@JsonProperty("tenantId") Long tenantId,
+                                   @JsonProperty("settlementId") Long settlementId,
+                                   @JsonProperty("settlementNo") String settlementNo,
+                                   @JsonProperty("confirmedBy") Long confirmedBy,
+                                   @JsonProperty("aggregateType") String aggregateType) {
+            super(tenantId, aggregateType == null ? AT_SETTLEMENT : aggregateType);
+            this.settlementId = settlementId;
+            this.settlementNo = settlementNo;
+            this.confirmedBy = confirmedBy;
+        }
+
+        @Override
+        public String eventType() {
+            return SETTLEMENT_CONFIRMED;
+        }
+
+        @Override
+        public String aggregateId() {
+            return String.valueOf(settlementId);
+        }
+    }
+
+    /** 结算单已付款. */
+    @Getter
+    public static class SettlementPaid extends ProfitEvent {
+        private final Long settlementId;
+        private final String settlementNo;
+        private final String paymentRef;
+        private final BigDecimal shareTotal;
+
+        @JsonCreator
+        public SettlementPaid(@JsonProperty("tenantId") Long tenantId,
+                              @JsonProperty("settlementId") Long settlementId,
+                              @JsonProperty("settlementNo") String settlementNo,
+                              @JsonProperty("paymentRef") String paymentRef,
+                              @JsonProperty("shareTotal") BigDecimal shareTotal,
+                              @JsonProperty("aggregateType") String aggregateType) {
+            super(tenantId, aggregateType == null ? AT_SETTLEMENT : aggregateType);
+            this.settlementId = settlementId;
+            this.settlementNo = settlementNo;
+            this.paymentRef = paymentRef;
+            this.shareTotal = shareTotal;
+        }
+
+        @Override
+        public String eventType() {
+            return SETTLEMENT_PAID;
+        }
+
+        @Override
+        public String aggregateId() {
+            return String.valueOf(settlementId);
+        }
+    }
+
+    /** 结算单已取消（明细释放可重结算）. */
+    @Getter
+    public static class SettlementCancelled extends ProfitEvent {
+        private final Long settlementId;
+        private final String settlementNo;
+        private final String cancelReason;
+        private final Long operatorId;
+
+        @JsonCreator
+        public SettlementCancelled(@JsonProperty("tenantId") Long tenantId,
+                                   @JsonProperty("settlementId") Long settlementId,
+                                   @JsonProperty("settlementNo") String settlementNo,
+                                   @JsonProperty("cancelReason") String cancelReason,
+                                   @JsonProperty("operatorId") Long operatorId,
+                                   @JsonProperty("aggregateType") String aggregateType) {
+            super(tenantId, aggregateType == null ? AT_SETTLEMENT : aggregateType);
+            this.settlementId = settlementId;
+            this.settlementNo = settlementNo;
+            this.cancelReason = cancelReason;
+            this.operatorId = operatorId;
+        }
+
+        @Override
+        public String eventType() {
+            return SETTLEMENT_CANCELLED;
+        }
+
+        @Override
+        public String aggregateId() {
+            return String.valueOf(settlementId);
         }
     }
 }

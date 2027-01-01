@@ -163,4 +163,66 @@ public final class ProfitDtos {
         private List<AllocationItemVO> allocationItems;
         private List<ShareItemVO> shareItems;
     }
+
+    // ------------------------------------------------------------------ 4.63 分润结算单
+
+    /** 创建结算单请求（partnerType=CARRIER/SALES；snapshotIds 可选，缺省取全部 COMPLETED 快照）. */
+    @Data
+    public static class CreateSettlementRequest {
+        private String partnerType;
+        private Long partnerId;
+        private List<Long> snapshotIds;
+    }
+
+    /** 登记付款请求. */
+    @Data
+    public static class PaySettlementRequest {
+        private String paymentRef;
+    }
+
+    /** 取消结算请求. */
+    @Data
+    public static class CancelSettlementRequest {
+        private String reason;
+    }
+
+    /** 结算明细行视图. */
+    @Data
+    public static class SettlementLineVO {
+        private Long id;
+        private Long shareItemId;
+        private Long snapshotId;
+        private Long orderId;
+        private String snapshotNo;
+        private Long ruleId;
+        private String partnerType;
+        private Long partnerId;
+        private BigDecimal shareBase;
+        private BigDecimal shareRate;
+        private BigDecimal shareAmount;
+        private String currencyCode;
+    }
+
+    /** 结算单视图（列表不带明细）. */
+    @Data
+    public static class SettlementVO {
+        private Long id;
+        private String settlementNo;
+        private String partnerType;
+        private Long partnerId;
+        private Integer snapshotCount;
+        private BigDecimal shareTotal;
+        private String currencyCode;
+        private String status;
+        private LocalDateTime confirmedAt;
+        private Long confirmedBy;
+        private LocalDateTime paidAt;
+        private String paymentRef;
+        private String cancelReason;
+        private String remark;
+        private Long createdBy;
+        private LocalDateTime createdAt;
+        private LocalDateTime updatedAt;
+        private List<SettlementLineVO> lines;
+    }
 }

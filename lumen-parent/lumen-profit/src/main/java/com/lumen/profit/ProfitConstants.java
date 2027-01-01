@@ -10,11 +10,17 @@ public final class ProfitConstants {
     /** 状态机 code. */
     public static final String SM_SNAPSHOT = "PROFIT_SNAPSHOT";
 
+    /** 4.63 结算单状态机 code. */
+    public static final String SM_SETTLEMENT = "PROFIT_SETTLEMENT";
+
     /** 编号规则 code（前缀 PFT）. */
     public static final String NO_SNAPSHOT = "PROFIT_SNAPSHOT";
 
     /** 编号规则 code（前缀 CST）. */
     public static final String NO_COST = "COST_ITEM";
+
+    /** 4.63 编号规则 code（前缀 STL）. */
+    public static final String NO_SETTLEMENT = "PROFIT_SETTLEMENT";
 
     // ---- 快照状态 ----
     public static final String SNAP_PENDING = "PENDING";
@@ -34,6 +40,12 @@ public final class ProfitConstants {
     public static final String RULE_ACTIVE = "ACTIVE";
     public static final String RULE_DISABLED = "DISABLED";
 
+    // ---- 4.63 结算单状态 ----
+    public static final String SETTLE_DRAFT = "DRAFT";
+    public static final String SETTLE_CONFIRMED = "CONFIRMED";
+    public static final String SETTLE_PAID = "PAID";
+    public static final String SETTLE_CANCELLED = "CANCELLED";
+
     // ---- 成本类型 ----
     public static final String COST_FREIGHT = "FREIGHT";
     public static final String COST_PORT = "PORT";
@@ -49,4 +61,5 @@ public final class ProfitConstants {
     /** 事件聚合类型. */
     public static final String AGGREGATE_SNAPSHOT = "PROFIT_SNAPSHOT";
     public static final String AGGREGATE_COST_ITEM = "COST_ITEM";
+    public static final String AGGREGATE_SETTLEMENT = "PROFIT_SETTLEMENT";
 }

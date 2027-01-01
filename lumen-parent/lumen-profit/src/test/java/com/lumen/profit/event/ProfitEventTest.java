@@ -19,7 +19,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 4.56 分润与成本分摊 4 个 outbox 事件键 / 注册器 / JSON 往返防毒丸. */
+/** 4.56+4.63 分润与成本分摊 8 个 outbox 事件键 / 注册器 / JSON 往返防毒丸. */
 @DisplayName("ProfitEvent 事件族单测")
 class ProfitEventTest {
 
@@ -34,20 +34,28 @@ class ProfitEventTest {
             .configure(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS, false);
 
     @Test
-    @DisplayName("4 个事件键与注册器映射逐键一类")
+    @DisplayName("8 个事件键与注册器映射逐键一类")
     void keysAndRegistrar() {
         assertThat(ProfitEvent.COST_RECORDED).isEqualTo("profit.cost.recorded");
         assertThat(ProfitEvent.SNAPSHOT_COMPLETED).isEqualTo("profit.snapshot.completed");
         assertThat(ProfitEvent.SNAPSHOT_FAILED).isEqualTo("profit.snapshot.failed");
         assertThat(ProfitEvent.SHARED).isEqualTo("profit.shared");
+        assertThat(ProfitEvent.SETTLEMENT_CREATED).isEqualTo("profit.settlement.created");
+        assertThat(ProfitEvent.SETTLEMENT_CONFIRMED).isEqualTo("profit.settlement.confirmed");
+        assertThat(ProfitEvent.SETTLEMENT_PAID).isEqualTo("profit.settlement.paid");
+        assertThat(ProfitEvent.SETTLEMENT_CANCELLED).isEqualTo("profit.settlement.cancelled");
 
         Map<String, Class<? extends DomainEvent>> registered =
                 new ProfitEventTypeRegistrar().registeredTypes();
-        assertThat(registered).hasSize(4);
+        assertThat(registered).hasSize(8);
         assertThat(registered.get(ProfitEvent.COST_RECORDED)).isEqualTo(ProfitEvent.CostRecorded.class);
         assertThat(registered.get(ProfitEvent.SNAPSHOT_COMPLETED)).isEqualTo(ProfitEvent.Completed.class);
         assertThat(registered.get(ProfitEvent.SNAPSHOT_FAILED)).isEqualTo(ProfitEvent.Failed.class);
         assertThat(registered.get(ProfitEvent.SHARED)).isEqualTo(ProfitEvent.Shared.class);
+        assertThat(registered.get(ProfitEvent.SETTLEMENT_CREATED)).isEqualTo(ProfitEvent.SettlementCreated.class);
+        assertThat(registered.get(ProfitEvent.SETTLEMENT_CONFIRMED)).isEqualTo(ProfitEvent.SettlementConfirmed.class);
+        assertThat(registered.get(ProfitEvent.SETTLEMENT_PAID)).isEqualTo(ProfitEvent.SettlementPaid.class);
+        assertThat(registered.get(ProfitEvent.SETTLEMENT_CANCELLED)).isEqualTo(ProfitEvent.SettlementCancelled.class);
     }
 
     @Test
@@ -103,7 +111,13 @@ class ProfitEventTest {
                         new BigDecimal("400.0000"), new BigDecimal("600.0000"),
                         new BigDecimal("180.0000"), 2),
                 ProfitEvent.failed(7L, 9501L, 8001L, "db down"),
-                ProfitEvent.shared(7L, 9501L, 8001L, new BigDecimal("180.0000"), 2)
+                ProfitEvent.shared(7L, 9501L, 8001L, new BigDecimal("180.0000"), 2),
+                ProfitEvent.settlementCreated(7L, 9601L, "STL20270101-0001", "CARRIER", 3L,
+                        new BigDecimal("350.0000"), 2),
+                ProfitEvent.settlementConfirmed(7L, 9601L, "STL20270101-0001", 9L),
+                ProfitEvent.settlementPaid(7L, 9601L, "STL20270101-0001", "BK-2027-0001",
+                        new BigDecimal("350.0000")),
+                ProfitEvent.settlementCancelled(7L, 9601L, "STL20270101-0001", "金额有误", 9L)
         };
         for (ProfitEvent event : events) {
             String json = JSONUtil.toJsonStr(event);
@@ -137,6 +151,27 @@ class ProfitEventTest {
                 ProfitEvent.Shared b = (ProfitEvent.Shared) back;
                 assertThat(b.getShareTotal()).isEqualByComparingTo(s.getShareTotal());
                 assertThat(b.getShareCount()).isEqualTo(s.getShareCount());
+            } else if (event instanceof ProfitEvent.SettlementCreated c) {
+                ProfitEvent.SettlementCreated b = (ProfitEvent.SettlementCreated) back;
+                assertThat(b.getSettlementId()).isEqualTo(c.getSettlementId());
+                assertThat(b.getSettlementNo()).isEqualTo(c.getSettlementNo());
+                assertThat(b.getPartnerType()).isEqualTo(c.getPartnerType());
+                assertThat(b.getPartnerId()).isEqualTo(c.getPartnerId());
+                assertThat(b.getShareTotal()).isEqualByComparingTo(c.getShareTotal());
+                assertThat(b.getLineCount()).isEqualTo(c.getLineCount());
+            } else if (event instanceof ProfitEvent.SettlementConfirmed c) {
+                ProfitEvent.SettlementConfirmed b = (ProfitEvent.SettlementConfirmed) back;
+                assertThat(b.getSettlementId()).isEqualTo(c.getSettlementId());
+                assertThat(b.getConfirmedBy()).isEqualTo(c.getConfirmedBy());
+            } else if (event instanceof ProfitEvent.SettlementPaid c) {
+                ProfitEvent.SettlementPaid b = (ProfitEvent.SettlementPaid) back;
+                assertThat(b.getSettlementNo()).isEqualTo(c.getSettlementNo());
+                assertThat(b.getPaymentRef()).isEqualTo(c.getPaymentRef());
+                assertThat(b.getShareTotal()).isEqualByComparingTo(c.getShareTotal());
+            } else if (event instanceof ProfitEvent.SettlementCancelled c) {
+                ProfitEvent.SettlementCancelled b = (ProfitEvent.SettlementCancelled) back;
+                assertThat(b.getCancelReason()).isEqualTo(c.getCancelReason());
+                assertThat(b.getOperatorId()).isEqualTo(c.getOperatorId());
             }
         }
     }

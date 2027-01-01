@@ -18,7 +18,13 @@ public enum ProfitErrorCode implements ErrorCode {
     SNAPSHOT_NOT_FOUND(34007, "利润快照不存在", 404),
     SNAPSHOT_STATE_INVALID(34008, "利润快照当前状态不允许该操作", 409),
     NO_SEGMENTS(34009, "无可用分摊段", 409),
-    SHARE_RATE_EXCEEDED(34010, "分润比例合计超过 100%", 409);
+    SHARE_RATE_EXCEEDED(34010, "分润比例合计超过 100%", 409),
+
+    // ---- 4.63 分润结算单 ----
+    SETTLEMENT_NOT_FOUND(34011, "分润结算单不存在", 404),
+    SETTLEMENT_STATE_INVALID(34012, "分润结算单当前状态不允许该操作", 409),
+    SETTLEMENT_EMPTY(34013, "无可结算的分润明细", 409),
+    SETTLEMENT_CURRENCY_MIXED(34014, "候选分润明细对应快照币种不一致", 400);
 
     private final int code;
     private final String message;
