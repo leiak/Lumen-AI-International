@@ -401,3 +401,20 @@ tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + 
   customer-web **41 文件 / 257 条**全绿（持平）。详见 `2027-01-01-iteration-4.62-verification.md`。
 - 遗留：试算结果直接建草稿、费用行行级增量/乐观锁、`PERCENT` 附加费自动重算、手工入站批量导入与结果回显、
   试算/编辑审计日志。
+
+### 4.63 — 分润结算单 / 对账 / 付款（已完成，2027-01-01，§54）
+- 新迁移 V70：表 `t_profit_settlement` + `t_profit_settlement_line`；编号 30 `PROFIT_SETTLEMENT`
+  （STL/yyyyMMdd/4 位/按日重置）；状态机 `PROFIT_SETTLEMENT` 4 条（DRAFT→CONFIRMED→PAID，
+  DRAFT/CONFIRMED 可 CANCELLED）；权限 352–357（`profit:settlement:*`）+ 绑定 795–812
+  （角色 1/13/11/12）；`OrderSchemaIT` 快照上界 351→357。
+- 后端 `lumen-profit`：`ProfitSettlement`/`ProfitSettlementLine` + 2 Mapper、错误码 34011–34014、
+  `ProfitEvent` +4 键（注册器 8 对）、`ProfitSettlementService`/`Impl`（聚合/排除已占用/币种一致/
+  条件更新/cancel 释放明细）、`ProfitSettlementController` 6 端点；单测 `ProfitSettlementServiceTest`
+  22 条、`ProfitEventTest` 8 键。
+- 集成测试：新 `ProfitSettlementApiIT` 3 条（全链路/守卫/401）、`ProfitSettlementOutboxIT` 1 条
+  （3 事件 DONE）。
+- 前端 `lumen-admin-web`：`Settlements/List.tsx` + `Settlements/Detail.tsx`、路由/菜单/i18n、新测试 16 条。
+- 验收：后端空库全量 **335 类 / 2020 条** 0 失败（+3 类 +26 条）；admin-web **135 文件 / 713 条**全绿
+  （+2 文件 +16 条）；customer-web **41 文件 / 257 条**全绿（持平）。详见
+  `2027-01-01-iteration-4.63-verification.md`。
+- 遗留：快照多选 UI、争议调整单、退款/红冲、partner 名称解析、结算导出/批量、付款记录联动、分润冲销。
