@@ -96,6 +96,7 @@ export const zhCN = {
   'menu.profit.costItems': '成本归集',
   'menu.profit.shareRules': '分润规则',
   'menu.profit.snapshots': '利润快照',
+  'menu.profit.settlements': '分润结算',
 
   // Common
   'common.search': '搜索',

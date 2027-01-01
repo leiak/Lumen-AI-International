@@ -254,6 +254,11 @@ export default function BasicLayout() {
               name: t('menu.profit.snapshots'),
               perm: 'profit:snapshot:list',
             },
+            {
+              path: '/profit/settlements',
+              name: t('menu.profit.settlements'),
+              perm: 'profit:settlement:list',
+            },
           ],
         },
         // ---------------------------------------------------------------

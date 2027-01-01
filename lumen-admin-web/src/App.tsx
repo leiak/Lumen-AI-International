@@ -74,6 +74,8 @@ const ForecastRunList = lazy(() => import('@/pages/Forecast/Runs/List'));
 const ProfitCostItemList = lazy(() => import('@/pages/Profit/CostItems/List'));
 const ProfitShareRuleList = lazy(() => import('@/pages/Profit/ShareRules/List'));
 const ProfitSnapshotList = lazy(() => import('@/pages/Profit/Snapshots/List'));
+const ProfitSettlementList = lazy(() => import('@/pages/Profit/Settlements/List'));
+const ProfitSettlementDetail = lazy(() => import('@/pages/Profit/Settlements/Detail'));
 // Dispatch masterdata — Iteration 4.1 PR3 (vehicle / driver / carrier).
 const DispatchVehicleList = lazy(() => import('@/pages/Wms/Vehicle/List'));
 const DispatchVehicleForm = lazy(() => import('@/pages/Wms/Vehicle/Form'));
@@ -578,6 +580,14 @@ function App() {
                     <Route
                       path="/profit/snapshots"
                       element={<Suspense fallback={pageFallback}><ProfitSnapshotList /></Suspense>}
+                    />
+                    <Route
+                      path="/profit/settlements"
+                      element={<Suspense fallback={pageFallback}><ProfitSettlementList /></Suspense>}
+                    />
+                    <Route
+                      path="/profit/settlements/:id"
+                      element={<Suspense fallback={pageFallback}><ProfitSettlementDetail /></Suspense>}
                     />
                   </Route>
 

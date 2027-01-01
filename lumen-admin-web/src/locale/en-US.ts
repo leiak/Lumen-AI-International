@@ -96,6 +96,7 @@ export const enUS: Record<ZhKey, string> = {
   'menu.profit.costItems': 'Cost Items',
   'menu.profit.shareRules': 'Share Rules',
   'menu.profit.snapshots': 'Profit Snapshots',
+  'menu.profit.settlements': 'Settlements',
 
   'common.search': 'Search',
   'common.add': 'Add',
