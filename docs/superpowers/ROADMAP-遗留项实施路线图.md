@@ -442,3 +442,23 @@ tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + 
 - 验收：详见 `2027-01-02-iteration-4.64-verification.md`。
 - 遗留：工单与派送异常/SLA 联动、工单 SLA 计时与超时升级、`crm.ticket.*` 通知订阅与模板、
   门户按单建工单（需校验订单归属）、工单附件/导出/批量分派/合并关联、商机后置。
+
+### 4.65 — 工单通知接线：`crm.ticket.*` 订阅与模板（已完成，2027-01-02，§56）
+- 无表/权限变更；新迁移 V72 仅 seed：通知模板 id 24..39 共 16 行
+  （TICKET_CREATED 4、TICKET_STATUS 4、TICKET_ASSIGNED 2（IN_APP 仅指派人）、
+  TICKET_ESCALATED 6（EMAIL/IN_APP/SMS × zh/en），唯一键 (tenant,code,channel,locale) 幂等 upsert）。
+- 后端：`NotificationRecipientMapper` +`selectTicketCustomerId`/`selectTicketTitle`
+  （事件不带 customerId/title，订阅器回查；ticketNo 事件已带）；新 bootstrap 适配层
+  `CrmTicketNotificationSubscriber`（guard 失败隔离 + TenantContext 设置/恢复，
+  同 4.57 `NotificationBizEventSubscriber` 语义）：
+  created/started/resolved/closed/cancelled → 客户绑定用户 IN_APP+EMAIL；
+  assigned → 指派人 IN_APP；escalated → 客户 +SMS + 内部邮箱 EMAIL；
+  **rated 不通知**（设计决策：满意度是内部质量数据）。bizType=CRM_TICKET、dedupBase=eventId。
+- 单测 `CrmTicketNotificationSubscriberTest` 7 条（矩阵/空接收方跳过/异常吞掉）；
+  集成 `CrmTicketNotificationIT` 3 条（生命周期 13 行消息矩阵精确 + rated 静默 / escalated 6 行
+  含内部邮箱与双用户 SMS / 无绑定客户跳过）；`NotificationSchemaIT` +ticketTemplateSeeds（V72 种子）。
+- **坑**：awaitOutboxDone 的期望事件数按流程数——本片生命周期 6 事件（无 escalate），
+  照抄 4.61 的 7 导致首轮超时。
+- 前端无改动（消息中心/通知管理/模板管理页 4.57 已具备，seed 自动生效）。
+- 验收：详见 `2027-01-02-iteration-4.65-verification.md`。
+- 遗留：通知偏好订阅中心 UI（按事件类型细粒度退订）、工单 SLA 计时/超时升级（→ 4.66）。
