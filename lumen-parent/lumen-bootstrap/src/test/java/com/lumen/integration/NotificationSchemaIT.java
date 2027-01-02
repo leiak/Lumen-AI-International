@@ -174,6 +174,27 @@ class NotificationSchemaIT extends IntegrationBase {
         assertThat(count).isEqualTo(22);
     }
 
+    @Test
+    @DisplayName("V72 工单模板种子 id 24..39 共 16 行，code×channel×locale 精确")
+    void ticketTemplateSeeds() {
+        String seeds = jdbc.queryForObject(
+                "SELECT GROUP_CONCAT(CONCAT(code,':',channel,':',locale) ORDER BY id SEPARATOR ',') "
+                        + "FROM notification_template WHERE id BETWEEN 24 AND 39", String.class);
+        assertThat(seeds).isEqualTo("TICKET_CREATED:EMAIL:zh-CN,TICKET_CREATED:EMAIL:en-US,"
+                + "TICKET_CREATED:IN_APP:zh-CN,TICKET_CREATED:IN_APP:en-US,"
+                + "TICKET_STATUS:EMAIL:zh-CN,TICKET_STATUS:EMAIL:en-US,"
+                + "TICKET_STATUS:IN_APP:zh-CN,TICKET_STATUS:IN_APP:en-US,"
+                + "TICKET_ASSIGNED:IN_APP:zh-CN,TICKET_ASSIGNED:IN_APP:en-US,"
+                + "TICKET_ESCALATED:EMAIL:zh-CN,TICKET_ESCALATED:EMAIL:en-US,"
+                + "TICKET_ESCALATED:IN_APP:zh-CN,TICKET_ESCALATED:IN_APP:en-US,"
+                + "TICKET_ESCALATED:SMS:zh-CN,TICKET_ESCALATED:SMS:en-US");
+
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM notification_template WHERE id BETWEEN 24 AND 39 AND status=1",
+                Integer.class);
+        assertThat(count).isEqualTo(16);
+    }
+
     private Integer count(int roleId) {
         return jdbc.queryForObject(
                 "SELECT COUNT(*) FROM sys_role_permission WHERE role_id=? AND permission_id BETWEEN 336 AND 340",
