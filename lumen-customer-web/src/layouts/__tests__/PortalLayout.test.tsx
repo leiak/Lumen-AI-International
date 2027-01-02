@@ -132,4 +132,14 @@ describe('PortalLayout 菜单选中态', () => {
     renderAt('/bookings/3');
     expect(await selectedLabels()).toEqual(['我的订舱']);
   });
+
+  it('/tickets 高亮"我的工单"（4.64）', async () => {
+    renderAt('/tickets');
+    expect(await selectedLabels()).toEqual(['我的工单']);
+  });
+
+  it('/tickets/11 详情仍高亮"我的工单"（4.64）', async () => {
+    renderAt('/tickets/11');
+    expect(await selectedLabels()).toEqual(['我的工单']);
+  });
 });

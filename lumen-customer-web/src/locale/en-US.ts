@@ -22,6 +22,7 @@ export const enUS = {
   menu: {
     track: 'Track',
     notifications: 'Notifications',
+    tickets: 'My Tickets',
     profile: 'Profile',
     logout: 'Logout',
     freightOrders: 'My Freight Orders',

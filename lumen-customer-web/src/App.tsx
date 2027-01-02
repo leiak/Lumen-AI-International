@@ -31,6 +31,8 @@ import QuotationList from './pages/Quotation/QuotationList';
 import QuotationDetail from './pages/Quotation/QuotationDetail';
 import BookingList from './pages/Booking/BookingList';
 import BookingDetail from './pages/Booking/BookingDetail';
+import TicketList from './pages/Tickets/TicketList';
+import TicketDetail from './pages/Tickets/TicketDetail';
 
 export default function App() {
   return (
@@ -75,6 +77,9 @@ export default function App() {
         <Route path="/quotations/:id" element={<RequireAuth><QuotationDetail /></RequireAuth>} />
         <Route path="/bookings" element={<RequireAuth><BookingList /></RequireAuth>} />
         <Route path="/bookings/:id" element={<RequireAuth><BookingDetail /></RequireAuth>} />
+        {/* 4.64 — 门户工单自助（建单/进度/评价/补充说明） */}
+        <Route path="/tickets" element={<RequireAuth><TicketList /></RequireAuth>} />
+        <Route path="/tickets/:id" element={<RequireAuth><TicketDetail /></RequireAuth>} />
         <Route path="/" element={<Navigate to="/track" />} />
         <Route path="*" element={<NotFound />} />
       </Route>

@@ -34,6 +34,7 @@ export const zhCN = {
     handling: '我的转运任务',
     returns: '我的退货单',
     notifications: '消息中心',
+    tickets: '我的工单',
     quotations: '我的报价',
     bookings: '我的订舱',
   },
