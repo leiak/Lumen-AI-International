@@ -50,13 +50,14 @@ class CrmTicketServiceTest {
     @Mock private NumberGenerator numberGenerator;
     @Mock private StateMachineEngine stateMachineEngine;
     @Mock private EventBus eventBus;
+    @Mock private com.lumen.cs.service.impl.TicketSlaPolicy ticketSlaPolicy;
 
     private CrmTicketService service;
 
     @BeforeEach
     void setUp() {
         service = new CrmTicketServiceImpl(ticketMapper, logMapper, userMapper,
-                numberGenerator, stateMachineEngine, eventBus);
+                numberGenerator, stateMachineEngine, eventBus, ticketSlaPolicy);
         lenient().when(userMapper.selectUser(eq(TENANT), eq(OPERATOR)))
                 .thenReturn(user(OPERATOR, "admin", "超级管理员"));
         lenient().when(ticketMapper.insert(any(CrmTicket.class))).thenAnswer(inv -> {
@@ -110,6 +111,8 @@ class CrmTicketServiceTest {
         ArgumentCaptor<com.lumen.cs.event.CrmTicketEvent> ev = ArgumentCaptor.forClass(com.lumen.cs.event.CrmTicketEvent.class);
         verify(eventBus).publish(ev.capture());
         assertThat(ev.getValue().eventType()).isEqualTo("crm.ticket.created");
+        // 4.66：create 钩子按租户+优先级回填 SLA deadline
+        verify(ticketSlaPolicy).apply(eq(TENANT), any(CrmTicket.class));
     }
 
     @Test

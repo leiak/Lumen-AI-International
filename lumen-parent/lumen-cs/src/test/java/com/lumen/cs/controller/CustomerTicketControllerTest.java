@@ -65,7 +65,7 @@ class CustomerTicketControllerTest {
         CrmTicketDtos.View view = new CrmTicketDtos.View(TICKET_ID, "TK1", "货物破损", null,
                 "COMPLAINT", "PORTAL", "HIGH", "NEW", CUSTOMER, null, null, null, null,
                 false, 0, null, null, null, null, null, null, null, null, null, null,
-                PORTAL_USER, null, null, null, List.of());
+                PORTAL_USER, null, null, null, null, null, null, null, List.of());
         when(service.create(eq(TENANT), eq(PORTAL_USER), any())).thenReturn(view);
 
         CrmTicketDtos.View result = controller.create(body).getData();
@@ -147,6 +147,6 @@ class CustomerTicketControllerTest {
         return new CrmTicketDtos.View(TICKET_ID, "TK1", "货物破损", null, "COMPLAINT",
                 "PORTAL", "HIGH", "NEW", customerId, null, null, null, null,
                 false, 0, null, null, null, null, null, null, null, null, null, null,
-                PORTAL_USER, null, null, null, List.of());
+                PORTAL_USER, null, null, null, null, null, null, null, List.of());
     }
 }

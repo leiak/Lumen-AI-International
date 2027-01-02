@@ -88,6 +88,10 @@ public final class CrmTicketDtos {
             String cancelReason,
             Long createdBy,
             String createdByName,
+            LocalDateTime slaResponseDeadline,
+            LocalDateTime slaResolveDeadline,
+            Boolean slaResponseBreached,
+            Boolean slaResolveBreached,
             LocalDateTime createdAt,
             LocalDateTime updatedAt,
             List<LogView> logs

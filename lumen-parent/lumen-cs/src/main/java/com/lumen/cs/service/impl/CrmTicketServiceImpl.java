@@ -69,6 +69,7 @@ public class CrmTicketServiceImpl implements CrmTicketService {
     private final NumberGenerator numberGenerator;
     private final StateMachineEngine stateMachineEngine;
     private final EventBus eventBus;
+    private final TicketSlaPolicy ticketSlaPolicy;
 
     // ------------------------------------------------------------------ create
 
@@ -98,6 +99,8 @@ public class CrmTicketServiceImpl implements CrmTicketService {
         ticket.setEscalationLevel(0);
         ticket.setCreatedBy(operatorId);
         ticket.setCreatedByName(nameOf(tenantId, operatorId));
+        // 4.66：按租户+优先级回填 SLA 响应/解决时限（无配置留 null）
+        ticketSlaPolicy.apply(tenantId, ticket);
         ticketMapper.insert(ticket);
 
         CrmTicketLog log = writeLog(ticket, "CREATE", NEW, NEW, operatorId, ticket.getCreatedByName(), null);
@@ -467,7 +470,10 @@ public class CrmTicketServiceImpl implements CrmTicketService {
                 t.getEscalationLevel(), t.getResolution(), t.getSatisfactionRating(),
                 t.getSatisfactionComment(), t.getRatedAt(), t.getAssignedAt(), t.getStartedAt(),
                 t.getResolvedAt(), t.getClosedAt(), t.getCancelledAt(), t.getCancelReason(),
-                t.getCreatedBy(), t.getCreatedByName(), t.getCreatedAt(), t.getUpdatedAt(),
+                t.getCreatedBy(), t.getCreatedByName(),
+                t.getSlaResponseDeadline(), t.getSlaResolveDeadline(),
+                t.getSlaResponseBreached(), t.getSlaResolveBreached(),
+                t.getCreatedAt(), t.getUpdatedAt(),
                 logViews);
     }
 

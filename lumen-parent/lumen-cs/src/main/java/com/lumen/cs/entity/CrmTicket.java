@@ -38,4 +38,12 @@ public class CrmTicket extends BaseEntity {
     private String cancelReason;
     private Long createdBy;
     private String createdByName;
+    /** SLA 响应时限（4.66，create 按配置计算；无配置 null）。 */
+    private LocalDateTime slaResponseDeadline;
+    /** SLA 解决时限（4.66）。 */
+    private LocalDateTime slaResolveDeadline;
+    /** SLA 响应已超时（4.66，扫描置位幂等标记）。 */
+    private Boolean slaResponseBreached;
+    /** SLA 解决已超时（4.66）。 */
+    private Boolean slaResolveBreached;
 }
