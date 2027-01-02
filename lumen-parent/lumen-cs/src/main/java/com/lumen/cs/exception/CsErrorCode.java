@@ -34,7 +34,9 @@ public enum CsErrorCode implements ErrorCode {
     TICKET_NOT_FOUND                   (404_006, "Crm ticket not found",                 404),
     TICKET_STATE_TRANSITION_INVALID    (409_004, "Crm ticket state transition invalid",  409),
     TICKET_ALREADY_RATED               (409_005, "Crm ticket already rated",             409),
-    TICKET_ESCALATION_LIMIT            (409_006, "Crm ticket escalation level limit reached", 409);
+    TICKET_ESCALATION_LIMIT            (409_006, "Crm ticket escalation level limit reached", 409),
+    // 4.64 — 门户工单自助
+    TICKET_CUSTOMER_MISMATCH           (403_001, "Crm ticket does not belong to current portal customer", 403);
 
     private final int code;
     private final String message;

@@ -388,7 +388,7 @@ class CrmTicketServiceTest {
         page.setTotal(1);
         when(ticketMapper.selectPage(any(), any())).thenReturn(page);
 
-        PageResult<CrmTicketDtos.View> result = service.page(TENANT, "NEW", "HIGH",
+        PageResult<CrmTicketDtos.View> result = service.page(TENANT, null, "NEW", "HIGH",
                 "COMPLAINT", 2L, "货损", 1, 20);
 
         assertThat(result.getTotal()).isEqualTo(1);
@@ -396,6 +396,26 @@ class CrmTicketServiceTest {
         assertThat(result.getRecords().get(0).ticketNo()).isEqualTo("TK20270101-0001");
         assertThat(result.getRecords().get(0).status()).isEqualTo("NEW");
         assertThat(result.getRecords().get(0).logs()).isEmpty();
+    }
+
+    @Test
+    void page_customerScope_mapsRows() {
+        // 4.64 门户范围：customerId 非 null 时条件更新由 IT 覆盖 SQL 语义，
+        // 单测仅钉签名流转与映射（mapper mock 不渲染 SQL）。
+        Page<CrmTicket> page = new Page<>(1, 20);
+        page.setRecords(List.of(ticket("RESOLVED")));
+        page.setTotal(1);
+        when(ticketMapper.selectPage(any(), any())).thenReturn(page);
+
+        PageResult<CrmTicketDtos.View> scoped = service.page(TENANT, 42L, null, null,
+                null, null, null, 1, 20);
+        assertThat(scoped.getTotal()).isEqualTo(1);
+        assertThat(scoped.getRecords().get(0).status()).isEqualTo("RESOLVED");
+        assertThat(scoped.getRecords().get(0).logs()).isEmpty();
+
+        PageResult<CrmTicketDtos.View> unscoped = service.page(TENANT, null, null, null,
+                null, null, null, 1, 20);
+        assertThat(unscoped.getTotal()).isEqualTo(1);
     }
 
     @Test

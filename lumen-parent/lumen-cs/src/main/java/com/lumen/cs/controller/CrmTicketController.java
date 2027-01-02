@@ -41,7 +41,7 @@ public class CrmTicketController {
             @RequestParam(required = false) String ticketType,
             @RequestParam(required = false) Long assigneeId,
             @RequestParam(required = false) String keyword) {
-        return R.ok(service.page(TenantContext.require(), status, priority, ticketType,
+        return R.ok(service.page(TenantContext.require(), null, status, priority, ticketType,
                 assigneeId, keyword, current, size));
     }
 

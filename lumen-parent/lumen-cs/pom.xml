@@ -29,6 +29,11 @@
             <groupId>com.lumen</groupId>
             <artifactId>lumen-numbering</artifactId>
         </dependency>
+        <!-- 4.64：门户工单自助（PortalIdentity 身份提取；lumen-customer 不反向依赖 lumen-cs，无环） -->
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-customer</artifactId>
+        </dependency>
         <dependency>
             <groupId>com.baomidou</groupId>
             <artifactId>mybatis-plus-spring-boot3-starter</artifactId>

@@ -133,7 +133,12 @@ class PortalAuthServiceTest {
             // 4.60 — 门户订舱/补料/集装箱只读 (V68 seed 到 sys_permission id 341..343, 并绑 role 14)
             "customer:booking:view",
             "customer:si:view",
-            "customer:container:view");
+            "customer:container:view",
+            // 4.64 — 门户工单自助 (V71 seed 到 sys_permission id 358..361, 并绑 role 14)
+            "customer:ticket:create",
+            "customer:ticket:view",
+            "customer:ticket:rate",
+            "customer:ticket:comment");
     }
 
     @Test

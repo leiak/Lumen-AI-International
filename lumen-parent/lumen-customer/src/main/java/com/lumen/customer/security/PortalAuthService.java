@@ -44,7 +44,7 @@ public class PortalAuthService {
     private static final long DEFAULT_TENANT_ID = 1L;
 
     /**
-     * 客户门户 (B2B) 用户登录后统一拥有的 16 个 customer:* 权限.
+     * 客户门户 (B2B) 用户登录后统一拥有的 customer:* 权限.
      * 在 {@link #issueToken} 中塞进 JWT perms claim, 避免 controller 还要解 JWT 才能鉴权.
      *
      * <p>4.5B.2 增补 {@code customer:order:cancel} — {@code PortalOrderController.cancel}
@@ -113,7 +113,14 @@ public class PortalAuthService {
         // 4.60 — 门户订舱/补料/集装箱只读 (V68 seed 到 sys_permission id 341..343, 并绑 role 14)
         "customer:booking:view",
         "customer:si:view",
-        "customer:container:view"
+        "customer:container:view",
+        // 4.64 — 门户工单自助 (V71 seed 到 sys_permission id 358..361, 并绑 role 14)。
+        //   与 sys_role_permission 仍是两条独立通路 —— 本常量原样写进 JWT perms claim,
+        //   不查库; 漏了任何一个, 对应门户工单端点就永远 403。
+        "customer:ticket:create",
+        "customer:ticket:view",
+        "customer:ticket:rate",
+        "customer:ticket:comment"
     );
 
     @Autowired SysUserMapper userMapper;

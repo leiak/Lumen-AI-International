@@ -10,8 +10,14 @@ public interface CrmTicketService {
 
     CrmTicketDtos.View create(Long tenantId, Long operatorId, CrmTicketDtos.CreateRequest req);
 
-    PageResult<CrmTicketDtos.View> page(Long tenantId, String status, String priority, String ticketType,
-                                       Long assigneeId, String keyword, long current, long size);
+    /**
+     * 分页查询。
+     *
+     * @param customerId 客户范围过滤（null=不过滤，管理端传 null；门户端强制传 counterpartyId，4.64）
+     */
+    PageResult<CrmTicketDtos.View> page(Long tenantId, Long customerId, String status, String priority,
+                                       String ticketType, Long assigneeId, String keyword,
+                                       long current, long size);
 
     CrmTicketDtos.View get(Long tenantId, Long ticketId);
 

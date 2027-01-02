@@ -108,7 +108,7 @@ public class CrmTicketServiceImpl implements CrmTicketService {
     // ------------------------------------------------------------------ query
 
     @Override
-    public PageResult<CrmTicketDtos.View> page(Long tenantId, String status, String priority,
+    public PageResult<CrmTicketDtos.View> page(Long tenantId, Long customerId, String status, String priority,
                                                String ticketType, Long assigneeId, String keyword,
                                                long current, long size) {
         long pageNum = Math.max(current, 1);
@@ -116,6 +116,9 @@ public class CrmTicketServiceImpl implements CrmTicketService {
         LambdaQueryWrapper<CrmTicket> q = new LambdaQueryWrapper<CrmTicket>()
                 .eq(CrmTicket::getTenantId, tenantId)
                 .orderByDesc(CrmTicket::getId);
+        if (customerId != null) {
+            q.eq(CrmTicket::getCustomerId, customerId);
+        }
         if (hasText(status)) {
             q.eq(CrmTicket::getStatus, status.trim());
         }
