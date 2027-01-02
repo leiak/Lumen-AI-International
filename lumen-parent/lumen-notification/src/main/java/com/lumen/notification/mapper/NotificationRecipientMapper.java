@@ -28,4 +28,12 @@ public interface NotificationRecipientMapper {
 
     @Select("SELECT order_no FROM t_order WHERE tenant_id = #{tenantId} AND id = #{orderId} AND deleted = 0")
     String selectOrderNo(@Param("tenantId") Long tenantId, @Param("orderId") Long orderId);
+
+    /** 工单归属客户（4.65）：crm.ticket.* 事件未携带 customerId，订阅器回查。 */
+    @Select("SELECT customer_id FROM t_crm_ticket WHERE tenant_id = #{tenantId} AND id = #{ticketId} AND deleted = 0")
+    Long selectTicketCustomerId(@Param("tenantId") Long tenantId, @Param("ticketId") Long ticketId);
+
+    /** 工单标题（4.65）：TICKET_CREATED 模板 vars 用。 */
+    @Select("SELECT title FROM t_crm_ticket WHERE tenant_id = #{tenantId} AND id = #{ticketId} AND deleted = 0")
+    String selectTicketTitle(@Param("tenantId") Long tenantId, @Param("ticketId") Long ticketId);
 }
