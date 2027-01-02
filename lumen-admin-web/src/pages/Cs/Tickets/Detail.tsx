@@ -244,6 +244,26 @@ export default function CsTicketDetail() {
         <Descriptions.Item label="解决时间">{detail.resolvedAt ?? '—'}</Descriptions.Item>
         <Descriptions.Item label="关闭时间">{detail.closedAt ?? '—'}</Descriptions.Item>
         <Descriptions.Item label="取消时间">{detail.cancelledAt ?? '—'}</Descriptions.Item>
+        <Descriptions.Item label="SLA 响应时限">
+          {detail.slaResponseDeadline ? (
+            <Space size={4}>
+              <span>{String(detail.slaResponseDeadline).slice(0, 16).replace('T', ' ')}</span>
+              {detail.slaResponseBreached && <Tag color="red">响应超时</Tag>}
+            </Space>
+          ) : (
+            '—'
+          )}
+        </Descriptions.Item>
+        <Descriptions.Item label="SLA 解决时限">
+          {detail.slaResolveDeadline ? (
+            <Space size={4}>
+              <span>{String(detail.slaResolveDeadline).slice(0, 16).replace('T', ' ')}</span>
+              {detail.slaResolveBreached && <Tag color="red">解决超时</Tag>}
+            </Space>
+          ) : (
+            '—'
+          )}
+        </Descriptions.Item>
         <Descriptions.Item label="取消原因">{detail.cancelReason ?? '—'}</Descriptions.Item>
         <Descriptions.Item label="解决方案" span={3}>
           {detail.resolution ?? '—'}

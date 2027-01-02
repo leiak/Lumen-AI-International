@@ -7,8 +7,8 @@
 
 import type { ActionType, ProColumns } from '@ant-design/pro-components';
 import { ProTable } from '@ant-design/pro-components';
-import { App, Button, Form, Input, InputNumber, Modal, Result, Select, Tag } from 'antd';
-import { useRef, useState } from 'react';
+import { App, Button, Form, Input, InputNumber, Modal, Result, Select, Space, Tag } from 'antd';
+import { useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { useAccess } from '@/hooks/useAccess';
@@ -118,6 +118,24 @@ export default function CsTicketList() {
       width: 120,
       hideInSearch: true,
       render: (_, r) => r.assigneeName ?? '—',
+    },
+    {
+      title: 'SLA',
+      dataIndex: 'slaResolveDeadline',
+      width: 170,
+      hideInSearch: true,
+      render: (_, r) => {
+        if (!r.slaResolveDeadline) return '—';
+        const breaches: ReactNode[] = [];
+        if (r.slaResponseBreached) breaches.push(<Tag color="red" key="resp">响应超时</Tag>);
+        if (r.slaResolveBreached) breaches.push(<Tag color="red" key="res">解决超时</Tag>);
+        return (
+          <Space size={4} wrap>
+            {breaches.length > 0 ? breaches : <Tag color="green">正常</Tag>}
+            <span>{String(r.slaResolveDeadline).slice(0, 16).replace('T', ' ')}</span>
+          </Space>
+        );
+      },
     },
     {
       title: '创建时间',

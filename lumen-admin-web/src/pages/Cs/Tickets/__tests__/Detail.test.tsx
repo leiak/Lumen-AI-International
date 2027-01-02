@@ -56,6 +56,10 @@ const base = {
   escalated: false,
   escalationLevel: 0,
   createdByName: '超级管理员',
+  slaResponseDeadline: '2027-01-01T14:00:00',
+  slaResolveDeadline: '2027-01-02T10:00:00',
+  slaResponseBreached: false,
+  slaResolveBreached: true,
   createdAt: '2027-01-01 10:00:00',
   logs: [
     {
@@ -102,6 +106,9 @@ describe('pages/Cs/Tickets/Detail', () => {
     expect(screen.getAllByText(/创建/).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: /分\s*派/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /升\s*级/ })).toBeInTheDocument();
+    // 4.66 SLA：时限与超时标签
+    expect(screen.getAllByText('2027-01-02 10:00').length).toBeGreaterThan(0);
+    expect(screen.getByText('解决超时')).toBeInTheDocument();
   }, 60000);
 
   it('assigns ticket via 分派 modal Select', async () => {

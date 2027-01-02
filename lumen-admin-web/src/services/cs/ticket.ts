@@ -121,6 +121,10 @@ export interface CrmTicketView {
   cancelReason?: string | null;
   createdBy?: number | null;
   createdByName?: string | null;
+  slaResponseDeadline?: string | null;
+  slaResolveDeadline?: string | null;
+  slaResponseBreached?: boolean;
+  slaResolveBreached?: boolean;
   createdAt?: string | null;
   updatedAt?: string | null;
   logs?: CrmTicketLogView[];

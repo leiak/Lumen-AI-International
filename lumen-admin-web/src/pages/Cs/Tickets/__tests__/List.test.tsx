@@ -54,6 +54,10 @@ const newRow = {
   status: 'NEW',
   escalated: false,
   escalationLevel: 0,
+  slaResponseDeadline: '2027-01-01T14:00:00',
+  slaResolveDeadline: '2027-01-02T10:00:00',
+  slaResponseBreached: false,
+  slaResolveBreached: false,
   createdAt: '2027-01-01 10:00:00',
 };
 
@@ -92,6 +96,22 @@ describe('pages/Cs/Tickets/List', () => {
     expect(screen.getAllByText('已升级').length).toBeGreaterThan(0);
     expect(screen.getAllByText('新建').length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: '新建工单' })).toBeInTheDocument();
+    // 4.66 SLA 列：未超时显示「正常」+ 解决时限
+    expect(screen.getAllByText('正常').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('2027-01-02 10:00').length).toBeGreaterThan(0);
+  }, 60000);
+
+  it('marks SLA breached rows with red tags', async () => {
+    vi.mocked(ticketService.page).mockResolvedValue({
+      records: [{ ...newRow, slaResolveBreached: true, slaResolveDeadline: '2027-01-01T10:00:00' }],
+      total: 1,
+      pageNum: 1,
+      pageSize: 20,
+    } as never);
+    renderPage(<CsTicketList />, ALL_PERMS);
+
+    expect(await screen.findByText('解决超时')).toBeInTheDocument();
+    expect(screen.queryByText('正常')).not.toBeInTheDocument();
   }, 60000);
 
   it('opens create modal and posts payload via ticketService.create', async () => {
