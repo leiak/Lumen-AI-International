@@ -418,3 +418,27 @@ tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + 
   （+2 文件 +16 条）；customer-web **41 文件 / 257 条**全绿（持平）。详见
   `2027-01-01-iteration-4.63-verification.md`。
 - 遗留：快照多选 UI、争议调整单、退款/红冲、partner 名称解析、结算导出/批量、付款记录联动、分润冲销。
+
+### 4.64 — 客户门户工单自助：建单 / 进度查询 / 满意度评价 / 补充说明（已完成，2027-01-02，§55）
+- 无表变更（复用 V69）；新迁移 V71：权限 358–361（`customer:ticket:create/view/rate/comment`）
+  + 绑定 813–816（角色 14 customer）；`OrderSchemaIT` 快照上界 357→361（角色 14 绑定 +4）。
+- 后端 `lumen-cs`：pom 增 `lumen-customer`（仅用 `PortalIdentity`，无环）；`CsErrorCode`
+  +`TICKET_CUSTOMER_MISMATCH(403001→403)`；`CrmTicketService.page` 增 `customerId` 过滤参数
+  （管理端传 null 行为不变）；新 `CustomerTicketController`（`/api/customer/tickets` 5 端点：
+  建单/我的工单/详情/评价/补充说明，身份一律取自 JWT，body 传 customerId 一律忽略，
+  强制 `source=PORTAL`、不收 orderId/exceptionId；跨客户 403）；单测 +6
+  （`CustomerTicketControllerTest` 5 条 + `CrmTicketServiceTest` 1 条）。
+- **关键坑**：门户登录的 perms claim 来自 `PortalAuthService.CUSTOMER_PERMS` **硬编码常量**
+  （与 `sys_role_permission` 两条独立通路），漏改则门户端点永远 403 且日志看不出原因——
+  补 4 个 `customer:ticket:*`，`PortalAuthServiceTest` 漏斗测试同步扩展（containsExactlyInAnyOrder）。
+- 集成测试：新 `CustomerTicketApiIT` 3 条（门户建单 PORTAL/customerId 强制 + outbox 事件 →
+  列表仅本客户 → 管理端推进 → 评价一次/重复 409/409005 → 补充说明；跨客户 403/403001×3 端点 +
+  越权无变更；401）。注：动作方法返回值只含新增那条流水（4.61 语义），全量流水走详情。
+- 前端 `lumen-customer-web`：`portalTicketService.ts`（5 端点 + 4 组标签映射）；
+  `pages/Tickets/TicketList.tsx`（列表 + 状态/关键词筛选 + 新建工单 Modal）+
+  `TicketDetail.tsx`（Descriptions + 进度 Timeline + 满意度评价（仅 RESOLVED/CLOSED 未评价）+
+  补充说明（未取消））；路由 2 条、侧边栏「我的工单」、zh/en；新测试 3 文件 13 条 +
+  `PortalLayout` 菜单选中态 2 条。
+- 验收：详见 `2027-01-02-iteration-4.64-verification.md`。
+- 遗留：工单与派送异常/SLA 联动、工单 SLA 计时与超时升级、`crm.ticket.*` 通知订阅与模板、
+  门户按单建工单（需校验订单归属）、工单附件/导出/批量分派/合并关联、商机后置。
