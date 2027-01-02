@@ -462,3 +462,26 @@ tsc/build；前后端全量失败集合 ⊆ 基线；改动仅对应域模块 + 
 - 前端无改动（消息中心/通知管理/模板管理页 4.57 已具备，seed 自动生效）。
 - 验收：详见 `2027-01-02-iteration-4.65-verification.md`。
 - 遗留：通知偏好订阅中心 UI（按事件类型细粒度退订）、工单 SLA 计时/超时升级（→ 4.66）。
+
+### 4.66 — 工单 SLA：计时 / 超时升级 / 派送异常联动建单（已完成，2027-01-02，§57）
+- 新迁移 V73：`t_ticket_sla_config`（租户×优先级 → 响应/解决分钟，唯一键，seed id 1..4：
+  LOW 480/2880、NORMAL 240/1440、HIGH 120/720、URGENT 60/240）；`t_crm_ticket` 加 4 列
+  （sla_response_deadline / sla_resolve_deadline / sla_response_breached / sla_resolve_breached）；
+  `t_crm_ticket_log` 的 CHECK 约束补入 `SLA_BREACH`（V69 原 9 个 action 不含）。
+- 后端：`TicketSlaPolicy`（create 钩子按 DB 时钟回填 deadline，无配置留 null）；
+  `TicketSlaService.scan`（响应超时=deadline 过且未分派 / 解决超时=deadline 过；条件更新置位幂等 →
+  `SLA_BREACH` 日志 → 首次且未升级自动 `escalate`（reason=SLA 超时自动升级，经 4.65 通知）；
+  `TicketSlaEscalationScheduler` 每 5 分钟；`DeliveryExceptionTicketLinkListener` 监听
+  `exception.escalated` 按 exceptionId 幂等建单（COMPLAINT/OTHER、severity→priority 映射、
+  t_order 只读查 customerId、guard 吞异常）。
+- **两个关键坑**：① JVM(UTC) 与 DB(+8) 时区错位 8 小时——SLA deadline 计算与超时判定统一改用
+  `SELECT NOW(3)`（DB 会话时钟），单测用固定 DB_NOW 桩；② `t_crm_ticket_log.action` 其实有
+  CHECK 约束（设计稿判断有误），`SLA_BREACH` 需 DROP/ADD CHECK 扩展。
+- 前端 admin-web：工单 List 加「SLA」列（超时红 Tag/正常绿 Tag+解决时限）、Detail 加响应/解决时限行；
+  customer-web 无改动。
+- 测试：单测 +14（Policy 3/Service 6/Listener 5）；`TicketSlaIT` 2 条（URGENT deadline 180 分钟间隔 →
+  老化 → scan 置位+日志+自动升级 level=1+`crm.ticket.escalated` outbox DONE → 二次 scan 幂等；
+  联动建单勾稽+重复发布幂等）。
+- 验收：详见 `2027-01-02-iteration-4.66-verification.md`。
+- 遗留：工单 SLA 配置管理端 CRUD UI、营业时间/工作日历扣减、tracking 域异常 SLA（4.3 已有）
+  与本片 CRM 工单 SLA 的配置统一。
